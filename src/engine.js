@@ -9,7 +9,8 @@ import {
   saveProgress
 } from './levels.js';
 import { audio } from './audio.js';
-import { assets, SPRITE_MAP, getMappedSprite, getHeroSprite, preloadSagaAssets } from './assets.js';
+import { assets, SPRITE_MAP, getMappedSprite, preloadSagaAssets } from './assets.js';
+import { drawAnimatedHero } from './heroes.js';
 import {
   comicState,
   openComicIssue,
@@ -50,6 +51,9 @@ export const player = {
   odTimer: 0,
   grounded: false,
   jumps: 0,
+  walkPhase: 0,
+  landSquash: 0,
+  gliding: false,
   atkTimer: 0,
   specTimer: 0,
   invuln: 0,
@@ -453,8 +457,10 @@ export function update(dt) {
   player.x = Math.max(40, player.x + player.vx * dt);
 
   // Gravity & Megan glide
+  const wasGrounded = player.grounded;
   let grav = 1650;
-  if (hero.id === 'megan' && !player.grounded && player.vy > 0 && keys.up) grav = 420;
+  player.gliding = hero.id === 'megan' && !player.grounded && player.vy > 0 && keys.up;
+  if (player.gliding) grav = 420;
   player.vy += grav * dt;
   const prevY = player.y;
   player.y += player.vy * dt;
@@ -478,6 +484,9 @@ export function update(dt) {
       player.x + 18 > p.x &&
       player.x - 18 < p.x + p.w
     ) {
+      if (!wasGrounded && player.vy > 220) {
+        player.landSquash = 1.0;
+      }
       player.y = p.y;
       player.vy = 0;
       player.grounded = true;
@@ -487,6 +496,14 @@ export function update(dt) {
         player.x = Math.max(40, player.x + p.conveyorSpeed * dt);
       }
     }
+  }
+
+  // Update hand-drawn animation phase & landing squash decay
+  if (player.grounded && Math.abs(player.vx) > 25) {
+    player.walkPhase += Math.abs(player.vx) * dt * 0.058;
+  }
+  if (player.landSquash > 0) {
+    player.landSquash = Math.max(0, player.landSquash - dt * 5.5);
   }
 
   // Pit fall check
@@ -1077,37 +1094,47 @@ export function renderGame() {
     ctx.restore();
   }
 
-  // 7. Player Hero (Aspect-ratio preserved from character sheets or manual heroes.png override)
+  // 7. Player Hero (Animated hand-drawn comic-book sprites, with manual heroes.png upload override)
   if (!(player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0)) {
     const heroIdx = HEROES.findIndex(hr => hr.id === engineState.selectedHeroId);
-    const heroSlice = getHeroSprite(engineState.selectedHeroId, heroIdx);
+    const manualHeroSlice =
+      assets.heroes && assets.heroes.slices && assets.heroes.slices.length > heroIdx && heroIdx >= 0
+        ? assets.heroes.slices[heroIdx]
+        : null;
+
     ctx.save();
     ctx.translate(player.x, player.y);
     if (player.facing < 0) ctx.scale(-1, 1);
 
-    if (heroSlice) {
-      const sw = heroSlice.naturalWidth || heroSlice.width;
-      const sh = heroSlice.naturalHeight || heroSlice.height;
+    if (manualHeroSlice) {
+      const sw = manualHeroSlice.naturalWidth || manualHeroSlice.width;
+      const sh = manualHeroSlice.naturalHeight || manualHeroSlice.height;
       const aspect = sw / Math.max(1, sh);
-      // Keep dogs grounded and humans naturally tall without stretching
       const isQuadruped = aspect >= 0.85;
       const drawH = isQuadruped ? player.h * 0.9 : player.h * 1.28;
       const drawW = drawH * aspect;
-      ctx.drawImage(heroSlice, -drawW * 0.5, -drawH, drawW, drawH);
+      const bob = player.grounded && Math.abs(player.vx) > 25 ? -Math.abs(Math.sin(player.walkPhase)) * 5 : 0;
+      ctx.drawImage(manualHeroSlice, -drawW * 0.5, -drawH + bob, drawW, drawH);
+      if (player.atkTimer > 0) {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(24, -36, 38, -0.8, 0.8);
+        ctx.stroke();
+      }
     } else {
-      ctx.fillStyle = hero.color;
-      ctx.fillRect(-player.w * 0.45, -player.h, player.w * 0.9, player.h);
-      ctx.fillStyle = '#fff';
-      ctx.font = '24px sans-serif';
-      ctx.fillText(hero.icon, -14, -player.h * 0.42);
-    }
-
-    if (player.atkTimer > 0) {
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(24, -36, 38, -0.8, 0.8);
-      ctx.stroke();
+      ctx.scale(1.12, 1.12);
+      drawAnimatedHero(ctx, engineState.selectedHeroId, {
+        vx: player.vx,
+        vy: player.vy,
+        grounded: player.grounded,
+        walkPhase: player.walkPhase,
+        landSquash: player.landSquash,
+        atkTimer: player.atkTimer,
+        odActive: player.odActive,
+        gliding: player.gliding,
+        elapsed: engineState.levelElapsed
+      });
     }
     ctx.restore();
   }

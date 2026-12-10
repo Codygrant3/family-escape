@@ -200,7 +200,7 @@ function buildSlotsFromManifest(manifest) {
     path: 'assets/heroes.png',
     type: 'sheet',
     autoLoad: false,
-    optionalNote: 'Manual override • auto-sliced from character sheets below'
+    optionalNote: 'Manual override • animated hand-drawn comic heroes active by default'
   });
 
   (manifest.references?.characters || []).forEach(path => {
@@ -1144,6 +1144,7 @@ export async function exportStandaloneHtml() {
     'src/levels.js',
     'src/audio.js',
     'src/assets.js',
+    'src/heroes.js',
     'src/comic.js',
     'src/engine.js',
     'src/ui.js'
