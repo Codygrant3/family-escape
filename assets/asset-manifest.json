@@ -1,0 +1,107 @@
+{
+  "project": "Family Escape",
+  "version": "1.0.0",
+  "comics": [
+    "assets/comics/issue_1_first_contact.jpg",
+    "assets/comics/issue_2_the_sky_breaks.jpg",
+    "assets/comics/issue_3_the_signal_at_camp.jpg",
+    "assets/comics/issue_4_the_final_rift.jpg",
+    "assets/comics/issue_5_dawn_on_maple_street.jpg"
+  ],
+  "sagas": {
+    "saga1": {
+      "name": "Alien Invasion",
+      "levels": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "backdrops": [
+        "assets/saga1/bg_suburbs_twilight.jpg"
+      ],
+      "sprites": {
+        "enemies_hazards": "assets/saga1/enemies_hazards.png",
+        "terrain_props": "assets/saga1/terrain_props.png"
+      }
+    },
+    "saga2": {
+      "name": "Geophysical Event",
+      "levels": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "backdrops": [
+        "assets/saga2/bg_1_superstorm.jpg",
+        "assets/saga2/bg_2_pyroclastic_ash.jpg",
+        "assets/saga2/bg_3_megatsunami.jpg",
+        "assets/saga2/bg_4_rescue_camp.jpg"
+      ],
+      "sprites": {
+        "terrain": "assets/saga2/terrain.png",
+        "hazards_routes": "assets/saga2/hazards_routes.png",
+        "props_effects": "assets/saga2/props_effects.png"
+      }
+    },
+    "saga3": {
+      "name": "AI Uprising",
+      "levels": [
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "backdrops": [
+        "assets/saga3/bg_1_camp_searchlights.jpg",
+        "assets/saga3/bg_2_cyber_city.jpg",
+        "assets/saga3/bg_3_robot_factory.jpg",
+        "assets/saga3/bg_4_ai_mainframe.jpg"
+      ],
+      "sprites": {
+        "enemies_hazards": "assets/saga3/enemies_hazards.png",
+        "terrain_props_set1": "assets/saga3/terrain_props_set1.png",
+        "terrain_props_set2": "assets/saga3/terrain_props_set2.png"
+      }
+    },
+    "saga4": {
+      "name": "The Apocalypse",
+      "levels": [
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "backdrops": [
+        "assets/saga4/bg_1_dimensional_rift.jpg",
+        "assets/saga4/bg_2_obsidian_ruins.jpg",
+        "assets/saga4/bg_3_abyssal_bridge.jpg",
+        "assets/saga4/bg_4_vortex_sunrise.jpg"
+      ],
+      "sprites": {
+        "enemies_hazards": "assets/saga4/enemies_hazards.png",
+        "terrain_props_set1": "assets/saga4/terrain_props_set1.png",
+        "terrain_props_set2": "assets/saga4/terrain_props_set2.png"
+      }
+    }
+  },
+  "references": {
+    "characters": [
+      "assets/references/characters/cody_sheet.png",
+      "assets/references/characters/shep_brigitte_megan_sheet.png",
+      "assets/references/characters/bridget_sheet.png",
+      "assets/references/characters/charlie_sheet.png",
+      "assets/references/characters/scooby_sheet.png"
+    ],
+    "level_packs": [
+      "assets/references/level_packs/saga2_geophysical_pack.png",
+      "assets/references/level_packs/saga3_ai_uprising_pack.jpg",
+      "assets/references/level_packs/saga4_apocalypse_pack.jpg"
+    ]
+  }
+}

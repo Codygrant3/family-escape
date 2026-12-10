@@ -1,0 +1,410 @@
+import { HEROES, SAGAS, LEVEL_CONFIGS, getHeroById, loadProgress, resetProgress } from './levels.js';
+import { audio } from './audio.js';
+import {
+  ASSET_SLOTS,
+  assets,
+  heroSprites,
+  getHeroPortrait,
+  onAssetsUpdated,
+  autoBootAssets,
+  preloadAllAssets,
+  loadImageFromSrc,
+  routeBulkFilename,
+  exportStandaloneHtml
+} from './assets.js';
+import { COMIC_ISSUES, comicState, openComicIssue, showRadioBanter } from './comic.js';
+import {
+  engineState,
+  player,
+  keys,
+  getPlayerRect,
+  getPickupRect,
+  rectsOverlap,
+  initEngine,
+  setSelectedHero,
+  setSelectedSaga,
+  startMission,
+  continueMission,
+  openComicGallery,
+  openComicTransition,
+  advanceComicPanel,
+  prevComicPanel,
+  launchFromComic,
+  buildLevel,
+  pauseGame,
+  resumeGame,
+  restartCurrentLevel,
+  returnToMenu,
+  triggerJump,
+  triggerAttack,
+  triggerSpecial
+} from './engine.js';
+
+/* =========================================================================
+   SYNCHRONOUS UI BINDINGS, ASSET MODAL & INPUT CONTROLS
+   ========================================================================= */
+let activeAssetTab = 'Comics';
+
+function updateHUD() {
+  const cfg = LEVEL_CONFIGS[engineState.currentLevelIdx] || LEVEL_CONFIGS[0];
+  const hero = getHeroById(engineState.selectedHeroId);
+  const heroEl = document.getElementById('hud-hero');
+  const hpFill = document.getElementById('hp-fill');
+  const hpText = document.getElementById('hp-text');
+  const odFill = document.getElementById('od-fill');
+  const stageEl = document.getElementById('hud-stage');
+  const scoreEl = document.getElementById('hud-score');
+
+  if (heroEl) heroEl.textContent = `${hero.icon} ${hero.name.toUpperCase()}`;
+  if (hpFill) hpFill.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
+  if (hpText) hpText.textContent = `${Math.ceil(player.hp)}`;
+  if (odFill) odFill.style.width = `${player.odActive ? 100 : player.od}%`;
+  if (stageEl) stageEl.textContent = `SAGA ${cfg.saga} • LV ${cfg.lv}/20`;
+  if (scoreEl) scoreEl.textContent = `SCORE ${engineState.score}`;
+}
+
+function updateSaveUI() {
+  const save = loadProgress();
+  const statusEl = document.getElementById('save-progress-status');
+  const contBtn = document.getElementById('btn-continue-game');
+  const resetBtn = document.getElementById('btn-reset-save');
+  const hasProgress = save.highestLevel > 1 || save.bestScore > 0 || save.completedGame;
+
+  if (statusEl) {
+    statusEl.textContent = hasProgress
+      ? `💾 Saved Progress: Highest Lv ${save.highestLevel}/20 • Best Score ${save.bestScore}${save.completedGame ? ' • 🏆 Completed!' : ''}`
+      : '💾 Progress saves automatically across sessions.';
+  }
+  if (contBtn) {
+    contBtn.classList.toggle('hidden', !hasProgress);
+    if (hasProgress) {
+      contBtn.textContent = `▶ CONTINUE LV ${save.lastLevel}`;
+    }
+  }
+  if (resetBtn) {
+    resetBtn.classList.toggle('hidden', !hasProgress);
+  }
+}
+
+function buildMenuUI() {
+  updateSaveUI();
+  const sg = document.getElementById('saga-grid');
+  if (sg) {
+    sg.innerHTML = SAGAS.map(
+      s => `
+      <div class="saga-card ${s.id === engineState.selectedSagaId ? 'selected' : ''}" data-saga="${s.id}">
+        <div class="saga-tag">${s.tag}</div>
+        <div class="saga-title">${s.title}</div>
+        <div class="saga-levels">${s.levels}</div>
+      </div>
+    `
+    ).join('');
+    sg.querySelectorAll('.saga-card').forEach(el => {
+      el.addEventListener('click', () => {
+        setSelectedSaga(Number(el.dataset.saga));
+        buildMenuUI();
+      });
+    });
+  }
+
+  const hg = document.getElementById('hero-grid');
+  if (hg) {
+    hg.innerHTML = HEROES.map(h => {
+      const portrait = getHeroPortrait(h.id);
+      const avatarContent = portrait
+        ? `<img src="${portrait}" alt="${h.name}" />`
+        : h.icon;
+      return `
+      <div class="hero-card ${h.id === engineState.selectedHeroId ? 'selected' : ''}" data-hero="${h.id}">
+        <div class="hero-avatar">${avatarContent}</div>
+        <div class="hero-name">${h.name}</div>
+        <div class="hero-role">${h.role}</div>
+        <div class="hero-desc">${h.desc}</div>
+      </div>
+    `;
+    }).join('');
+    hg.querySelectorAll('.hero-card').forEach(el => {
+      el.addEventListener('click', () => {
+        setSelectedHero(el.dataset.hero);
+        audio.sfx('heal');
+        buildMenuUI();
+      });
+    });
+  }
+}
+
+function updateAssetUI() {
+  const tabs = ['Comics', 'Heroes', 'Saga 1', 'Saga 2', 'Saga 3', 'Saga 4'];
+  const tabBar = document.getElementById('asset-tabs');
+  if (tabBar) {
+    tabBar.innerHTML = tabs
+      .map(
+        t => `
+      <button class="tab-btn ${t === activeAssetTab ? 'active' : ''}" data-tab="${t}">${t}</button>
+    `
+      )
+      .join('');
+    tabBar.querySelectorAll('.tab-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        activeAssetTab = b.dataset.tab;
+        updateAssetUI();
+      });
+    });
+  }
+
+  const container = document.getElementById('asset-slots-container');
+  if (!container) return;
+
+  const filtered = ASSET_SLOTS.filter(s => s.tab === activeAssetTab);
+  container.innerHTML = filtered
+    .map(s => {
+      const loaded = s.key === 'heroes'
+        ? Boolean(assets.heroes || Object.keys(heroSprites).length > 0)
+        : Boolean(assets[s.key]);
+      const subtitle = s.optionalNote ? `${s.path} (${s.optionalNote})` : s.path;
+      return `
+        <div class="asset-slot">
+          <div class="asset-slot-head">
+            <span>${s.label}</span>
+            <span class="status-dot ${loaded ? 'ok' : ''}"></span>
+          </div>
+          <div style="font-size:10px;color:#64748b;word-break:break-all;">${subtitle}</div>
+          <div class="slice-strip" id="strip-${s.key}"></div>
+          <input type="file" accept="image/*" data-slot="${s.key}" />
+        </div>
+      `;
+    })
+    .join('');
+
+  filtered.forEach(s => {
+    const strip = document.getElementById(`strip-${s.key}`);
+    if (!strip) return;
+
+    if (s.key === 'heroes' && !assets.heroes && Object.keys(heroSprites).length > 0) {
+      HEROES.forEach(h => {
+        const entry = heroSprites[h.id];
+        if (entry && entry.sprite) {
+          const im = document.createElement('img');
+          im.src = entry.sprite.toDataURL();
+          im.title = h.name;
+          strip.appendChild(im);
+        }
+      });
+      return;
+    }
+
+    const a = assets[s.key];
+    if (a) {
+      if (a.slices && a.slices.length > 0) {
+        a.slices.forEach(sc => {
+          const im = document.createElement('img');
+          im.src = sc.toDataURL();
+          strip.appendChild(im);
+        });
+      } else if (a.img) {
+        const im = document.createElement('img');
+        im.src = a.img.src || a.img.toDataURL?.() || '';
+        strip.appendChild(im);
+      }
+    }
+  });
+
+  container.querySelectorAll('input[type="file"]').forEach(inp => {
+    inp.addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => loadImageFromSrc(inp.dataset.slot, ev.target.result, true);
+      reader.readAsDataURL(file);
+    });
+  });
+}
+
+function bindUI() {
+  buildMenuUI();
+  updateAssetUI();
+
+  onAssetsUpdated(() => {
+    updateAssetUI();
+    if (engineState.gameState === 'menu') {
+      buildMenuUI();
+    }
+  });
+
+  document.getElementById('btn-start-game').addEventListener('click', startMission);
+  const contBtn = document.getElementById('btn-continue-game');
+  if (contBtn) contBtn.addEventListener('click', continueMission);
+  const resetBtn = document.getElementById('btn-reset-save');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      resetProgress();
+      updateSaveUI();
+    });
+  }
+  document.getElementById('btn-open-comics').addEventListener('click', openComicGallery);
+  const prevPanelBtn = document.getElementById('btn-comic-prev');
+  if (prevPanelBtn) prevPanelBtn.addEventListener('click', prevComicPanel);
+  document.getElementById('btn-comic-panel').addEventListener('click', advanceComicPanel);
+  document.getElementById('btn-comic-play').addEventListener('click', launchFromComic);
+
+  document.getElementById('btn-open-assets').addEventListener('click', () => {
+    updateAssetUI();
+    document.getElementById('asset-overlay').classList.remove('hidden');
+  });
+  document.getElementById('btn-pause-assets').addEventListener('click', () => {
+    updateAssetUI();
+    document.getElementById('asset-overlay').classList.remove('hidden');
+  });
+  document.getElementById('btn-close-assets').addEventListener('click', () => {
+    document.getElementById('asset-overlay').classList.add('hidden');
+  });
+
+  const preloadAllBtn = document.getElementById('btn-preload-all');
+  if (preloadAllBtn) {
+    preloadAllBtn.addEventListener('click', async () => {
+      preloadAllBtn.disabled = true;
+      preloadAllBtn.textContent = '⏳ Loading All...';
+      const res = await preloadAllAssets((done, total) => {
+        preloadAllBtn.textContent = `⏳ Loading ${done}/${total}...`;
+      });
+      preloadAllBtn.textContent = `✅ Loaded ${res.loaded}/${res.total}`;
+      preloadAllBtn.disabled = false;
+      updateAssetUI();
+    });
+  }
+
+  document.getElementById('bulk-asset-input').addEventListener('change', e => {
+    Array.from(e.target.files).forEach(file => {
+      const slotKey = routeBulkFilename(file.name, file.webkitRelativePath || '');
+      if (slotKey) {
+        const reader = new FileReader();
+        reader.onload = ev => loadImageFromSrc(slotKey, ev.target.result, true);
+        reader.readAsDataURL(file);
+      }
+    });
+  });
+
+  document.getElementById('btn-export-standalone').addEventListener('click', exportStandaloneHtml);
+
+  document.getElementById('btn-pause').addEventListener('click', pauseGame);
+  document.getElementById('btn-resume').addEventListener('click', resumeGame);
+  document.getElementById('btn-restart-lv').addEventListener('click', restartCurrentLevel);
+  document.getElementById('btn-quit-menu').addEventListener('click', returnToMenu);
+
+  document.getElementById('btn-mute').addEventListener('click', e => {
+    const m = audio.toggleMute();
+    e.target.textContent = m ? '🔇 Muted' : '🔊 Music';
+  });
+
+  // Keyboard Controls
+  window.addEventListener('keydown', e => {
+    if (engineState.gameState === 'comic') {
+      if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Space') {
+        e.preventDefault();
+        advanceComicPanel();
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        prevComicPanel();
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        launchFromComic();
+      }
+      return;
+    }
+
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+      keys.up = true;
+      triggerJump();
+    }
+    if (e.code === 'KeyJ' || e.code === 'KeyZ') triggerAttack();
+    if (e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft') triggerSpecial();
+    if (e.code === 'Escape') {
+      if (engineState.gameState === 'playing') pauseGame();
+      else if (engineState.gameState === 'paused') resumeGame();
+    }
+  });
+
+  window.addEventListener('keyup', e => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') keys.up = false;
+  });
+
+  // Mobile Touch Controls
+  const bindTouch = (id, downFn, upFn) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener(
+      'touchstart',
+      e => {
+        e.preventDefault();
+        el.classList.add('active');
+        downFn();
+      },
+      { passive: false }
+    );
+    el.addEventListener(
+      'touchend',
+      e => {
+        e.preventDefault();
+        el.classList.remove('active');
+        if (upFn) upFn();
+      },
+      { passive: false }
+    );
+  };
+  bindTouch('t-left', () => (keys.left = true), () => (keys.left = false));
+  bindTouch('t-right', () => (keys.right = true), () => (keys.right = false));
+  bindTouch(
+    't-jump',
+    () => {
+      keys.up = true;
+      triggerJump();
+    },
+    () => (keys.up = false)
+  );
+  bindTouch('t-atk', () => triggerAttack());
+  bindTouch('t-spec', () => triggerSpecial());
+}
+
+// Expose read-only diagnostic/test hook for verification without polluting globals
+window.__FAMILY_ESCAPE__ = {
+  HEROES,
+  SAGAS,
+  LEVEL_CONFIGS,
+  COMIC_ISSUES,
+  engineState,
+  player,
+  comicState,
+  assets,
+  heroSprites,
+  audio,
+  getPlayerRect,
+  getPickupRect,
+  rectsOverlap,
+  openComicIssue,
+  openComicTransition,
+  showRadioBanter,
+  buildLevel,
+  returnToMenu,
+  loadProgress,
+  resetProgress
+};
+
+// Boot synchronously
+bindUI();
+initEngine({
+  onHudUpdate: updateHUD,
+  onComicStatus: msg => {
+    const pill = document.getElementById('comic-preload-status');
+    if (pill) pill.textContent = msg;
+  },
+  onReturnToMenu: buildMenuUI
+});
+
+autoBootAssets(statusText => {
+  const statusEl = document.getElementById('asset-boot-status');
+  if (statusEl) statusEl.textContent = statusText;
+});
