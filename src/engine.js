@@ -406,6 +406,7 @@ export function triggerAttack() {
   engineState.enemies.forEach(e => {
     if (e.hp > 0 && rectsOverlap(reach, { x: e.x - e.w * 0.5, y: e.y - e.h, w: e.w, h: e.h })) {
       e.hp -= player.odActive ? 75 : 42;
+      e.hitFlash = 0.14;
       spawnParticles(e.x, e.y - 28, '#facc15', 10);
       if (e.hp <= 0) {
         engineState.score += 150;
@@ -416,6 +417,7 @@ export function triggerAttack() {
   const boss = engineState.boss;
   if (boss && boss.hp > 0 && rectsOverlap(reach, { x: boss.x - boss.w * 0.5, y: boss.y - boss.h * 0.5, w: boss.w, h: boss.h })) {
     boss.hp -= player.odActive ? 65 : 35;
+    boss.hitFlash = 0.14;
     spawnParticles(boss.x, boss.y, '#38bdf8', 14);
     if (boss.hp <= 0) engineState.score += 1000;
   }
@@ -779,22 +781,38 @@ export function update(dt) {
   }
   engineState.meteors = engineState.meteors.filter(m => m.alive);
 
-  // Enemies
+  // Enemies (dynamic hero-facing AI + animated stride/hover/recoil state)
   let nearbyCount = 0;
   for (const e of engineState.enemies) {
     if (e.hp <= 0) continue;
-    if (Math.abs(e.x - player.x) < 620) nearbyCount++;
+    const distToPlayer = Math.abs(e.x - player.x);
+    if (distToPlayer < 620) nearbyCount++;
+
+    // Advance animation phase, recoil, and hit-flash timers
+    e.animPhase = (e.animPhase || (e.spriteIdx || 0) * 1.7) + dt * (e.flying ? 6.5 : 10.5);
+    if (e.recoilTimer > 0) e.recoilTimer = Math.max(0, e.recoilTimer - dt);
+    if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+
+    // Face the hero when engaging/shooting; otherwise face movement direction
+    const dirToHero = player.x < e.x ? -1 : 1;
+    e.facing = distToPlayer < 780 ? dirToHero : e.vx < 0 ? -1 : 1;
+
+    // Move briskly toward/across the hero's lane
     e.x += e.vx * dt;
-    if (e.flying) e.y = e.baseY + Math.sin(performance.now() * 0.004 + e.x * 0.01) * 28;
-    if (e.x < engineState.cameraX - 120) e.hp = 0;
+    if (e.flying) {
+      e.y = e.baseY + Math.sin(elapsed * 3.8 + (e.spriteIdx || 0) * 1.3 + e.x * 0.008) * 26;
+    }
+    if (e.x < engineState.cameraX - 160) e.hp = 0;
 
     e.shootCd -= dt;
-    if (e.shootCd <= 0 && Math.abs(e.x - player.x) < 740) {
+    if (e.shootCd <= 0 && distToPlayer < 740) {
       e.shootCd = Math.max(1.15, 1.75 - cfg.saga * 0.14);
+      e.facing = dirToHero;
+      e.recoilTimer = 0.2;
       if (cfg.saga === 1) audio.sfx('ufo');
       const eSpec = getEnemyProjectileSpec(cfg.saga, e.flying, false);
-      const dir = player.x < e.x ? -1 : 1;
-      const emitX = e.x + dir * 24;
+      e.muzzleColor = eSpec.color;
+      const emitX = e.x + e.facing * 26;
       const emitY = e.y - (e.flying ? 18 : 30);
 
       if (e.flying) {
@@ -815,11 +833,11 @@ export function update(dt) {
           });
         });
       } else {
-        // Ground troopers fire brisk plasma/laser bolts!
+        // Ground troopers fire brisk plasma/laser bolts directly from their weapon side!
         engineState.projectiles.push({
           x: emitX,
           y: emitY,
-          vx: dir * eSpec.speed,
+          vx: e.facing * eSpec.speed,
           vy: 0,
           friendly: false,
           life: 2.2,
@@ -829,7 +847,7 @@ export function update(dt) {
           size: 1.05
         });
       }
-      spawnParticles(emitX, emitY, eSpec.color, 4);
+      spawnParticles(emitX, emitY, eSpec.color, 5);
     }
 
     const eRect = { x: e.x - e.w * 0.42, y: e.y - e.h * 0.9, w: e.w * 0.84, h: e.h * 0.9 };
@@ -837,6 +855,7 @@ export function update(dt) {
       // Stomp check
       if (player.vy > 80 && prevY <= e.y - e.h * 0.45) {
         e.hp -= 50;
+        e.hitFlash = 0.16;
         player.vy = -520;
         engineState.score += 150;
         audio.sfx('attack');
@@ -871,6 +890,9 @@ export function update(dt) {
       );
     }
 
+    boss.facing = player.x < boss.x ? -1 : 1;
+    if (boss.recoilTimer > 0) boss.recoilTimer = Math.max(0, boss.recoilTimer - dt);
+    if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
     boss.riftAngle = (boss.riftAngle || 0) + dt * (boss.phase === 2 ? 3.2 : 1.4);
     const bossSpd = boss.phase === 2 ? 195 : 130;
     boss.x += boss.dir * bossSpd * dt;
@@ -879,6 +901,7 @@ export function update(dt) {
     boss.shootTimer -= dt;
     if (boss.shootTimer <= 0 && Math.abs(boss.x - player.x) < 820) {
       boss.shootTimer = boss.phase === 2 ? 0.92 : 1.12;
+      boss.recoilTimer = 0.22;
       if (cfg.saga === 1) audio.sfx('ufo');
       const bSpec = getEnemyProjectileSpec(cfg.saga, true, true);
       const ang = Math.atan2(player.y - 34 - boss.y, player.x - boss.x);
@@ -911,6 +934,7 @@ export function update(dt) {
       engineState.enemies.forEach(e => {
         if (pr.life > 0 && e.hp > 0 && Math.abs(pr.x - e.x) < 40 && Math.abs(pr.y - (e.y - 28)) < 40) {
           e.hp -= pr.dmg || 40;
+          e.hitFlash = 0.14;
           pr.life = 0;
           spawnParticles(e.x, e.y - 28, pr.color || '#38bdf8', 12);
           if (e.hp <= 0) {
@@ -921,6 +945,7 @@ export function update(dt) {
       });
       if (pr.life > 0 && boss && boss.hp > 0 && Math.abs(pr.x - boss.x) < 84 && Math.abs(pr.y - boss.y) < 58) {
         boss.hp -= pr.dmg || 36;
+        boss.hitFlash = 0.14;
         pr.life = 0;
         engineState.score += 200;
         spawnParticles(boss.x, boss.y, pr.color || '#38bdf8', 14);
@@ -1202,28 +1227,127 @@ export function renderGame() {
     }
   }
 
-  // 5. Enemies (Exact ground vs flying sprite slots per Saga!)
+  // 5. Enemies (Hero-facing orientation + lively animated gait, hover, recoil & hit flash!)
   for (const e of engineState.enemies) {
     if (e.hp <= 0) continue;
     const pool = e.flying ? sagaMap.flyingEnemies : sagaMap.groundEnemies;
     const sl = pool && pool.length > 0 ? getMappedSprite(pool[(e.spriteIdx || 0) % pool.length]) : null;
-    if (sl) {
-      ctx.drawImage(sl, e.x - e.w * 0.65, e.y - e.h * 1.15, e.w * 1.3, e.h * 1.15);
-    } else {
-      ctx.fillStyle = saga.palette.accent;
+    const facing = e.facing || (player.x < e.x ? -1 : 1);
+    const phase = e.animPhase || 0;
+    const recoil = e.recoilTimer > 0 ? (e.recoilTimer / 0.2) : 0;
+
+    ctx.save();
+    ctx.translate(e.x, e.y);
+
+    // Grounded contact shadow pulsing with stride, or pulsing thruster/tractor glow under flyers
+    if (!e.flying) {
+      const stepPulse = Math.abs(Math.sin(phase));
+      ctx.fillStyle = 'rgba(5, 8, 17, 0.36)';
       ctx.beginPath();
-      ctx.arc(e.x, e.y - e.h * 0.5, e.w * 0.48, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, e.w * (0.44 - stepPulse * 0.08), 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (cfg.saga === 1 || cfg.saga === 3) {
+      const beamAlpha = 0.16 + Math.sin(elapsed * 8 + phase) * 0.07;
+      const beamGrad = ctx.createLinearGradient(0, -10, 0, 62);
+      beamGrad.addColorStop(0, cfg.saga === 1 ? `rgba(74, 222, 128, ${beamAlpha * 1.5})` : `rgba(56, 189, 248, ${beamAlpha * 1.5})`);
+      beamGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(-14, -8);
+      ctx.lineTo(14, -8);
+      ctx.lineTo(30, 60);
+      ctx.lineTo(-30, 60);
+      ctx.closePath();
       ctx.fill();
     }
+
+    // Flip sprite horizontally so it ALWAYS faces the hero when advancing & shooting!
+    ctx.scale(facing, 1);
+
+    // Apply lively movement animation (stride bounce + tilt + squash, rolling boulder, or banking hover)
+    const hitJitter = e.hitFlash > 0 ? (Math.random() - 0.5) * 6 : 0;
+    if (cfg.saga === 2 && !e.flying && (e.spriteIdx || 0) % 2 === 0) {
+      // Saga 2 rolling boulder spins continuously as it charges
+      ctx.translate(hitJitter, -e.h * 0.55);
+      ctx.rotate(-phase * 0.7);
+      if (sl) {
+        ctx.drawImage(sl, -e.w * 0.65, -e.h * 0.6, e.w * 1.3, e.h * 1.2);
+      } else {
+        ctx.fillStyle = saga.palette.accent;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.w * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (e.flying) {
+      const bank = Math.sin(phase * 0.7) * 0.12 - recoil * 0.16;
+      const wingSquash = 1 + Math.sin(phase * 1.9) * 0.06;
+      ctx.translate(hitJitter - recoil * 6, 0);
+      ctx.rotate(bank);
+      ctx.scale(1 / wingSquash, wingSquash);
+      if (sl) {
+        ctx.drawImage(sl, -e.w * 0.65, -e.h * 1.15, e.w * 1.3, e.h * 1.15);
+      } else {
+        ctx.fillStyle = saga.palette.accent;
+        ctx.beginPath();
+        ctx.arc(0, -e.h * 0.5, e.w * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Ground enemy lively running stride: bounce, lean, footstep squash-and-stretch, shoot recoil!
+      const stride = Math.sin(phase);
+      const lift = -Math.abs(stride) * 6.5;
+      const tilt = stride * 0.1 - recoil * 0.18;
+      const sqX = 1 + Math.abs(stride) * 0.06;
+      const sqY = 1 - Math.abs(stride) * 0.05;
+      ctx.translate(hitJitter - recoil * 7, lift);
+      ctx.rotate(tilt);
+      ctx.scale(sqX, sqY);
+      if (sl) {
+        ctx.drawImage(sl, -e.w * 0.65, -e.h * 1.15, e.w * 1.3, e.h * 1.15);
+      } else {
+        ctx.fillStyle = saga.palette.accent;
+        ctx.beginPath();
+        ctx.arc(0, -e.h * 0.5, e.w * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Bright comic muzzle flash burst right in front of the weapon when shooting!
+    if (recoil > 0.35) {
+      const mfR = 11 * recoil;
+      ctx.fillStyle = e.muzzleColor || '#4ade80';
+      ctx.beginPath();
+      ctx.arc(e.w * 0.52, -e.h * 0.52, mfR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(e.w * 0.52, -e.h * 0.52, mfR * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Brief comic hit highlight flash when struck
+    if (e.hitFlash > 0) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(0, -e.h * 0.55, e.w * 0.5, e.h * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 
-  // 6. Boss (Exact dedicated boss sprite + Level 20 Phase 2 Rift Vortex!)
+  // 6. Boss (Hero-facing orientation, animated hover/banking, recoil & Level 20 Phase 2 Rift Vortex!)
   const boss = engineState.boss;
   if (boss && boss.hp > 0) {
+    const bossHoverY = boss.y + Math.sin(elapsed * 3.2) * 12;
+    const bossBank = Math.sin(elapsed * 2.4) * 0.06;
+    const bossRecoil = boss.recoilTimer > 0 ? boss.recoilTimer / 0.22 : 0;
+    const bossFacing = boss.facing || (player.x < boss.x ? -1 : 1);
+
     if (cfg.lv === 20 && boss.phase === 2) {
       const vortex = getMappedSprite(sagaMap.riftVortex);
       ctx.save();
-      ctx.translate(boss.x, boss.y);
+      ctx.translate(boss.x, bossHoverY);
       ctx.rotate(boss.riftAngle || 0);
       if (vortex) {
         ctx.drawImage(vortex, -boss.w * 0.9, -boss.w * 0.9, boss.w * 1.8, boss.w * 1.8);
@@ -1238,19 +1362,31 @@ export function renderGame() {
     }
 
     const bossSlice = getMappedSprite(sagaMap.boss);
+    ctx.save();
+    ctx.translate(boss.x + (boss.hitFlash > 0 ? (Math.random() - 0.5) * 8 : 0), bossHoverY - bossRecoil * 6);
+    ctx.scale(bossFacing, 1);
+    ctx.rotate(bossBank - bossRecoil * 0.08);
     if (bossSlice) {
-      ctx.drawImage(bossSlice, boss.x - boss.w * 0.6, boss.y - boss.h * 0.6, boss.w * 1.2, boss.h * 1.2);
+      ctx.drawImage(bossSlice, -boss.w * 0.6, -boss.h * 0.6, boss.w * 1.2, boss.h * 1.2);
     } else {
       ctx.fillStyle = '#dc2626';
       ctx.beginPath();
-      ctx.ellipse(boss.x, boss.y, boss.w * 0.5, boss.h * 0.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, boss.w * 0.5, boss.h * 0.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (boss.hitFlash > 0) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, boss.w * 0.52, boss.h * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
     // Boss HP Bar
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillRect(boss.x - 86, boss.y - boss.h * 0.9, 172, 14);
+    ctx.fillRect(boss.x - 86, bossHoverY - boss.h * 0.9, 172, 14);
     ctx.fillStyle = boss.phase === 2 ? '#c084fc' : '#ef4444';
-    ctx.fillRect(boss.x - 84, boss.y - boss.h * 0.9 + 2, 168 * (boss.hp / boss.maxHp), 10);
+    ctx.fillRect(boss.x - 84, bossHoverY - boss.h * 0.9 + 2, 168 * (boss.hp / boss.maxHp), 10);
   }
 
   // 6b. Saga 4 Falling Void Meteors & Impact Warning Rings
