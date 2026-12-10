@@ -32,6 +32,7 @@
       </div>
       <div class="hud-pill" id="hud-stage">SAGA 1 • LV 1/20</div>
       <div class="hud-pill" id="hud-score">SCORE 0</div>
+      <div class="hud-pill hud-tag-pill" id="hud-tag-strip" title="Tag-Team Swap (Q / Tab / 1-6)"></div>
     </div>
     <div class="hud-group">
       <button class="hud-btn" id="btn-mute">🔊 Music</button>
@@ -59,6 +60,7 @@
       <div class="t-btn" id="t-right">▶</div>
     </div>
     <div class="touch-cluster">
+      <div class="t-btn t-btn-swap" id="t-swap" title="Swap Hero (Q / Tab)" aria-label="Swap Hero">⇄</div>
       <div class="t-btn" id="t-atk">⚔️</div>
       <div class="t-btn" id="t-spec">✨</div>
       <div class="t-btn" id="t-jump">▲</div>
@@ -98,7 +100,7 @@
           <button class="btn hidden" id="btn-reset-save" title="Clear saved progress" style="padding:8px 10px;font-size:11px;">↺ Reset Save</button>
         </div>
         <div class="menu-key-legend">
-          KEYBOARD: <kbd>A</kbd><kbd>D</kbd> MOVE &nbsp;|&nbsp; <kbd>SPACE</kbd> JUMP &nbsp;|&nbsp; <kbd>J</kbd> ATTACK &nbsp;|&nbsp; <kbd>E</kbd> SPECIAL
+          KEYBOARD: <kbd>A</kbd><kbd>D</kbd> MOVE &nbsp;|&nbsp; <kbd>SPACE</kbd> JUMP &nbsp;|&nbsp; <kbd>J</kbd> ATTACK &nbsp;|&nbsp; <kbd>E</kbd> SPECIAL &nbsp;|&nbsp; <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP HERO
         </div>
         <div class="menu-status-row">
           <span id="asset-boot-status">Checking ./assets/ folder...</span>

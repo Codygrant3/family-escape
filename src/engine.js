@@ -57,6 +57,8 @@ export const player = {
   atkTimer: 0,
   specTimer: 0,
   invuln: 0,
+  swapCooldown: 0,
+  swapFlashTimer: 0,
   checkpointX: 140,
   checkpointY: 300
 };
@@ -299,6 +301,8 @@ export function buildLevel(lvNum) {
   player.invuln = 0;
   player.atkTimer = 0;
   player.specTimer = 0;
+  player.swapCooldown = 0;
+  player.swapFlashTimer = 0;
   player.checkpointX = 140;
   player.checkpointY = groundY;
 
@@ -466,6 +470,45 @@ export function triggerJump() {
     audio.sfx('jump');
     spawnParticles(player.x, player.y, '#38bdf8', 6);
   }
+}
+
+export function swapHero(targetIdOrDir = 1) {
+  if (engineState.gameState !== 'playing') return false;
+  if (player.swapCooldown > 0) return false;
+
+  const curIdx = Math.max(0, HEROES.findIndex(h => h.id === engineState.selectedHeroId));
+  let nextHero = null;
+  if (typeof targetIdOrDir === 'string') {
+    nextHero = HEROES.find(h => h.id === targetIdOrDir) || null;
+  } else {
+    const dir = targetIdOrDir < 0 ? -1 : 1;
+    nextHero = HEROES[(curIdx + dir + HEROES.length) % HEROES.length];
+  }
+  if (!nextHero || nextHero.id === engineState.selectedHeroId) return false;
+
+  // Preserve exact HP percentage across different hero HP pools
+  const hpRatio = Math.max(0.05, Math.min(1, player.hp / Math.max(1, player.maxHp)));
+  engineState.selectedHeroId = nextHero.id;
+  player.maxHp = nextHero.hp;
+  player.hp = Math.max(1, Math.min(nextHero.hp, Math.round(hpRatio * nextHero.hp)));
+
+  // Preserve momentum; if tagging Megan mid-air, ensure her double-jump glide is available
+  if (nextHero.id === 'megan' && !player.grounded) {
+    player.jumps = Math.min(player.jumps, 1);
+  }
+  player.gliding = false;
+  player.swapCooldown = 0.28;
+  player.swapFlashTimer = 0.28;
+  player.invuln = Math.max(player.invuln, 0.28);
+  player.landSquash = 0.5;
+
+  saveProgress({ selectedHeroId: nextHero.id });
+  audio.sfx('swap');
+  spawnParticles(player.x, player.y - 34, nextHero.color || '#facc15', 14);
+  spawnParticles(player.x, player.y - 34, '#ffffff', 8);
+  spawnPopup(player.x, player.y - 84, `⇄ ${nextHero.name.toUpperCase()}!`, nextHero.color || '#facc15', 1.12);
+  uiCallbacks.onHudUpdate();
+  return true;
 }
 
 function getHeroProjectileSpec(heroId) {
@@ -674,6 +717,8 @@ export function update(dt) {
   if (player.invuln > 0) player.invuln -= dt;
   if (player.atkTimer > 0) player.atkTimer -= dt;
   if (player.specTimer > 0) player.specTimer -= dt;
+  if (player.swapCooldown > 0) player.swapCooldown = Math.max(0, player.swapCooldown - dt);
+  if (player.swapFlashTimer > 0) player.swapFlashTimer = Math.max(0, player.swapFlashTimer - dt);
   if (engineState.shakeTimer > 0) engineState.shakeTimer -= dt;
 
   // Support hold-to-rapid-fire on Attack (J / Z / Touch Attack)
@@ -817,8 +862,13 @@ export function update(dt) {
       h.active = tCycle < h.activeWindow;
       h.warning = !h.active && tCycle > h.cyclePeriod - 0.5;
       if (h.active) {
-        const gRect = { x: h.x - h.w * 0.35, y: h.y - h.h, w: h.w * 0.7, h: h.h };
-        if (rectsOverlap(pRect, gRect)) damagePlayer(22);
+        // Charlie's Low Sprint slips cleanly underneath cyber laser gates!
+        const charlieLowSlip =
+          hero.id === 'charlie' && player.grounded && (Math.abs(player.vx) > 220 || player.specTimer > 0);
+        if (!charlieLowSlip) {
+          const gRect = { x: h.x - h.w * 0.35, y: h.y - h.h, w: h.w * 0.7, h: h.h };
+          if (rectsOverlap(pRect, gRect)) damagePlayer(22);
+        }
       }
       continue;
     }
@@ -1731,7 +1781,35 @@ export function renderGame() {
   }
 
   // 7. Player Hero (6×4 Master Hand-Drawn Animated Sprite Sheet -> procedural fallback)
-  if (!(player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0)) {
+  // Brief comic star-burst ring on Tag-Team Swap (behind hero, fades in 0.28s)
+  if (player.swapFlashTimer > 0) {
+    const fFrac = player.swapFlashTimer / 0.28;
+    const heroCol = getHeroById(engineState.selectedHeroId).color || '#facc15';
+    const ringR = 26 + (1 - fFrac) * 46;
+    ctx.save();
+    ctx.translate(player.x, player.y - 36);
+    ctx.globalAlpha = fFrac * 0.85;
+    ctx.strokeStyle = heroCol;
+    ctx.lineWidth = 4 * fFrac + 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = fFrac * 0.45;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const r = i % 2 === 0 ? ringR * 0.92 : ringR * 0.42;
+      const a = (i * Math.PI) / 6 + (1 - fFrac) * 0.7;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (!(player.invuln > 0 && player.swapFlashTimer <= 0 && Math.floor(player.invuln * 16) % 2 === 0)) {
     const animState = {
       vx: player.vx,
       vy: player.vy,

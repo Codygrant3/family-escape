@@ -40,13 +40,71 @@ import {
   returnToMenu,
   triggerJump,
   triggerAttack,
-  triggerSpecial
+  triggerSpecial,
+  swapHero
 } from './engine.js';
 
 /* =========================================================================
    SYNCHRONOUS UI BINDINGS, ASSET MODAL & INPUT CONTROLS
    ========================================================================= */
 let activeAssetTab = 'Comics';
+
+let lastTagStripHeroId = null;
+let lastTagStripPortraitsReady = false;
+
+function renderHudTagStrip() {
+  const strip = document.getElementById('hud-tag-strip');
+  const swapTouch = document.getElementById('t-swap');
+  const activeId = engineState.selectedHeroId;
+  const portraitsReady = HEROES.some(h => Boolean(getHeroPortrait(h.id)));
+
+  // Update corner touch swap icon with next hero preview
+  if (swapTouch) {
+    const curIdx = Math.max(0, HEROES.findIndex(h => h.id === activeId));
+    const nextHero = HEROES[(curIdx + 1) % HEROES.length];
+    const nextPortrait = getHeroPortrait(nextHero.id);
+    swapTouch.title = `Swap to ${nextHero.name} (Q / Tab)`;
+    swapTouch.innerHTML = `${nextPortrait ? `<img class="t-swap-next-img" src="${nextPortrait}" alt="${nextHero.name}" />` : ''}<span class="t-swap-glyph">⇄</span>`;
+  }
+
+  if (!strip) return;
+  if (lastTagStripHeroId === activeId && lastTagStripPortraitsReady === portraitsReady && strip.childElementCount > 0) {
+    return;
+  }
+  lastTagStripHeroId = activeId;
+  lastTagStripPortraitsReady = portraitsReady;
+
+  const buttonsHtml = HEROES.map((h, i) => {
+    const portrait = getHeroPortrait(h.id);
+    const isAct = h.id === activeId;
+    return `
+      <button
+        type="button"
+        class="tag-mini-btn ${isAct ? 'active' : ''}"
+        data-swap-hero="${h.id}"
+        style="--hero-color:${h.color};"
+        title="Tag In ${h.name} (${i + 1}) — ${h.ability}"
+        aria-label="Swap to ${h.name}"
+      >${portrait ? `<img src="${portrait}" alt="${h.name}" />` : h.icon}</button>
+    `;
+  }).join('');
+
+  strip.innerHTML = `${buttonsHtml}<button type="button" class="tag-cycle-btn" id="btn-hud-tag-next" title="Next Hero (Q / Tab)">Q ⇄</button>`;
+
+  strip.querySelectorAll('.tag-mini-btn').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.currentTarget.blur();
+      swapHero(btn.dataset.swapHero);
+    });
+  });
+  const cycleBtn = document.getElementById('btn-hud-tag-next');
+  if (cycleBtn) {
+    cycleBtn.addEventListener('click', e => {
+      e.currentTarget.blur();
+      swapHero(1);
+    });
+  }
+}
 
 function updateHUD() {
   const cfg = LEVEL_CONFIGS[engineState.currentLevelIdx] || LEVEL_CONFIGS[0];
@@ -64,6 +122,7 @@ function updateHUD() {
   if (odFill) odFill.style.width = `${player.odActive ? 100 : player.od}%`;
   if (stageEl) stageEl.textContent = `SAGA ${cfg.saga} • LV ${cfg.lv}/20`;
   if (scoreEl) scoreEl.textContent = `SCORE ${engineState.score}`;
+  renderHudTagStrip();
 }
 
 function updateSaveUI() {
@@ -353,6 +412,9 @@ function bindUI() {
     updateAssetUI();
     if (engineState.gameState === 'menu') {
       buildMenuUI();
+    } else if (engineState.gameState === 'playing' || engineState.gameState === 'paused') {
+      lastTagStripHeroId = null;
+      renderHudTagStrip();
     }
     const missionsEl = document.getElementById('missions-overlay');
     if (missionsEl && !missionsEl.classList.contains('hidden')) {
@@ -496,6 +558,20 @@ function bindUI() {
       triggerAttack();
     }
     if (e.code === 'KeyE' || e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft') triggerSpecial();
+    if (e.code === 'KeyQ') {
+      e.preventDefault();
+      swapHero(1);
+    }
+    if (e.code === 'Tab') {
+      e.preventDefault();
+      swapHero(e.shiftKey ? -1 : 1);
+    }
+    if (e.code.startsWith('Digit')) {
+      const idx = Number(e.code.slice(5)) - 1;
+      if (idx >= 0 && idx < HEROES.length) {
+        swapHero(HEROES[idx].id);
+      }
+    }
     if (e.code === 'Escape') {
       if (engineState.gameState === 'playing') pauseGame();
       else if (engineState.gameState === 'paused') resumeGame();
@@ -551,6 +627,11 @@ function bindUI() {
     () => (keys.atk = false)
   );
   bindTouch('t-spec', () => triggerSpecial());
+  bindTouch('t-swap', () => swapHero(1));
+  const swapTouchEl = document.getElementById('t-swap');
+  if (swapTouchEl) {
+    swapTouchEl.addEventListener('click', () => swapHero(1));
+  }
 }
 
 // Expose read-only diagnostic/test hook for verification without polluting globals
@@ -573,6 +654,7 @@ window.__FAMILY_ESCAPE__ = {
   showRadioBanter,
   buildLevel,
   launchSpecificLevel,
+  swapHero,
   returnToMenu,
   loadProgress,
   resetProgress,

@@ -254,6 +254,17 @@ export class MidiAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
       osc.start(t);
       osc.stop(t + 0.11);
+    } else if (kind === 'swap') {
+      // Snappy comic Tag-Team swap chime (ascending harmonic flourish)
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(523.25, t);
+      osc.frequency.setValueAtTime(659.25, t + 0.045);
+      osc.frequency.setValueAtTime(783.99, t + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(1046.5, t + 0.17);
+      g.gain.setValueAtTime(0.2, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.start(t);
+      osc.stop(t + 0.23);
     } else if (kind === 'type') {
       // Crisp comic typewriter key click
       osc.type = 'square';
