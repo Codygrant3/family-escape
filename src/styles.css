@@ -1184,3 +1184,175 @@ input[type="file"] {
 .status-sep {
   color: #64748b;
 }
+
+/* =========================================================================
+   20-LEVEL MISSION SELECT MAP MODAL & 3-STAR MASTERY RATINGS
+   ========================================================================= */
+.missions-card {
+  max-width: 1060px;
+  border: 2px solid rgba(250, 204, 21, 0.35);
+}
+
+.missions-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.missions-star-pill {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #090d16;
+  border: 2.5px solid #090d16;
+  box-shadow: 3px 3px 0 #090d16;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+}
+
+.missions-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.missions-saga-group {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  border-left: 5px solid var(--saga-accent, #38bdf8);
+  border-radius: 12px;
+  padding: 10px 12px 12px;
+}
+
+.missions-saga-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+  flex-wrap: wrap;
+}
+
+.missions-saga-title {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--saga-accent, #38bdf8);
+}
+
+.missions-saga-stars {
+  font-size: 12px;
+  font-weight: 800;
+  color: #facc15;
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.3);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.missions-level-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+}
+
+.mission-tile {
+  cursor: pointer;
+  text-align: left;
+  background: rgba(30, 41, 59, 0.85);
+  color: #f8fafc;
+  border: 2px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mission-tile:hover {
+  transform: translateY(-2px);
+  border-color: #facc15;
+  background: rgba(51, 65, 85, 0.92);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.mission-tile.completed {
+  border-color: rgba(74, 222, 128, 0.52);
+  background: rgba(20, 83, 45, 0.24);
+}
+
+.mission-tile.current-lv {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.3);
+}
+
+.mission-tile-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.mission-lv-badge {
+  font-size: 11px;
+  font-weight: 900;
+  color: #090d16;
+  background: var(--saga-accent, #38bdf8);
+  padding: 1px 7px;
+  border-radius: 6px;
+  letter-spacing: 0.4px;
+}
+
+.mission-tag {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.3px;
+}
+
+.mission-tag.boss {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fca5a5;
+}
+
+.mission-tag.chase {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.mission-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.mission-stars {
+  font-size: 15px;
+  letter-spacing: 2px;
+  line-height: 1;
+  margin-top: auto;
+}
+
+.mission-stars .star-lit {
+  color: #facc15;
+  text-shadow: 0 0 8px rgba(250, 204, 21, 0.55);
+}
+
+.mission-stars .star-dim {
+  color: rgba(148, 163, 184, 0.28);
+}

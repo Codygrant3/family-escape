@@ -366,18 +366,30 @@ export function loadProgress() {
     lastLevel: 1,
     bestScore: 0,
     selectedHeroId: 'cody',
-    completedGame: false
+    completedGame: false,
+    levelStars: {}
   };
   try {
     const raw = window.localStorage?.getItem(SAVE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const cleanStars = {};
+    if (parsed.levelStars && typeof parsed.levelStars === 'object') {
+      Object.entries(parsed.levelStars).forEach(([k, v]) => {
+        const lv = Number(k);
+        const st = Number(v);
+        if (lv >= 1 && lv <= 20 && st >= 1 && st <= 3) {
+          cleanStars[lv] = Math.round(st);
+        }
+      });
+    }
     return {
       highestLevel: Math.max(1, Math.min(20, Number(parsed.highestLevel) || 1)),
       lastLevel: Math.max(1, Math.min(20, Number(parsed.lastLevel) || 1)),
       bestScore: Math.max(0, Number(parsed.bestScore) || 0),
       selectedHeroId: HEROES.some(h => h.id === parsed.selectedHeroId) ? parsed.selectedHeroId : 'cody',
-      completedGame: Boolean(parsed.completedGame)
+      completedGame: Boolean(parsed.completedGame),
+      levelStars: cleanStars
     };
   } catch (_) {
     return defaults;
@@ -387,18 +399,34 @@ export function loadProgress() {
 export function saveProgress(patch = {}) {
   try {
     const cur = loadProgress();
+    const mergedStars = { ...cur.levelStars };
+    if (patch.levelStars && typeof patch.levelStars === 'object') {
+      Object.entries(patch.levelStars).forEach(([k, v]) => {
+        const lv = Number(k);
+        const st = Math.max(1, Math.min(3, Math.round(Number(v) || 0)));
+        if (lv >= 1 && lv <= 20 && st > (mergedStars[lv] || 0)) {
+          mergedStars[lv] = st;
+        }
+      });
+    }
     const next = {
       highestLevel: Math.max(cur.highestLevel, Number(patch.highestLevel) || cur.highestLevel),
       lastLevel: patch.lastLevel ? Math.max(1, Math.min(20, Number(patch.lastLevel))) : cur.lastLevel,
       bestScore: Math.max(cur.bestScore, Number(patch.bestScore) || cur.bestScore),
       selectedHeroId: patch.selectedHeroId || cur.selectedHeroId,
-      completedGame: Boolean(cur.completedGame || patch.completedGame)
+      completedGame: Boolean(cur.completedGame || patch.completedGame),
+      levelStars: mergedStars
     };
     window.localStorage?.setItem(SAVE_KEY, JSON.stringify(next));
     return next;
   } catch (_) {
     return loadProgress();
   }
+}
+
+export function getTotalStars(save = null) {
+  const s = save || loadProgress();
+  return Object.values(s.levelStars || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
 }
 
 export function resetProgress() {

@@ -1,4 +1,4 @@
-import { HEROES, SAGAS, LEVEL_CONFIGS, getHeroById, loadProgress, resetProgress } from './levels.js';
+import { HEROES, SAGAS, LEVEL_CONFIGS, getHeroById, loadProgress, resetProgress, getTotalStars } from './levels.js';
 import { audio } from './audio.js';
 import {
   ASSET_SLOTS,
@@ -27,6 +27,7 @@ import {
   setSelectedSaga,
   startMission,
   continueMission,
+  launchSpecificLevel,
   openComicGallery,
   openComicTransition,
   advanceComicPanel,
@@ -67,15 +68,21 @@ function updateHUD() {
 
 function updateSaveUI() {
   const save = loadProgress();
+  const totalStars = getTotalStars(save);
   const statusEl = document.getElementById('save-progress-status');
   const contBtn = document.getElementById('btn-continue-game');
   const resetBtn = document.getElementById('btn-reset-save');
-  const hasProgress = save.highestLevel > 1 || save.bestScore > 0 || save.completedGame;
+  const missionsBtn = document.getElementById('btn-open-missions');
+  const hasProgress = save.highestLevel > 1 || save.bestScore > 0 || save.completedGame || totalStars > 0;
+
+  if (missionsBtn) {
+    missionsBtn.textContent = `🗺️ Missions (★ ${totalStars}/60)`;
+  }
 
   if (statusEl) {
     statusEl.textContent = hasProgress
-      ? `💾 Saved Progress: Highest Lv ${save.highestLevel}/20 • Best Score ${save.bestScore}${save.completedGame ? ' • 🏆 Completed!' : ''}`
-      : '💾 Progress saves automatically across sessions.';
+      ? `💾 Saved Progress: Lv ${save.highestLevel}/20 • ★ ${totalStars}/60 • Best Score ${save.bestScore}${save.completedGame ? ' • 🏆 Completed!' : ''}`
+      : '💾 Progress & 3-star ratings save automatically across sessions.';
   }
   if (contBtn) {
     contBtn.classList.toggle('hidden', !hasProgress);
@@ -86,6 +93,89 @@ function updateSaveUI() {
   if (resetBtn) {
     resetBtn.classList.toggle('hidden', !hasProgress);
   }
+}
+
+function renderMissionsModal() {
+  const save = loadProgress();
+  const levelStars = save.levelStars || {};
+  const totalStars = getTotalStars(save);
+  const totalEl = document.getElementById('missions-star-total');
+  const gridEl = document.getElementById('missions-grid');
+
+  if (totalEl) totalEl.textContent = `★ ${totalStars} / 60`;
+  if (!gridEl) return;
+
+  const activeLv = engineState.gameState === 'playing' || engineState.gameState === 'paused'
+    ? (LEVEL_CONFIGS[engineState.currentLevelIdx]?.lv || 0)
+    : 0;
+
+  gridEl.innerHTML = SAGAS.map(saga => {
+    const sagaLevels = LEVEL_CONFIGS.filter(c => c.saga === saga.id);
+    const sagaStars = sagaLevels.reduce((acc, c) => acc + (levelStars[c.lv] || 0), 0);
+    const sagaMax = sagaLevels.length * 3;
+    const accent = saga.palette?.accent || '#38bdf8';
+
+    const tilesHtml = sagaLevels.map(cfg => {
+      const earned = levelStars[cfg.lv] || 0;
+      const starsHtml = [1, 2, 3]
+        .map(n => `<span class="${n <= earned ? 'star-lit' : 'star-dim'}">★</span>`)
+        .join('');
+      const chaserStr = (cfg.chaser || '').toUpperCase();
+      const tagHtml = cfg.boss
+        ? `<span class="mission-tag boss">👑 BOSS</span>`
+        : chaserStr.includes('TSUNAMI')
+        ? `<span class="mission-tag chase">🌊 CHASE</span>`
+        : chaserStr
+        ? `<span class="mission-tag chase">🌋 CHASE</span>`
+        : '';
+      const classes = [
+        'mission-tile',
+        earned > 0 ? 'completed' : '',
+        cfg.lv === activeLv ? 'current-lv' : ''
+      ].filter(Boolean).join(' ');
+
+      return `
+        <button class="${classes}" data-lv="${cfg.lv}" title="Launch Level ${cfg.lv}: ${cfg.name}">
+          <div class="mission-tile-top">
+            <span class="mission-lv-badge">LV ${cfg.lv}</span>
+            ${tagHtml}
+          </div>
+          <div class="mission-name">${cfg.name}</div>
+          <div class="mission-stars" aria-label="${earned} of 3 stars">${starsHtml}</div>
+        </button>
+      `;
+    }).join('');
+
+    return `
+      <div class="missions-saga-group" style="--saga-accent:${accent};">
+        <div class="missions-saga-header">
+          <div class="missions-saga-title">SAGA ${saga.id}: ${saga.title} <span style="opacity:0.7;font-size:11px;font-weight:700;">(${saga.levels})</span></div>
+          <div class="missions-saga-stars">★ ${sagaStars} / ${sagaMax}</div>
+        </div>
+        <div class="missions-level-grid">${tilesHtml}</div>
+      </div>
+    `;
+  }).join('');
+
+  gridEl.querySelectorAll('.mission-tile').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const lv = Number(btn.dataset.lv);
+      audio.sfx('page');
+      launchSpecificLevel(lv);
+    });
+  });
+}
+
+function openMissionsModal() {
+  renderMissionsModal();
+  const modal = document.getElementById('missions-overlay');
+  if (modal) modal.classList.remove('hidden');
+  audio.sfx('page');
+}
+
+function closeMissionsModal() {
+  const modal = document.getElementById('missions-overlay');
+  if (modal) modal.classList.add('hidden');
 }
 
 function buildMenuUI() {
@@ -248,6 +338,18 @@ function bindUI() {
     });
   }
   document.getElementById('btn-open-comics').addEventListener('click', openComicGallery);
+  const openMissionsBtn = document.getElementById('btn-open-missions');
+  if (openMissionsBtn) openMissionsBtn.addEventListener('click', openMissionsModal);
+  const pauseMissionsBtn = document.getElementById('btn-pause-missions');
+  if (pauseMissionsBtn) pauseMissionsBtn.addEventListener('click', openMissionsModal);
+  const closeMissionsBtn = document.getElementById('btn-close-missions');
+  if (closeMissionsBtn) closeMissionsBtn.addEventListener('click', closeMissionsModal);
+  const missionsOverlay = document.getElementById('missions-overlay');
+  if (missionsOverlay) {
+    missionsOverlay.addEventListener('click', e => {
+      if (e.target === missionsOverlay) closeMissionsModal();
+    });
+  }
   const prevPanelBtn = document.getElementById('btn-comic-prev');
   if (prevPanelBtn) prevPanelBtn.addEventListener('click', prevComicPanel);
   document.getElementById('btn-comic-panel').addEventListener('click', advanceComicPanel);
@@ -305,7 +407,15 @@ function bindUI() {
   // Keyboard Controls
   window.addEventListener('keydown', e => {
     const assetOpen = !document.getElementById('asset-overlay')?.classList.contains('hidden');
-    if (assetOpen) return;
+    const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
+    if (assetOpen || missionsOpen) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (missionsOpen) closeMissionsModal();
+        if (assetOpen) document.getElementById('asset-overlay')?.classList.add('hidden');
+      }
+      return;
+    }
 
     if (engineState.gameState === 'menu') {
       const curIdx = HEROES.findIndex(h => h.id === engineState.selectedHeroId);
@@ -429,9 +539,11 @@ window.__FAMILY_ESCAPE__ = {
   openComicTransition,
   showRadioBanter,
   buildLevel,
+  launchSpecificLevel,
   returnToMenu,
   loadProgress,
-  resetProgress
+  resetProgress,
+  getTotalStars
 };
 
 // Boot synchronously

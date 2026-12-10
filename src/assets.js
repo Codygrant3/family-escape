@@ -615,6 +615,7 @@ export const SPRITE_MAP = {
       { sheet: 'saga1_enemies', idx: 5 }  // Alien energy drone
     ],
     boss: { sheet: 'saga1_enemies', idx: 4 }, // Alien Mothership
+    explosion: { sheet: 'saga1_enemies', idx: 7 }, // Green plasma explosion
     medkit: { sheet: 'saga1_props', idx: 7 }
   },
   2: {
@@ -647,6 +648,7 @@ export const SPRITE_MAP = {
       { sheet: 'saga2_props', idx: 6 }    // Pyroclastic ash cloud
     ],
     boss: { sheet: 'saga2_hazards', idx: 2 }, // Cataclysm Mega-Tremor boulder
+    explosion: { sheet: 'saga2_props', idx: 6 }, // Pyroclastic dust burst
     medkit: { sheet: 'saga2_props', idx: 4 },
     flag: { sheet: 'saga2_props', idx: 5 }
   },
@@ -678,6 +680,8 @@ export const SPRITE_MAP = {
       { sheet: 'saga3_enemies', idx: 0 }  // Flying scout drone
     ],
     boss: { sheet: 'saga3_enemies', idx: 4 }, // Omega AI Core (Tesla Core)
+    bossShield: { sheet: 'saga3_enemies', idx: 6 }, // Cyan holo-shield dome
+    explosion: { sheet: 'saga3_props2', idx: 7 }, // Cyber explosion
     medkit: { sheet: 'saga3_props1', idx: 7 },
     cell: { sheet: 'saga3_props1', idx: 6 }
   },
@@ -712,6 +716,8 @@ export const SPRITE_MAP = {
       { sheet: 'saga4_enemies', idx: 5 }  // Eldritch tentacle eye
     ],
     boss: { sheet: 'saga4_enemies', idx: 1 }, // Abyssal Overlord
+    explosion: { sheet: 'saga4_props2', idx: 6 }, // Void smoke burst
+    dawnBurst: { sheet: 'saga4_props2', idx: 7 }, // Golden dawn burst
     medkit: { sheet: 'saga4_props1', idx: 6 },
     cell: { sheet: 'saga4_props1', idx: 5 }
   }
