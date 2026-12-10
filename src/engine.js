@@ -1069,11 +1069,11 @@ export function update(dt) {
           engineState.enemies.push({
             x: boss.x + dx,
             y: boss.y + 40,
-            w: 54,
-            h: 54,
+            w: 76,
+            h: 76,
             vx: -115,
             flying: true,
-            baseY: groundY - 165 - i * 25,
+            baseY: groundY - 175 - i * 28,
             hp: 45,
             maxHp: 45,
             spriteIdx: 2 + i,
@@ -1571,15 +1571,18 @@ export function renderGame() {
       ctx.fill();
     } else if (cfg.saga === 1 || cfg.saga === 3) {
       const beamAlpha = 0.16 + Math.sin(elapsed * 8 + phase) * 0.07;
-      const beamGrad = ctx.createLinearGradient(0, -10, 0, 62);
+      const beamTop = e.w * 0.24;
+      const beamBot = e.w * 0.52;
+      const beamH = e.h * 1.05;
+      const beamGrad = ctx.createLinearGradient(0, -10, 0, beamH);
       beamGrad.addColorStop(0, cfg.saga === 1 ? `rgba(74, 222, 128, ${beamAlpha * 1.5})` : `rgba(56, 189, 248, ${beamAlpha * 1.5})`);
       beamGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
       ctx.fillStyle = beamGrad;
       ctx.beginPath();
-      ctx.moveTo(-14, -8);
-      ctx.lineTo(14, -8);
-      ctx.lineTo(30, 60);
-      ctx.lineTo(-30, 60);
+      ctx.moveTo(-beamTop, -8);
+      ctx.lineTo(beamTop, -8);
+      ctx.lineTo(beamBot, beamH);
+      ctx.lineTo(-beamBot, beamH);
       ctx.closePath();
       ctx.fill();
     }

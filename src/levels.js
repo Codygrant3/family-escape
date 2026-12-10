@@ -310,14 +310,18 @@ export function generateLevelEntities(cfg, groundY) {
         }
       }
 
+      const enemyScale = cfg.saga === 1 ? 1.4 : 1.0;
+      const eSize = Math.round(56 * enemyScale);
+      const isFlyer = segIdx % 3 === 0;
+      const flyBaseY = cfg.saga === 1 ? groundY - 165 : groundY - 150;
       enemies.push({
         x: gx + 310,
-        y: segIdx % 3 === 0 ? groundY - 140 : groundY,
-        w: 56,
-        h: 56,
+        y: isFlyer ? flyBaseY + 10 : groundY,
+        w: eSize,
+        h: eSize,
         vx: -95 - cfg.saga * 18,
-        flying: segIdx % 3 === 0,
-        baseY: groundY - 150,
+        flying: isFlyer,
+        baseY: flyBaseY,
         hp: 30 + cfg.saga * 15,
         maxHp: 30 + cfg.saga * 15,
         spriteIdx: segIdx % 6,
@@ -336,13 +340,14 @@ export function generateLevelEntities(cfg, groundY) {
 
   // End-of-stage Boss if applicable
   if (cfg.boss) {
+    const bossScale = cfg.saga === 1 ? 1.4 : 1.0;
     boss = {
       name: cfg.bossName,
       saga: cfg.saga,
       x: cfg.length - 180,
-      y: groundY - 190,
-      w: 150,
-      h: 95,
+      y: cfg.saga === 1 ? groundY - 210 : groundY - 190,
+      w: Math.round(150 * bossScale),
+      h: Math.round(95 * bossScale),
       hp: 260 + cfg.saga * 90,
       maxHp: 260 + cfg.saga * 90,
       dir: -1,
