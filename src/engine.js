@@ -625,6 +625,12 @@ export function update(dt) {
       continue;
     }
 
+    if (h.kind === 'fissure') {
+      const fRect = { x: h.x + 8, y: h.y - 4, w: Math.max(12, h.w - 16), h: h.h };
+      if (rectsOverlap(pRect, fRect)) damagePlayer(20);
+      continue;
+    }
+
     const hRect = { x: h.x - h.w * 0.4, y: h.y - h.h * 0.85, w: h.w * 0.8, h: h.h * 0.85 };
     if (rectsOverlap(pRect, hRect)) {
       if (h.kind === 'hydrant') {
@@ -998,9 +1004,11 @@ export function renderGame() {
     if (hz.kind === 'fissure') {
       const fisSprite = getMappedSprite(sagaMap.fissure);
       if (fisSprite) {
-        ctx.drawImage(fisSprite, hz.x - 10, hz.y - 24, hz.w + 20, hz.h + 24);
+        ctx.drawImage(fisSprite, hz.x - 14, hz.y - 30, hz.w + 28, hz.h + 32);
       } else {
-        ctx.fillStyle = cfg.saga === 4 ? '#9333ea' : '#ea580c';
+        const pitColor =
+          cfg.saga === 1 ? '#22c55e' : cfg.saga === 3 ? '#38bdf8' : cfg.saga === 4 ? '#9333ea' : '#ea580c';
+        ctx.fillStyle = pitColor;
         ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
       }
     } else if (hz.kind === 'hydrant' && sagaMap.hydrant) {

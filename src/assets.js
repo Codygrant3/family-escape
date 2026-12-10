@@ -600,10 +600,10 @@ export const SPRITE_MAP = {
       { sheet: 'saga1_props', idx: 1 }, // Sidewalk ledge
       { sheet: 'saga1_props', idx: 3 }  // Picnic table
     ],
+    fissure: { sheet: 'saga1_enemies', idx: 6 }, // Glowing toxic green alien slime puddle
     obstacles: [
       { sheet: 'saga1_props', idx: 6 },   // Yellow-black barricade
-      { sheet: 'saga1_props', idx: 4 },   // Trash can
-      { sheet: 'saga1_enemies', idx: 6 }  // Toxic green slime puddle
+      { sheet: 'saga1_props', idx: 4 }    // Trash can
     ],
     groundEnemies: [
       { sheet: 'saga1_enemies', idx: 0 }, // Green alien blaster
@@ -662,6 +662,7 @@ export const SPRITE_MAP = {
       { sheet: 'saga3_props2', idx: 3 }  // Hydraulic lift platform
     ],
     conveyor: { sheet: 'saga3_props1', idx: 3 },   // Assembly conveyor belt
+    fissure: { sheet: 'saga3_props2', idx: 6 },    // Electrified cyber arc pit
     laserGate: { sheet: 'saga3_enemies', idx: 3 }, // Vertical red laser gate
     crusher: { sheet: 'saga3_enemies', idx: 5 },   // Overhead factory crusher claw
     obstacles: [
