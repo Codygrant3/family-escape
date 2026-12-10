@@ -95,6 +95,13 @@ function updateSaveUI() {
   }
 }
 
+function getMissionBackdropUrl(bgKey) {
+  const loaded = assets[bgKey];
+  if (loaded?.img?.src) return loaded.img.src;
+  const slot = ASSET_SLOTS.find(s => s.key === bgKey);
+  return slot ? slot.path : '';
+}
+
 function renderMissionsModal() {
   const save = loadProgress();
   const levelStars = save.levelStars || {};
@@ -115,6 +122,13 @@ function renderMissionsModal() {
     const sagaMax = sagaLevels.length * 3;
     const accent = saga.palette?.accent || '#38bdf8';
 
+    // Track how many levels share a backdrop so each shows a unique panoramic slice
+    const bgCounts = {};
+    const bgSeen = {};
+    sagaLevels.forEach(c => {
+      bgCounts[c.bgKey] = (bgCounts[c.bgKey] || 0) + 1;
+    });
+
     const tilesHtml = sagaLevels.map(cfg => {
       const earned = levelStars[cfg.lv] || 0;
       const starsHtml = [1, 2, 3]
@@ -134,14 +148,29 @@ function renderMissionsModal() {
         cfg.lv === activeLv ? 'current-lv' : ''
       ].filter(Boolean).join(' ');
 
+      const bgUrl = getMissionBackdropUrl(cfg.bgKey);
+      const count = bgCounts[cfg.bgKey] || 1;
+      const idx = bgSeen[cfg.bgKey] || 0;
+      bgSeen[cfg.bgKey] = idx + 1;
+      const posX = count <= 1 ? 50 : Math.round(14 + (idx / (count - 1)) * 72);
+      const bgHtml = bgUrl
+        ? `<div class="mission-tile-bg" style="background-image:url('${bgUrl}');background-position:${posX}% center;"></div>`
+        : '';
+
       return `
         <button class="${classes}" data-lv="${cfg.lv}" title="Launch Level ${cfg.lv}: ${cfg.name}">
-          <div class="mission-tile-top">
-            <span class="mission-lv-badge">LV ${cfg.lv}</span>
-            ${tagHtml}
+          ${bgHtml}
+          <div class="mission-tile-scrim"></div>
+          <div class="mission-tile-content">
+            <div class="mission-tile-top">
+              <span class="mission-lv-badge">LV ${cfg.lv}</span>
+              ${tagHtml}
+            </div>
+            <div class="mission-tile-bottom">
+              <div class="mission-name">${cfg.name}</div>
+              <div class="mission-stars" aria-label="${earned} of 3 stars">${starsHtml}</div>
+            </div>
           </div>
-          <div class="mission-name">${cfg.name}</div>
-          <div class="mission-stars" aria-label="${earned} of 3 stars">${starsHtml}</div>
         </button>
       `;
     }).join('');
@@ -324,6 +353,10 @@ function bindUI() {
     updateAssetUI();
     if (engineState.gameState === 'menu') {
       buildMenuUI();
+    }
+    const missionsEl = document.getElementById('missions-overlay');
+    if (missionsEl && !missionsEl.classList.contains('hidden')) {
+      renderMissionsModal();
     }
   });
 
