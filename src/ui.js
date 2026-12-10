@@ -348,7 +348,10 @@ function bindUI() {
       keys.up = true;
       triggerJump();
     }
-    if (e.code === 'KeyJ' || e.code === 'KeyZ') triggerAttack();
+    if (e.code === 'KeyJ' || e.code === 'KeyZ') {
+      keys.atk = true;
+      triggerAttack();
+    }
     if (e.code === 'KeyE' || e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft') triggerSpecial();
     if (e.code === 'Escape') {
       if (engineState.gameState === 'playing') pauseGame();
@@ -360,6 +363,7 @@ function bindUI() {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
     if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') keys.up = false;
+    if (e.code === 'KeyJ' || e.code === 'KeyZ') keys.atk = false;
   });
 
   // Mobile Touch Controls
@@ -395,7 +399,14 @@ function bindUI() {
     },
     () => (keys.up = false)
   );
-  bindTouch('t-atk', () => triggerAttack());
+  bindTouch(
+    't-atk',
+    () => {
+      keys.atk = true;
+      triggerAttack();
+    },
+    () => (keys.atk = false)
+  );
   bindTouch('t-spec', () => triggerSpecial());
 }
 

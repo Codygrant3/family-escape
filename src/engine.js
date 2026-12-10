@@ -34,7 +34,7 @@ let uiCallbacks = {
   onGameComplete: null
 };
 
-export const keys = { left: false, right: false, up: false };
+export const keys = { left: false, right: false, up: false, atk: false };
 
 export const player = {
   x: 140,
@@ -354,19 +354,58 @@ export function triggerJump() {
   }
 }
 
+function getHeroProjectileSpec(heroId) {
+  switch (heroId) {
+    case 'cody':
+      return { style: 'shield', color: '#38bdf8', accent: '#facc15', speed: 680, dmg: 34, size: 1.1 };
+    case 'megan':
+      return { style: 'star', color: '#f472b6', accent: '#fef08a', speed: 700, dmg: 30, size: 1.05 };
+    case 'shep':
+      return { style: 'lightning', color: '#f59e0b', accent: '#fef08a', speed: 780, dmg: 32, size: 1.1 };
+    case 'scooby':
+      return { style: 'magma', color: '#fb923c', accent: '#fef08a', speed: 620, dmg: 40, size: 1.2 };
+    case 'brigitte':
+      return { style: 'sonic', color: '#38bdf8', accent: '#fb923c', speed: 650, dmg: 32, size: 1.15 };
+    case 'charlie':
+      return { style: 'plasma', color: '#10b981', accent: '#bbf7d0', speed: 740, dmg: 30, size: 1.0 };
+    default:
+      return { style: 'plasma', color: '#38bdf8', accent: '#e0f2fe', speed: 680, dmg: 32, size: 1.0 };
+  }
+}
+
+function getEnemyProjectileSpec(sagaId, isFlying, isBoss) {
+  if (sagaId === 1) {
+    return isFlying || isBoss
+      ? { style: 'laser', color: '#d946ef', accent: '#f5d0fe', speed: isBoss ? 430 : 390 }
+      : { style: 'plasma', color: '#4ade80', accent: '#dcfce7', speed: 390 };
+  }
+  if (sagaId === 2) {
+    return { style: 'magma', color: '#f97316', accent: '#fef08a', speed: isBoss ? 420 : 380 };
+  }
+  if (sagaId === 3) {
+    return isFlying
+      ? { style: 'laser', color: '#ef4444', accent: '#fecaca', speed: 430 }
+      : { style: 'lightning', color: '#22d3ee', accent: '#ecfeff', speed: isBoss ? 440 : 400 };
+  }
+  return { style: 'void', color: '#c084fc', accent: '#f5d0fe', speed: isBoss ? 440 : 410 };
+}
+
 export function triggerAttack() {
   if (engineState.gameState !== 'playing' || player.atkTimer > 0) return;
-  player.atkTimer = 0.28;
+  const id = engineState.selectedHeroId;
+  player.atkTimer = player.odActive ? 0.12 : 0.18;
   audio.sfx('attack');
+
+  // Close-range melee cleave
   const reach = {
-    x: player.facing > 0 ? player.x : player.x - 86,
-    y: player.y - 68,
-    w: 86,
-    h: 64
+    x: player.facing > 0 ? player.x : player.x - 90,
+    y: player.y - 72,
+    w: 90,
+    h: 68
   };
   engineState.enemies.forEach(e => {
     if (e.hp > 0 && rectsOverlap(reach, { x: e.x - e.w * 0.5, y: e.y - e.h, w: e.w, h: e.h })) {
-      e.hp -= player.odActive ? 75 : 40;
+      e.hp -= player.odActive ? 75 : 42;
       spawnParticles(e.x, e.y - 28, '#facc15', 10);
       if (e.hp <= 0) {
         engineState.score += 150;
@@ -380,14 +419,40 @@ export function triggerAttack() {
     spawnParticles(boss.x, boss.y, '#38bdf8', 14);
     if (boss.hp <= 0) engineState.score += 1000;
   }
+
+  // Emit fast hero comic projectile on every attack (twin volley in Overdrive!)
+  const spec = getHeroProjectileSpec(id);
+  const muzzleX = player.x + player.facing * 32;
+  const muzzleY = player.y - (id === 'charlie' || id === 'brigitte' || id === 'scooby' ? 28 : 42);
+  const angles = player.odActive ? [-0.1, 0.1] : [0];
+  angles.forEach(ang => {
+    engineState.projectiles.push({
+      x: muzzleX,
+      y: muzzleY,
+      vx: Math.cos(ang) * player.facing * spec.speed,
+      vy: Math.sin(ang) * spec.speed,
+      friendly: true,
+      life: 1.25,
+      dmg: player.odActive ? Math.round(spec.dmg * 1.4) : spec.dmg,
+      style: spec.style,
+      color: spec.color,
+      accent: spec.accent,
+      size: spec.size
+    });
+  });
+  spawnParticles(muzzleX, muzzleY, spec.color, 4);
+
   // Cody Shield Bash & Brigitte Sonic Bark deflect enemy projectiles!
-  if (engineState.selectedHeroId === 'cody' || engineState.selectedHeroId === 'brigitte') {
+  if (id === 'cody' || id === 'brigitte') {
     engineState.projectiles.forEach(pr => {
-      if (!pr.friendly && Math.abs(pr.x - (player.x + player.facing * 42)) < 58 && Math.abs(pr.y - (player.y - 34)) < 52) {
+      if (!pr.friendly && Math.abs(pr.x - (player.x + player.facing * 42)) < 64 && Math.abs(pr.y - (player.y - 34)) < 56) {
         pr.friendly = true;
-        pr.vx = player.facing * 560;
+        pr.vx = player.facing * 640;
+        pr.vy *= -0.35;
         pr.color = '#38bdf8';
-        spawnParticles(pr.x, pr.y, '#38bdf8', 8);
+        pr.accent = '#fef08a';
+        pr.dmg = 55;
+        spawnParticles(pr.x, pr.y, '#38bdf8', 10);
       }
     });
   }
@@ -400,54 +465,77 @@ export function triggerSpecial() {
     player.odTimer = 6.0;
     player.od = 0;
     audio.overdrive = true;
-    spawnParticles(player.x, player.y - 34, '#a855f7', 22);
+    spawnParticles(player.x, player.y - 34, '#a855f7', 24);
     return;
   }
   if (player.specTimer > 0) return;
-  player.specTimer = 0.65;
+  player.specTimer = 0.38;
   const id = engineState.selectedHeroId;
 
   // Signature hero abilities from SELECT YOUR HERO cards
   if (id === 'shep') {
-    // Hyper Dash: fast burst with temporary invincibility
     player.invuln = Math.max(player.invuln, 0.65);
     player.vx = player.facing * 760;
   } else if (id === 'scooby') {
-    // Belly Slam: heavy shockwave burst damaging nearby foes
     player.vx = player.facing * 520;
     engineState.shakeTimer = 0.2;
     spawnParticles(player.x, player.y - 10, '#f59e0b', 18);
     engineState.enemies.forEach(e => {
-      if (e.hp > 0 && Math.abs(e.x - player.x) < 160) {
-        e.hp -= 55;
+      if (e.hp > 0 && Math.abs(e.x - player.x) < 175) {
+        e.hp -= 60;
         if (e.hp <= 0) engineState.score += 150;
       }
     });
   } else if (id === 'brigitte') {
-    // Sonic Bark: stuns/damages foes & deflects projectiles
     engineState.projectiles.forEach(pr => {
-      if (!pr.friendly && Math.abs(pr.x - player.x) < 180) {
+      if (!pr.friendly && Math.abs(pr.x - player.x) < 200) {
         pr.friendly = true;
-        pr.vx = player.facing * 580;
+        pr.vx = player.facing * 640;
         pr.color = '#38bdf8';
+        pr.accent = '#fef08a';
+        pr.dmg = 55;
       }
     });
     player.vx = player.facing * 420;
   } else {
-    // Cody Shield Bash / Megan Aero Burst / Charlie Low Sprint
     player.vx = player.facing * 640;
   }
 
   audio.sfx('ufo');
-  engineState.projectiles.push({
-    x: player.x + player.facing * 30,
-    y: player.y - (id === 'charlie' ? 24 : 38),
-    vx: player.facing * 620,
-    vy: 0,
-    friendly: true,
-    life: 1.1,
-    color: id === 'brigitte' ? '#f97316' : id === 'charlie' ? '#10b981' : '#38bdf8'
+  const spec = getHeroProjectileSpec(id);
+  const muzzleX = player.x + player.facing * 32;
+  const muzzleY = player.y - (id === 'charlie' ? 24 : 38);
+
+  // High-volume 3-shot signature barrage on Special!
+  const spread =
+    id === 'shep'
+      ? [
+          { ang: 0, dy: -10 },
+          { ang: 0, dy: 8 },
+          { ang: -0.14, dy: -4 }
+        ]
+      : [
+          { ang: -0.18, dy: -6 },
+          { ang: 0, dy: 0 },
+          { ang: 0.18, dy: 6 }
+        ];
+
+  spread.forEach(s => {
+    engineState.projectiles.push({
+      x: muzzleX,
+      y: muzzleY + s.dy,
+      vx: Math.cos(s.ang) * player.facing * (spec.speed + 60),
+      vy: Math.sin(s.ang) * (spec.speed + 60),
+      friendly: true,
+      life: 1.35,
+      dmg: Math.round(spec.dmg * 1.35),
+      style: spec.style,
+      color: spec.color,
+      accent: spec.accent,
+      size: spec.size * 1.22
+    });
   });
+  spawnParticles(muzzleX, muzzleY, spec.accent, 10);
 }
 
 export function update(dt) {
@@ -463,6 +551,11 @@ export function update(dt) {
   if (player.atkTimer > 0) player.atkTimer -= dt;
   if (player.specTimer > 0) player.specTimer -= dt;
   if (engineState.shakeTimer > 0) engineState.shakeTimer -= dt;
+
+  // Support hold-to-rapid-fire on Attack (J / Z / Touch Attack)
+  if (keys.atk && player.atkTimer <= 0) {
+    triggerAttack();
+  }
 
   if (player.odActive) {
     player.odTimer -= dt;
@@ -696,19 +789,47 @@ export function update(dt) {
     if (e.x < engineState.cameraX - 120) e.hp = 0;
 
     e.shootCd -= dt;
-    if (e.shootCd <= 0 && Math.abs(e.x - player.x) < 540) {
-      e.shootCd = 2.4;
+    if (e.shootCd <= 0 && Math.abs(e.x - player.x) < 740) {
+      e.shootCd = Math.max(1.15, 1.75 - cfg.saga * 0.14);
       if (cfg.saga === 1) audio.sfx('ufo');
+      const eSpec = getEnemyProjectileSpec(cfg.saga, e.flying, false);
       const dir = player.x < e.x ? -1 : 1;
-      engineState.projectiles.push({
-        x: e.x + dir * 24,
-        y: e.y - 28,
-        vx: dir * 320,
-        vy: 0,
-        friendly: false,
-        life: 2.0,
-        color: getSagaById(cfg.saga).palette.accent
-      });
+      const emitX = e.x + dir * 24;
+      const emitY = e.y - (e.flying ? 18 : 30);
+
+      if (e.flying) {
+        // Flying UFOs / Drones / Wraiths fire aimed twin energy bursts!
+        const aim = Math.atan2(player.y - 36 - emitY, player.x - emitX);
+        [-0.12, 0.12].forEach(off => {
+          engineState.projectiles.push({
+            x: emitX,
+            y: emitY,
+            vx: Math.cos(aim + off) * eSpec.speed,
+            vy: Math.sin(aim + off) * eSpec.speed,
+            friendly: false,
+            life: 2.3,
+            style: eSpec.style,
+            color: eSpec.color,
+            accent: eSpec.accent,
+            size: 1.05
+          });
+        });
+      } else {
+        // Ground troopers fire brisk plasma/laser bolts!
+        engineState.projectiles.push({
+          x: emitX,
+          y: emitY,
+          vx: dir * eSpec.speed,
+          vy: 0,
+          friendly: false,
+          life: 2.2,
+          style: eSpec.style,
+          color: eSpec.color,
+          accent: eSpec.accent,
+          size: 1.05
+        });
+      }
+      spawnParticles(emitX, emitY, eSpec.color, 4);
     }
 
     const eRect = { x: e.x - e.w * 0.42, y: e.y - e.h * 0.9, w: e.w * 0.84, h: e.h * 0.9 };
@@ -756,22 +877,28 @@ export function update(dt) {
     if (boss.x < cfg.length - 520) boss.dir = 1;
     if (boss.x > cfg.length - 120) boss.dir = -1;
     boss.shootTimer -= dt;
-    if (boss.shootTimer <= 0 && Math.abs(boss.x - player.x) < 750) {
-      boss.shootTimer = boss.phase === 2 ? 1.15 : 1.45;
+    if (boss.shootTimer <= 0 && Math.abs(boss.x - player.x) < 820) {
+      boss.shootTimer = boss.phase === 2 ? 0.92 : 1.12;
       if (cfg.saga === 1) audio.sfx('ufo');
+      const bSpec = getEnemyProjectileSpec(cfg.saga, true, true);
       const ang = Math.atan2(player.y - 34 - boss.y, player.x - boss.x);
-      const fan = boss.phase === 2 ? [-0.24, 0, 0.24] : [0];
-      fan.forEach(offset => {
+      const fan = boss.phase === 2 ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.2, 0, 0.2];
+      fan.forEach((offset, idx) => {
+        const useAlt = cfg.saga === 1 && idx === 1;
         engineState.projectiles.push({
           x: boss.x,
           y: boss.y + 20,
-          vx: Math.cos(ang + offset) * 370,
-          vy: Math.sin(ang + offset) * 370,
+          vx: Math.cos(ang + offset) * bSpec.speed,
+          vy: Math.sin(ang + offset) * bSpec.speed,
           friendly: false,
-          life: 2.4,
-          color: boss.phase === 2 ? '#c084fc' : '#f43f5e'
+          life: 2.6,
+          style: useAlt ? 'plasma' : bSpec.style,
+          color: boss.phase === 2 ? '#c084fc' : useAlt ? '#4ade80' : bSpec.color,
+          accent: boss.phase === 2 ? '#f5d0fe' : bSpec.accent,
+          size: 1.25
         });
       });
+      spawnParticles(boss.x, boss.y + 20, bSpec.color, 8);
     }
   }
 
@@ -782,20 +909,23 @@ export function update(dt) {
     pr.life -= dt;
     if (pr.friendly) {
       engineState.enemies.forEach(e => {
-        if (e.hp > 0 && Math.abs(pr.x - e.x) < 36 && Math.abs(pr.y - (e.y - 28)) < 36) {
-          e.hp -= 45;
+        if (pr.life > 0 && e.hp > 0 && Math.abs(pr.x - e.x) < 40 && Math.abs(pr.y - (e.y - 28)) < 40) {
+          e.hp -= pr.dmg || 40;
           pr.life = 0;
-          engineState.score += 150;
-          spawnParticles(e.x, e.y - 28, '#38bdf8', 10);
+          spawnParticles(e.x, e.y - 28, pr.color || '#38bdf8', 12);
+          if (e.hp <= 0) {
+            engineState.score += 150;
+            player.od = Math.min(100, player.od + 12);
+          }
         }
       });
-      if (boss && boss.hp > 0 && Math.abs(pr.x - boss.x) < 80 && Math.abs(pr.y - boss.y) < 55) {
-        boss.hp -= 40;
+      if (pr.life > 0 && boss && boss.hp > 0 && Math.abs(pr.x - boss.x) < 84 && Math.abs(pr.y - boss.y) < 58) {
+        boss.hp -= pr.dmg || 36;
         pr.life = 0;
         engineState.score += 200;
-        spawnParticles(boss.x, boss.y, '#38bdf8', 12);
+        spawnParticles(boss.x, boss.y, pr.color || '#38bdf8', 14);
       }
-    } else if (rectsOverlap(pRect, { x: pr.x - 10, y: pr.y - 10, w: 20, h: 20 })) {
+    } else if (rectsOverlap(pRect, { x: pr.x - 11, y: pr.y - 11, w: 22, h: 22 })) {
       pr.life = 0;
       damagePlayer(15);
     }
@@ -1220,12 +1350,9 @@ export function renderGame() {
     ctx.restore();
   }
 
-  // 8. Projectiles & Particles
+  // 8. Hand-Drawn Comic Projectiles & Particles
   for (const pr of engineState.projectiles) {
-    ctx.fillStyle = pr.color;
-    ctx.beginPath();
-    ctx.arc(pr.x, pr.y, 7, 0, Math.PI * 2);
-    ctx.fill();
+    drawComicProjectile(ctx, pr, elapsed);
   }
   for (const pt of engineState.particles) {
     ctx.fillStyle = pt.color;
@@ -1250,6 +1377,191 @@ export function renderGame() {
   ctx.fillText('NEXT SECTOR ➔', cfg.length - 50, 110);
 
   ctx.restore();
+  ctx.restore();
+}
+
+function drawComicProjectile(ctx, pr, elapsed) {
+  const ang = Math.atan2(pr.vy, pr.vx);
+  const s = pr.size || 1;
+  const col = pr.color || '#4ade80';
+  const acc = pr.accent || '#ffffff';
+  const style = pr.style || 'plasma';
+
+  ctx.save();
+  ctx.translate(pr.x, pr.y);
+  ctx.rotate(ang);
+  ctx.scale(s, s);
+
+  if (style === 'laser') {
+    // Glowing neon beam with sharp spear tip & hot white core
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(-18, -5.5);
+    ctx.lineTo(-24, 0);
+    ctx.lineTo(-18, 5.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = acc;
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(-14, -2.5);
+    ctx.lineTo(-14, 2.5);
+    ctx.closePath();
+    ctx.fill();
+  } else if (style === 'sonic') {
+    // Expanding concentric comic Sonic Bark soundwave arcs
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 12;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = acc;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(-2, 0, 15, -0.85, 0.85);
+    ctx.stroke();
+
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(-8, 0, 10, -0.8, 0.8);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, -0.7, 0.7);
+    ctx.stroke();
+  } else if (style === 'shield') {
+    // Cody's curved steel-cyan Kinetic Shield Wave
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = col;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-4, 0, 16, -0.95, 0.95);
+    ctx.quadraticCurveTo(4, 0, -4 + Math.cos(-0.95) * 16, Math.sin(-0.95) * 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = acc;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(-1, 0, 13, -0.75, 0.75);
+    ctx.stroke();
+  } else if (style === 'lightning') {
+    // Crackling jagged electric bolt
+    const jitter = Math.sin(elapsed * 55 + pr.x * 0.2) * 3;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-22, jitter);
+    ctx.lineTo(-8, -5 - jitter * 0.5);
+    ctx.lineTo(4, 5 + jitter * 0.5);
+    ctx.lineTo(18, -1);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  } else if (style === 'magma') {
+    // Blazing fireball comet with fiery tail
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.quadraticCurveTo(0, -11, -22, 0);
+    ctx.quadraticCurveTo(0, 11, 13, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(3, 0, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = acc;
+    ctx.beginPath();
+    ctx.arc(5, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (style === 'star') {
+    // Megan's spinning pink-gold Aero Starburst
+    ctx.rotate(elapsed * 14);
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = col;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? 12 : 5;
+      const a = (i * Math.PI) / 4;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = acc;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (style === 'void') {
+    // Swirling purple void energy sphere with dark rift core
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = '#1e1b4b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = acc;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, elapsed * 10, elapsed * 10 + 2.4);
+    ctx.stroke();
+  } else {
+    // Classic tapered green/emerald Plasma Comet teardrop
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(16, 0);
+    ctx.quadraticCurveTo(6, -9, -20, 0);
+    ctx.quadraticCurveTo(6, 9, 16, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = acc;
+    ctx.beginPath();
+    ctx.ellipse(5, 0, 6.5, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
