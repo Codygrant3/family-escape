@@ -1,6 +1,8 @@
 {
   "project": "Family Escape",
-  "version": "1.0.0",
+  "version": "1.2.0",
+  "heroSelect": "assets/hero_select.jpg",
+  "heroes": "assets/heroes.png",
   "comics": [
     "assets/comics/issue_1_first_contact.jpg",
     "assets/comics/issue_2_the_sky_breaks.jpg",
@@ -99,6 +101,7 @@
       "assets/references/characters/scooby_sheet.png"
     ],
     "level_packs": [
+      "assets/references/level_packs/saga1_alien_invasion_pack.jpg",
       "assets/references/level_packs/saga2_geophysical_pack.png",
       "assets/references/level_packs/saga3_ai_uprising_pack.jpg",
       "assets/references/level_packs/saga4_apocalypse_pack.jpg"

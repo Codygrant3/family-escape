@@ -3,67 +3,73 @@ export const HEROES = [
     id: 'cody',
     name: 'Cody',
     role: 'Shield Guardian',
+    ability: 'SHIELD BASH',
     color: '#2563eb',
     icon: '🛡️',
     hp: 130,
-    speed: 300,
-    jump: 640,
-    desc: 'High HP & Shield Bash reflects projectiles and smashes boulders.'
+    speed: 305,
+    jump: 645,
+    desc: 'Barrels through alien drones & obstacles!'
   },
   {
     id: 'megan',
     name: 'Megan',
     role: 'Aero Striker',
+    ability: 'DOUBLE-JUMP GLIDE',
     color: '#ec4899',
     icon: '✨',
-    hp: 100,
+    hp: 105,
     speed: 330,
-    jump: 650,
-    desc: 'Double-Jump Glide clears wide magma chasms & flood surges.'
+    jump: 655,
+    desc: 'Catch extra air to clear wide gaps!'
   },
   {
     id: 'shep',
     name: 'Shep',
     role: 'Hyper Dasher',
+    ability: 'HYPER DASH',
     color: '#f59e0b',
     icon: '⚡',
     hp: 105,
     speed: 375,
     jump: 660,
-    desc: 'Fastest sprint & Hyper Dash to outrun pyroclastic ash waves.'
+    desc: 'Fast burst with temporary invincibility!'
   },
   {
     id: 'scooby',
     name: 'Scooby',
     role: 'Heavy Hound',
+    ability: 'BELLY SLAM',
     color: '#d97706',
     icon: '🐕',
-    hp: 120,
-    speed: 315,
-    jump: 615,
-    desc: 'Ground-Pound shockwave smashes street barricades & stuns foes.'
+    hp: 125,
+    speed: 320,
+    jump: 620,
+    desc: 'Heavy ground-pound crushes alien tech!'
   },
   {
     id: 'brigitte',
     name: 'Brigitte',
     role: 'Sonic Pomeranian',
+    ability: 'SONIC BARK',
     color: '#f97316',
     icon: '🦊',
-    hp: 95,
+    hp: 100,
     speed: 350,
     jump: 675,
-    desc: 'Agile high jump & Sonic Bark blasts away hazards.'
+    desc: 'Stuns aliens & deflects projectiles!'
   },
   {
     id: 'charlie',
     name: 'Charlie',
     role: 'Scout Tracker',
+    ability: 'LOW SPRINT',
     color: '#10b981',
     icon: '🐾',
     hp: 110,
-    speed: 360,
+    speed: 365,
     jump: 650,
-    desc: 'Rapid triple-dash & magnet radius for medkits and energy cells.'
+    desc: 'Slips underneath flying saucers & lasers!'
   }
 ];
 

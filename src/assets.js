@@ -5,7 +5,9 @@ import { HEROES } from './levels.js';
    ========================================================================= */
 const DEFAULT_ASSET_MANIFEST = {
   project: 'Family Escape',
-  version: '1.0.0',
+  version: '1.2.0',
+  heroSelect: 'assets/hero_select.jpg',
+  heroes: 'assets/heroes.png',
   comics: [
     'assets/comics/issue_1_first_contact.jpg',
     'assets/comics/issue_2_the_sky_breaks.jpg',
@@ -139,10 +141,77 @@ const CHARACTER_SHEET_CROPS = {
 export const ASSET_MANIFEST = structuredClone(DEFAULT_ASSET_MANIFEST);
 export const ASSET_SLOTS = [];
 
+// Exact normalized 1024x576 frame definitions for animated hand-drawn hero sprite sheets
+const CODY_SPRITE_FRAMES = {
+  idle: [58, 26, 100, 258],
+  run: [
+    [198, 44, 182, 236],
+    [412, 40, 168, 238],
+    [590, 42, 180, 238],
+    [788, 42, 188, 238]
+  ],
+  jump: [54, 300, 188, 240],
+  land: [258, 386, 180, 168],
+  attack: [476, 334, 212, 216],
+  special: [696, 334, 268, 218]
+};
+
+const FAMILY_SPRITE_ROWS = {
+  megan: {
+    clearAnkleBg: true,
+    idle: [212, 13, 70, 113],
+    run: [[356, 17, 93, 109]],
+    jump: [536, 13, 71, 113],
+    special: [679, 14, 114, 112],
+    land: [841, 56, 130, 70]
+  },
+  shep: {
+    clearAnkleBg: true,
+    idle: [221, 145, 55, 102],
+    run: [[356, 149, 92, 97]],
+    jump: [532, 145, 78, 101],
+    special: [671, 155, 118, 91],
+    land: [843, 179, 125, 67]
+  },
+  scooby: {
+    idle: [193, 266, 110, 81],
+    run: [[336, 273, 134, 74]],
+    jump: [505, 265, 129, 82],
+    special: [675, 267, 133, 80],
+    land: [845, 295, 124, 52]
+  },
+  brigitte: {
+    idle: [211, 375, 79, 71],
+    run: [[359, 378, 92, 68]],
+    jump: [523, 370, 94, 76],
+    special: [684, 372, 129, 74],
+    land: [873, 395, 82, 51]
+  },
+  charlie: {
+    idle: [194, 463, 105, 85],
+    run: [[337, 477, 128, 71]],
+    jump: [511, 463, 119, 84],
+    special: [651, 488, 159, 60],
+    land: [851, 479, 112, 69]
+  }
+};
+
+// Hand-drawn comic card & face portrait crops on assets/hero_select.jpg (1024x576)
+const HERO_SELECT_CARD_CROPS = {
+  cody: { card: [48, 154, 126, 232], portrait: [74, 154, 78, 78] },
+  megan: { card: [208, 162, 126, 228], portrait: [232, 166, 80, 80] },
+  shep: { card: [368, 164, 126, 224], portrait: [392, 174, 80, 80] },
+  scooby: { card: [528, 164, 126, 220], portrait: [560, 192, 82, 82] },
+  brigitte: { card: [689, 164, 126, 220], portrait: [698, 214, 92, 92] },
+  charlie: { card: [850, 164, 126, 220], portrait: [890, 204, 82, 82] }
+};
+
 // Runtime registries (can also be populated by Standalone Export)
 window.EMBEDDED_ASSETS = window.EMBEDDED_ASSETS || {};
-export const assets = {}; // key -> { img, slices: [canvas...], dataUrl }
+export const assets = {}; // key -> { img, slices: [canvas...], grid, dataUrl }
 export const heroSprites = {}; // heroId -> { sprite: canvas, portrait: dataUrl }
+export const heroAnimations = {}; // heroId -> { idle, run: [...], jump, land, attack, special }
+export const heroCardArt = {}; // heroId -> dataUrl (comic full-body art for SELECT YOUR HERO cards)
 
 const inFlightLoads = new Map();
 const updateListeners = new Set();
@@ -192,16 +261,26 @@ function buildSlotsFromManifest(manifest) {
     });
   });
 
-  // Heroes: character reference sheets from manifest + optional combined heroes.png override
+  // Heroes: master 6x4 transparent comic sprite sheet + SELECT YOUR HERO comic menu art
   slots.push({
     key: 'heroes',
     tab: 'Heroes',
-    label: 'Combined Family Heroes Sheet',
-    path: 'assets/heroes.png',
-    type: 'sheet',
-    autoLoad: false,
-    optionalNote: 'Manual override • animated hand-drawn comic heroes active by default'
+    label: 'Family Heroes Master Sheet (6×4 Animated)',
+    path: typeof manifest.heroes === 'string' ? manifest.heroes : 'assets/heroes.png',
+    type: 'hero_master_grid',
+    boot: true
   });
+
+  if (manifest.heroSelect) {
+    slots.push({
+      key: 'hero_select',
+      tab: 'Heroes',
+      label: 'Select Your Hero! Comic Menu Art',
+      path: manifest.heroSelect,
+      type: 'hero_select',
+      boot: true
+    });
+  }
 
   (manifest.references?.characters || []).forEach(path => {
     const lower = path.toLowerCase();
@@ -210,10 +289,10 @@ function buildSlotsFromManifest(manifest) {
       slots.push({
         key: meta.key,
         tab: 'Heroes',
-        label: meta.label,
+        label: `${meta.label} (Reference)`,
         path,
         type: 'character_sheet',
-        boot: true
+        boot: false
       });
     }
   });
@@ -897,13 +976,353 @@ function processCharacterReferenceSheet(key, img, isManualOverride = false) {
   return slices;
 }
 
+/* =========================================================================
+   HAND-DRAWN MULTI-FRAME HERO SPRITE SLICER & SELECT-YOUR-HERO CARD EXTRACTOR
+   ========================================================================= */
+function cutTransparentFrame(img, box, sheetBg, tol = 46, clearAnkleBg = false) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const scaleX = iw / 1024;
+  const scaleY = ih / 576;
+  const sx = Math.max(0, Math.round(box[0] * scaleX));
+  const sy = Math.max(0, Math.round(box[1] * scaleY));
+  const sw = Math.min(iw - sx, Math.round(box[2] * scaleX));
+  const sh = Math.min(ih - sy, Math.round(box[3] * scaleY));
+
+  const c = document.createElement('canvas');
+  c.width = sw;
+  c.height = sh;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+  const imgData = ctx.getImageData(0, 0, sw, sh);
+  const d = imgData.data;
+  const [bgR, bgG, bgB] = sheetBg;
+
+  const distToBg = idx => {
+    const p = idx * 4;
+    return Math.abs(d[p] - bgR) + Math.abs(d[p + 1] - bgG) + Math.abs(d[p + 2] - bgB);
+  };
+
+  const visited = new Uint8Array(sw * sh);
+  const q = new Int32Array(sw * sh);
+  let head = 0;
+  let tail = 0;
+
+  const trySeed = idx => {
+    if (!visited[idx] && (d[idx * 4 + 3] < 20 || distToBg(idx) <= tol)) {
+      visited[idx] = 1;
+      q[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < sw; x++) {
+    trySeed(x);
+    trySeed((sh - 1) * sw + x);
+  }
+  for (let y = 0; y < sh; y++) {
+    trySeed(y * sw);
+    trySeed(y * sw + (sw - 1));
+  }
+
+  // Clear tiny cream gaps trapped between standing ankles & thin ground shadow
+  if (clearAnkleBg) {
+    const startY = Math.floor(sh * 0.68);
+    const minX = Math.floor(sw * 0.25);
+    const maxX = Math.floor(sw * 0.75);
+    for (let y = startY; y < sh; y++) {
+      for (let x = minX; x < maxX; x++) {
+        const idx = y * sw + x;
+        if (!visited[idx] && distToBg(idx) <= 22) {
+          visited[idx] = 1;
+          q[tail++] = idx;
+        }
+      }
+    }
+  }
+
+  while (head < tail) {
+    const cur = q[head++];
+    d[cur * 4 + 3] = 0;
+    const cx = cur % sw;
+    const cy = (cur / sw) | 0;
+    if (cx > 0) trySeed(cur - 1);
+    if (cx < sw - 1) trySeed(cur + 1);
+    if (cy > 0) trySeed(cur - sw);
+    if (cy < sh - 1) trySeed(cur + sw);
+  }
+
+  // Soft 1px anti-alias fringe cleanup
+  for (let y = 1; y < sh - 1; y++) {
+    for (let x = 1; x < sw - 1; x++) {
+      const idx = y * sw + x;
+      if (d[idx * 4 + 3] === 0) continue;
+      const touchesAlpha =
+        d[(idx - 1) * 4 + 3] === 0 ||
+        d[(idx + 1) * 4 + 3] === 0 ||
+        d[(idx - sw) * 4 + 3] === 0 ||
+        d[(idx + sw) * 4 + 3] === 0;
+      if (touchesAlpha) {
+        const dist = distToBg(idx);
+        if (dist <= tol + 28) {
+          d[idx * 4 + 3] = Math.round(((dist - tol) / 28) * 140);
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+
+  let minX = sw;
+  let minY = sh;
+  let maxX = 0;
+  let maxY = 0;
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      if (d[(y * sw + x) * 4 + 3] > 32) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX <= minX || maxY <= minY) return c;
+  const tw = maxX - minX + 1;
+  const th = maxY - minY + 1;
+  const trimmed = document.createElement('canvas');
+  trimmed.width = tw;
+  trimmed.height = th;
+  trimmed.getContext('2d').drawImage(c, minX, minY, tw, th, 0, 0, tw, th);
+  return trimmed;
+}
+
+function processHeroMasterGrid(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+
+  // If uploaded replacement has an opaque near-white background, border flood-fill it first
+  let hasAlphaBorder = false;
+  for (let x = 0; x < w; x += 4) {
+    if (d[x * 4 + 3] < 20 || d[((h - 1) * w + x) * 4 + 3] < 20) {
+      hasAlphaBorder = true;
+      break;
+    }
+  }
+  if (!hasAlphaBorder) {
+    const { cleanCanvas } = processSpriteSheet(img);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(cleanCanvas, 0, 0);
+  }
+
+  const cleanData = ctx.getImageData(0, 0, w, h).data;
+  const heroOrder = ['cody', 'megan', 'shep', 'scooby', 'brigitte', 'charlie'];
+  const cellW = w / 4;
+  const cellH = h / 6;
+  const allSlices = [];
+
+  heroOrder.forEach((heroId, row) => {
+    const frames = [];
+    for (let col = 0; col < 4; col++) {
+      const x0 = Math.floor(col * cellW);
+      const y0 = Math.floor(row * cellH);
+      const x1 = Math.min(w, Math.ceil((col + 1) * cellW));
+      const y1 = Math.min(h, Math.ceil((row + 1) * cellH));
+
+      let minX = x1;
+      let minY = y1;
+      let maxX = x0;
+      let maxY = y0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          if (cleanData[(y * w + x) * 4 + 3] > 28) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX > minX + 6 && maxY > minY + 6) {
+        const tw = maxX - minX + 1;
+        const th = maxY - minY + 1;
+        const fc = document.createElement('canvas');
+        fc.width = tw;
+        fc.height = th;
+        fc.getContext('2d').drawImage(c, minX, minY, tw, th, 0, 0, tw, th);
+        frames.push(fc);
+        allSlices.push(fc);
+      } else {
+        frames.push(null);
+      }
+    }
+
+    const idle = frames[0] || frames[1];
+    const run1 = frames[1] || idle;
+    const run2 = frames[2] || run1;
+    const action = frames[3] || run2;
+    if (idle) {
+      heroAnimations[heroId] = {
+        idle,
+        run: [run1, run2],
+        jump: run2,
+        land: idle,
+        attack: action,
+        special: action
+      };
+      heroSprites[heroId] = { ...(heroSprites[heroId] || {}), sprite: idle };
+    }
+  });
+
+  return { cleanCanvas: c, slices: allSlices };
+}
+
+function processCodySpriteSheet(img) {
+  const sheetBg = sampleSheetBgColor(img);
+  const idle = cutTransparentFrame(img, CODY_SPRITE_FRAMES.idle, sheetBg, 44);
+  const run = CODY_SPRITE_FRAMES.run.map(b => cutTransparentFrame(img, b, sheetBg, 44));
+  const jump = cutTransparentFrame(img, CODY_SPRITE_FRAMES.jump, sheetBg, 44);
+  const land = cutTransparentFrame(img, CODY_SPRITE_FRAMES.land, sheetBg, 44);
+  const attack = cutTransparentFrame(img, CODY_SPRITE_FRAMES.attack, sheetBg, 44);
+  const special = cutTransparentFrame(img, CODY_SPRITE_FRAMES.special, sheetBg, 44);
+
+  heroAnimations.cody = { idle, run, jump, land, attack, special };
+  heroSprites.cody = { ...(heroSprites.cody || {}), sprite: idle };
+  return [idle, ...run, jump, land, attack, special];
+}
+
+function processFamilySpriteSheet(img) {
+  const sheetBg = sampleSheetBgColor(img);
+  const allSlices = [];
+
+  Object.entries(FAMILY_SPRITE_ROWS).forEach(([heroId, def]) => {
+    const idle = cutTransparentFrame(img, def.idle, sheetBg, 46, Boolean(def.clearAnkleBg));
+    const run = def.run.map(b => cutTransparentFrame(img, b, sheetBg, 46));
+    const jump = cutTransparentFrame(img, def.jump, sheetBg, 46);
+    const special = cutTransparentFrame(img, def.special, sheetBg, 46);
+    const land = cutTransparentFrame(img, def.land, sheetBg, 46);
+
+    heroAnimations[heroId] = {
+      idle,
+      run,
+      jump,
+      land,
+      attack: special,
+      special
+    };
+    heroSprites[heroId] = { ...(heroSprites[heroId] || {}), sprite: idle };
+    allSlices.push(idle, ...run, jump, special, land);
+  });
+
+  return allSlices;
+}
+
+function processHeroSelectSheet(img) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const scaleX = iw / 1024;
+  const scaleY = ih / 576;
+  const slices = [];
+
+  Object.entries(HERO_SELECT_CARD_CROPS).forEach(([heroId, def]) => {
+    // Full-body comic card artwork (keeps warm cream comic look seamlessly blended in card!)
+    const [cx, cy, cw, ch] = def.card;
+    const cardCanvas = document.createElement('canvas');
+    cardCanvas.width = Math.round(cw * scaleX);
+    cardCanvas.height = Math.round(ch * scaleY);
+    cardCanvas
+      .getContext('2d')
+      .drawImage(
+        img,
+        Math.round(cx * scaleX),
+        Math.round(cy * scaleY),
+        cardCanvas.width,
+        cardCanvas.height,
+        0,
+        0,
+        cardCanvas.width,
+        cardCanvas.height
+      );
+    heroCardArt[heroId] = cardCanvas.toDataURL('image/jpeg', 0.9);
+    slices.push(cardCanvas);
+
+    // Crisp hand-drawn comic face portrait for Speech Bubbles & Radio Banter!
+    const [px, py, pw, ph] = def.portrait;
+    const portCanvas = document.createElement('canvas');
+    portCanvas.width = 112;
+    portCanvas.height = 112;
+    portCanvas
+      .getContext('2d')
+      .drawImage(
+        img,
+        Math.round(px * scaleX),
+        Math.round(py * scaleY),
+        Math.round(pw * scaleX),
+        Math.round(ph * scaleY),
+        0,
+        0,
+        112,
+        112
+      );
+    heroSprites[heroId] = {
+      ...(heroSprites[heroId] || {}),
+      portrait: portCanvas.toDataURL('image/jpeg', 0.9)
+    };
+  });
+
+  return slices;
+}
+
+export function getHeroCardArt(heroId) {
+  return heroCardArt[heroId] || null;
+}
+
+export function getHeroAnimFrame(heroId, state) {
+  const anim = heroAnimations[heroId];
+  if (!anim) return null;
+
+  if (state.specTimer > 0 || state.gliding) {
+    return anim.special || anim.attack || anim.jump || anim.idle;
+  }
+  if (state.atkTimer > 0) {
+    return anim.attack || anim.special || anim.idle;
+  }
+  if (!state.grounded) {
+    return anim.jump || anim.idle;
+  }
+  if (state.landSquash > 0.35 && anim.land) {
+    return anim.land;
+  }
+  if (Math.abs(state.vx || 0) > 28 && anim.run && anim.run.length > 0) {
+    if (anim.run.length > 1) {
+      const idx = Math.floor(Math.abs(state.walkPhase || 0) * 1.15) % anim.run.length;
+      return anim.run[idx];
+    }
+    // For 1-frame run sheets (Megan/Shep/dogs), alternate crisp stride frame & jump/leap on dogs
+    const isDog = heroId === 'scooby' || heroId === 'brigitte' || heroId === 'charlie';
+    if (isDog && Math.abs(state.vx) > 220 && Math.floor(Math.abs(state.walkPhase || 0) * 0.95) % 2 === 1) {
+      return anim.jump || anim.run[0];
+    }
+    return anim.run[0];
+  }
+  return anim.idle;
+}
+
 export function getHeroSprite(heroId, heroIdx) {
   // Manual override combined heroes.png takes precedence if explicitly uploaded
   const manualHeroes = assets.heroes;
   if (manualHeroes && manualHeroes.slices && manualHeroes.slices.length > heroIdx && heroIdx >= 0) {
     return manualHeroes.slices[heroIdx];
   }
-  return heroSprites[heroId]?.sprite || null;
+  return heroAnimations[heroId]?.idle || heroSprites[heroId]?.sprite || null;
 }
 
 export function getHeroPortrait(heroId) {
@@ -918,6 +1337,18 @@ export function registerAsset(key, img, dataUrl = null, isManualOverride = false
   if (slot && slot.type === 'sheet') {
     const { cleanCanvas, slices, grid } = processSpriteSheet(img);
     assets[key] = { img: cleanCanvas, slices, grid, dataUrl };
+  } else if (slot && slot.type === 'hero_master_grid') {
+    const { cleanCanvas, slices } = processHeroMasterGrid(img);
+    assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'hero_anim_cody') {
+    const slices = processCodySpriteSheet(img);
+    assets[key] = { img, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'hero_anim_family') {
+    const slices = processFamilySpriteSheet(img);
+    assets[key] = { img, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'hero_select') {
+    const slices = processHeroSelectSheet(img);
+    assets[key] = { img, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'character_sheet') {
     const slices = processCharacterReferenceSheet(key, img, isManualOverride);
     assets[key] = { img, slices, grid: [], dataUrl };
@@ -1055,10 +1486,10 @@ export async function autoBootAssets(onStatus = () => {}) {
   const bootSlots = ASSET_SLOTS.filter(s => s.boot);
   const results = await Promise.all(bootSlots.map(s => loadAssetByKey(s.key)));
   const bootLoaded = results.filter(Boolean).length;
-  const heroCount = Object.keys(heroSprites).length;
+  const heroCount = Object.keys(heroAnimations).length || Object.keys(heroSprites).length;
 
   if (bootLoaded > 0) {
-    onStatus(`✅ Boot Ready: ${heroCount}/6 Family Heroes & Issue #1 loaded • Sagas preload on transition`);
+    onStatus(`✅ Boot Ready: ${heroCount}/6 Animated Comic Heroes & Issue #1 loaded • Sagas preload on transition`);
   } else {
     onStatus('⚡ Ready (Procedural art active • Drop ./assets/ or load in Assets)');
   }

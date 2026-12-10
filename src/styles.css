@@ -857,3 +857,330 @@ input[type="file"] {
   width: 100%;
   background: linear-gradient(90deg, #facc15, #38bdf8);
 }
+
+/* =========================================================================
+   "SELECT YOUR HERO!" 6-CARD GRAPHIC NOVEL CHARACTER SELECT MENU
+   ========================================================================= */
+#menu-overlay.menu-hero-select {
+  background:
+    radial-gradient(ellipse 56% 42% at 50% 4%, rgba(163, 230, 53, 0.34), rgba(56, 189, 248, 0.08) 45%, transparent 72%),
+    linear-gradient(180deg, rgba(15, 23, 42, 0.56), rgba(9, 13, 22, 0.72)),
+    url('../assets/saga1/bg_suburbs_twilight.jpg') center/cover no-repeat;
+  padding: 10px 16px 12px;
+  justify-content: center;
+}
+
+.hero-select-stage {
+  width: 100%;
+  max-width: 1220px;
+  height: 100%;
+  max-height: 700px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.menu-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.saga-strip {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.saga-pill {
+  cursor: pointer;
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  border: 2px solid rgba(148, 163, 184, 0.45);
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  transition: transform 0.12s, border-color 0.15s, background 0.15s;
+  backdrop-filter: blur(4px);
+}
+
+.saga-pill:hover {
+  border-color: #facc15;
+  transform: translateY(-1px);
+}
+
+.saga-pill.selected {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #090d16;
+  border-color: #090d16;
+  box-shadow: 3px 3px 0 #090d16;
+}
+
+.saga-pill .saga-pill-lv {
+  opacity: 0.78;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.menu-util-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  border: 2px solid #090d16;
+  box-shadow: 3px 3px 0 #090d16;
+}
+
+.select-hero-banner-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+}
+
+.select-hero-banner {
+  background: linear-gradient(180deg, #fef3c7, #f5e6c4);
+  border: 4px solid #090d16;
+  box-shadow: 6px 6px 0 #090d16, 0 0 28px rgba(134, 239, 172, 0.45);
+  padding: 5px 30px 7px;
+  transform: rotate(-1.2deg) skewX(-5deg);
+}
+
+.select-hero-banner h1 {
+  margin: 0;
+  font-size: clamp(24px, 3.6vw, 44px);
+  font-weight: 900;
+  letter-spacing: 1.6px;
+  color: #facc15;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  -webkit-text-fill-color: #facc15;
+  -webkit-text-stroke: 2px #090d16;
+  text-shadow: 3px 3px 0 #090d16, 0 5px 10px rgba(0, 0, 0, 0.45);
+}
+
+/* 6 Tall Vertical Cream Comic Cards */
+#menu-overlay.menu-hero-select .hero-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 8px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+@media (max-width: 860px) {
+  #menu-overlay.menu-hero-select .hero-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+#menu-overlay.menu-hero-select .hero-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: linear-gradient(180deg, #faf1dc 0%, #f3e4c3 100%);
+  color: #1c1917;
+  border: 3px solid #1c1917;
+  border-radius: 14px;
+  padding: 8px 8px 16px;
+  box-shadow:
+    inset 0 0 0 3px #faf1dc,
+    inset 0 0 0 5px #c5ab82,
+    0 10px 22px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+#menu-overlay.menu-hero-select .hero-card:hover {
+  transform: translateY(-4px);
+  border-color: #facc15;
+}
+
+#menu-overlay.menu-hero-select .hero-card.selected {
+  border-color: #4ade80;
+  transform: translateY(-6px);
+  box-shadow:
+    inset 0 0 0 3px #faf1dc,
+    inset 0 0 0 5px #86efac,
+    0 0 0 3px #dcfce7,
+    0 0 28px rgba(74, 222, 128, 0.9),
+    0 14px 28px rgba(0, 0, 0, 0.72);
+  z-index: 3;
+}
+
+.hero-card-art {
+  width: 100%;
+  flex: 1;
+  min-height: 150px;
+  max-height: 255px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.hero-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  display: block;
+}
+
+.hero-card-art .hero-art-fallback {
+  font-size: 56px;
+  line-height: 1;
+  margin-bottom: 18px;
+}
+
+.hero-stars {
+  color: #f59e0b;
+  font-size: 13px;
+  letter-spacing: 2px;
+  line-height: 1;
+  margin: 2px 0 3px;
+  text-shadow: 0 1px 0 #1c1917;
+}
+
+.hero-ribbon {
+  width: 96%;
+  background: linear-gradient(180deg, #e5c48c, #cda263);
+  border: 2.5px solid #1c1917;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: clamp(13px, 1.4vw, 18px);
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #fffbeb;
+  -webkit-text-stroke: 0.8px #1c1917;
+  text-shadow: 1.5px 1.5px 0 #1c1917;
+  box-shadow: 2px 2px 0 #1c1917;
+  margin-bottom: 5px;
+}
+
+.hero-ability-label {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #44403c;
+}
+
+.hero-ability-name {
+  font-size: clamp(10.5px, 1vw, 12.5px);
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.15;
+  margin-bottom: 3px;
+}
+
+#menu-overlay.menu-hero-select .hero-desc {
+  font-size: clamp(9.5px, 0.88vw, 11px);
+  color: #3f3a34;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 0;
+}
+
+.p1-select-badge {
+  display: none;
+  position: absolute;
+  bottom: -13px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #090d16;
+  border: 2.5px solid #090d16;
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  white-space: nowrap;
+  box-shadow: 3px 3px 0 #090d16;
+}
+
+#menu-overlay.menu-hero-select .hero-card.selected .p1-select-badge {
+  display: inline-block;
+}
+
+/* Bottom Footer */
+.menu-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.menu-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-escape-start {
+  background: linear-gradient(180deg, #1e293b, #0f172a);
+  color: #f8fafc;
+  border: 3px solid #facc15;
+  border-radius: 12px;
+  padding: 9px 22px;
+  font-size: clamp(14px, 1.6vw, 18px);
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  box-shadow: 4px 4px 0 #090d16, 0 0 18px rgba(250, 204, 21, 0.35);
+}
+
+.btn-escape-start:hover {
+  background: linear-gradient(180deg, #0284c7, #1d4ed8);
+  border-color: #fde047;
+  transform: translateY(-2px);
+}
+
+.menu-footer kbd {
+  display: inline-block;
+  background: #f8fafc;
+  color: #090d16;
+  border: 2px solid #090d16;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: 0.85em;
+  font-weight: 900;
+  margin: 0 2px;
+  box-shadow: 0 2px 0 #94a3b8;
+}
+
+.menu-key-legend {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.5px;
+  text-shadow: 1.5px 1.5px 0 #090d16;
+}
+
+.menu-status-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #bae6fd;
+  background: rgba(5, 8, 17, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 3px 12px;
+}
+
+.status-sep {
+  color: #64748b;
+}

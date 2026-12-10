@@ -9,7 +9,7 @@ import {
   saveProgress
 } from './levels.js';
 import { audio } from './audio.js';
-import { assets, SPRITE_MAP, getMappedSprite, preloadSagaAssets } from './assets.js';
+import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, preloadSagaAssets } from './assets.js';
 import { drawAnimatedHero } from './heroes.js';
 import {
   comicState,
@@ -380,6 +380,17 @@ export function triggerAttack() {
     spawnParticles(boss.x, boss.y, '#38bdf8', 14);
     if (boss.hp <= 0) engineState.score += 1000;
   }
+  // Cody Shield Bash & Brigitte Sonic Bark deflect enemy projectiles!
+  if (engineState.selectedHeroId === 'cody' || engineState.selectedHeroId === 'brigitte') {
+    engineState.projectiles.forEach(pr => {
+      if (!pr.friendly && Math.abs(pr.x - (player.x + player.facing * 42)) < 58 && Math.abs(pr.y - (player.y - 34)) < 52) {
+        pr.friendly = true;
+        pr.vx = player.facing * 560;
+        pr.color = '#38bdf8';
+        spawnParticles(pr.x, pr.y, '#38bdf8', 8);
+      }
+    });
+  }
 }
 
 export function triggerSpecial() {
@@ -394,16 +405,48 @@ export function triggerSpecial() {
   }
   if (player.specTimer > 0) return;
   player.specTimer = 0.65;
-  player.vx = player.facing * 640;
+  const id = engineState.selectedHeroId;
+
+  // Signature hero abilities from SELECT YOUR HERO cards
+  if (id === 'shep') {
+    // Hyper Dash: fast burst with temporary invincibility
+    player.invuln = Math.max(player.invuln, 0.65);
+    player.vx = player.facing * 760;
+  } else if (id === 'scooby') {
+    // Belly Slam: heavy shockwave burst damaging nearby foes
+    player.vx = player.facing * 520;
+    engineState.shakeTimer = 0.2;
+    spawnParticles(player.x, player.y - 10, '#f59e0b', 18);
+    engineState.enemies.forEach(e => {
+      if (e.hp > 0 && Math.abs(e.x - player.x) < 160) {
+        e.hp -= 55;
+        if (e.hp <= 0) engineState.score += 150;
+      }
+    });
+  } else if (id === 'brigitte') {
+    // Sonic Bark: stuns/damages foes & deflects projectiles
+    engineState.projectiles.forEach(pr => {
+      if (!pr.friendly && Math.abs(pr.x - player.x) < 180) {
+        pr.friendly = true;
+        pr.vx = player.facing * 580;
+        pr.color = '#38bdf8';
+      }
+    });
+    player.vx = player.facing * 420;
+  } else {
+    // Cody Shield Bash / Megan Aero Burst / Charlie Low Sprint
+    player.vx = player.facing * 640;
+  }
+
   audio.sfx('ufo');
   engineState.projectiles.push({
     x: player.x + player.facing * 30,
-    y: player.y - 38,
+    y: player.y - (id === 'charlie' ? 24 : 38),
     vx: player.facing * 620,
     vy: 0,
     friendly: true,
     life: 1.1,
-    color: '#38bdf8'
+    color: id === 'brigitte' ? '#f97316' : id === 'charlie' ? '#10b981' : '#38bdf8'
   });
 }
 
@@ -1094,47 +1137,77 @@ export function renderGame() {
     ctx.restore();
   }
 
-  // 7. Player Hero (Animated hand-drawn comic-book sprites, with manual heroes.png upload override)
+  // 7. Player Hero (6×4 Master Hand-Drawn Animated Sprite Sheet -> procedural fallback)
   if (!(player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0)) {
-    const heroIdx = HEROES.findIndex(hr => hr.id === engineState.selectedHeroId);
-    const manualHeroSlice =
-      assets.heroes && assets.heroes.slices && assets.heroes.slices.length > heroIdx && heroIdx >= 0
-        ? assets.heroes.slices[heroIdx]
-        : null;
+    const animState = {
+      vx: player.vx,
+      vy: player.vy,
+      grounded: player.grounded,
+      walkPhase: player.walkPhase,
+      landSquash: player.landSquash,
+      atkTimer: player.atkTimer,
+      specTimer: player.specTimer,
+      odActive: player.odActive,
+      gliding: player.gliding,
+      elapsed: engineState.levelElapsed
+    };
+
+    const sheetFrame = getHeroAnimFrame(engineState.selectedHeroId, animState);
 
     ctx.save();
     ctx.translate(player.x, player.y);
     if (player.facing < 0) ctx.scale(-1, 1);
 
-    if (manualHeroSlice) {
-      const sw = manualHeroSlice.naturalWidth || manualHeroSlice.width;
-      const sh = manualHeroSlice.naturalHeight || manualHeroSlice.height;
-      const aspect = sw / Math.max(1, sh);
-      const isQuadruped = aspect >= 0.85;
-      const drawH = isQuadruped ? player.h * 0.9 : player.h * 1.28;
-      const drawW = drawH * aspect;
-      const bob = player.grounded && Math.abs(player.vx) > 25 ? -Math.abs(Math.sin(player.walkPhase)) * 5 : 0;
-      ctx.drawImage(manualHeroSlice, -drawW * 0.5, -drawH + bob, drawW, drawH);
-      if (player.atkTimer > 0) {
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 5;
+    if (sheetFrame) {
+      // Subtle Overdrive energy aura behind hand-drawn sprite
+      if (player.odActive) {
+        ctx.save();
+        const grad = ctx.createRadialGradient(0, -38, 8, 0, -38, 48);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.42)');
+        grad.addColorStop(0.6, 'rgba(168, 85, 247, 0.3)');
+        grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(24, -36, 38, -0.8, 0.8);
+        ctx.arc(0, -38, 48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const sw = sheetFrame.naturalWidth || sheetFrame.width;
+      const sh = sheetFrame.naturalHeight || sheetFrame.height;
+      const aspect = sw / Math.max(1, sh);
+      const isDog =
+        engineState.selectedHeroId === 'scooby' ||
+        engineState.selectedHeroId === 'brigitte' ||
+        engineState.selectedHeroId === 'charlie';
+      const isLowPose = player.specTimer > 0 && engineState.selectedHeroId === 'charlie';
+      const targetH = isDog
+        ? isLowPose
+          ? player.h * 0.72
+          : player.h * 0.94
+        : player.h * 1.3;
+      const drawW = targetH * aspect;
+      const runBob =
+        player.grounded && Math.abs(player.vx) > 28
+          ? -Math.abs(Math.sin(player.walkPhase)) * 4.5
+          : 0;
+      const squashX = player.landSquash > 0 ? 1 + player.landSquash * 0.1 : 1;
+      const squashY = player.landSquash > 0 ? 1 - player.landSquash * 0.08 : 1;
+
+      ctx.scale(squashX, squashY);
+      ctx.drawImage(sheetFrame, -drawW * 0.5, -targetH + runBob, drawW, targetH);
+
+      // Subtle golden impact arc on melee attack (Brigitte & Cody already have shield/sonic bark drawn!)
+      if (player.atkTimer > 0 && engineState.selectedHeroId !== 'brigitte') {
+        ctx.strokeStyle = engineState.selectedHeroId === 'cody' ? '#38bdf8' : '#facc15';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(26, -36, 34, -0.75, 0.75);
         ctx.stroke();
       }
     } else {
       ctx.scale(1.12, 1.12);
-      drawAnimatedHero(ctx, engineState.selectedHeroId, {
-        vx: player.vx,
-        vy: player.vy,
-        grounded: player.grounded,
-        walkPhase: player.walkPhase,
-        landSquash: player.landSquash,
-        atkTimer: player.atkTimer,
-        odActive: player.odActive,
-        gliding: player.gliding,
-        elapsed: engineState.levelElapsed
-      });
+      drawAnimatedHero(ctx, engineState.selectedHeroId, animState);
     }
     ctx.restore();
   }

@@ -4,6 +4,8 @@ import {
   ASSET_SLOTS,
   assets,
   heroSprites,
+  heroAnimations,
+  getHeroCardArt,
   getHeroPortrait,
   onAssetsUpdated,
   autoBootAssets,
@@ -92,16 +94,15 @@ function buildMenuUI() {
   if (sg) {
     sg.innerHTML = SAGAS.map(
       s => `
-      <div class="saga-card ${s.id === engineState.selectedSagaId ? 'selected' : ''}" data-saga="${s.id}">
-        <div class="saga-tag">${s.tag}</div>
-        <div class="saga-title">${s.title}</div>
-        <div class="saga-levels">${s.levels}</div>
-      </div>
+      <button class="saga-pill ${s.id === engineState.selectedSagaId ? 'selected' : ''}" data-saga="${s.id}" title="${s.levels}">
+        SAGA ${s.id}: ${s.title.toUpperCase()} <span class="saga-pill-lv">Lv ${s.startLevel}–${s.endLevel}</span>
+      </button>
     `
     ).join('');
-    sg.querySelectorAll('.saga-card').forEach(el => {
+    sg.querySelectorAll('.saga-pill').forEach(el => {
       el.addEventListener('click', () => {
         setSelectedSaga(Number(el.dataset.saga));
+        audio.sfx('page');
         buildMenuUI();
       });
     });
@@ -110,16 +111,21 @@ function buildMenuUI() {
   const hg = document.getElementById('hero-grid');
   if (hg) {
     hg.innerHTML = HEROES.map(h => {
+      const cardArt = getHeroCardArt(h.id);
       const portrait = getHeroPortrait(h.id);
-      const avatarContent = portrait
+      const artHtml = cardArt
+        ? `<img src="${cardArt}" alt="${h.name}" />`
+        : portrait
         ? `<img src="${portrait}" alt="${h.name}" />`
-        : h.icon;
+        : `<div class="hero-art-fallback">${h.icon}</div>`;
       return `
       <div class="hero-card ${h.id === engineState.selectedHeroId ? 'selected' : ''}" data-hero="${h.id}">
-        <div class="hero-avatar">${avatarContent}</div>
-        <div class="hero-name">${h.name}</div>
-        <div class="hero-role">${h.role}</div>
+        <div class="hero-card-art">${artHtml}</div>
+        <div class="hero-ribbon">${h.name.toUpperCase()}</div>
+        <div class="hero-ability-label">ABILITY:</div>
+        <div class="hero-ability-name">${h.ability || h.role}</div>
         <div class="hero-desc">${h.desc}</div>
+        <div class="p1-select-badge">P1 SELECT</div>
       </div>
     `;
     }).join('');
@@ -298,6 +304,30 @@ function bindUI() {
 
   // Keyboard Controls
   window.addEventListener('keydown', e => {
+    const assetOpen = !document.getElementById('asset-overlay')?.classList.contains('hidden');
+    if (assetOpen) return;
+
+    if (engineState.gameState === 'menu') {
+      const curIdx = HEROES.findIndex(h => h.id === engineState.selectedHeroId);
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        const nextHero = HEROES[(curIdx + 1) % HEROES.length];
+        setSelectedHero(nextHero.id);
+        audio.sfx('heal');
+        buildMenuUI();
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        const prevHero = HEROES[(curIdx - 1 + HEROES.length) % HEROES.length];
+        setSelectedHero(prevHero.id);
+        audio.sfx('heal');
+        buildMenuUI();
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        startMission();
+      }
+      return;
+    }
+
     if (engineState.gameState === 'comic') {
       if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Space') {
         e.preventDefault();
@@ -319,7 +349,7 @@ function bindUI() {
       triggerJump();
     }
     if (e.code === 'KeyJ' || e.code === 'KeyZ') triggerAttack();
-    if (e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft') triggerSpecial();
+    if (e.code === 'KeyE' || e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft') triggerSpecial();
     if (e.code === 'Escape') {
       if (engineState.gameState === 'playing') pauseGame();
       else if (engineState.gameState === 'paused') resumeGame();
