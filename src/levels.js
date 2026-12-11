@@ -588,17 +588,17 @@ function generateEndlessEntities(cfg, groundY) {
   hazards.push(makeObstacleHazard(560, groundY, cfg.saga, cfg.saga === 2 ? 3 : 0, cfg.saga === 2 ? 'car' : 'barricade'));
   hazards.push(makeObstacleHazard(1060, groundY, cfg.saga, 1, 'crate'));
 
-  // Initial wave enemies scaled smoothly with waveNum
-  const count = Math.min(10, 3 + Math.floor(wave * 1.15));
+  // Initial wave enemies scaled smoothly with waveNum (3x intensity for upgraded family heroes!)
+  const count = Math.min(28, 9 + Math.floor(wave * 3.2));
   for (let i = 0; i < count; i++) {
     const isFlyer = i % 3 === 1;
     const isBoulder = cfg.saga === 2 && !isFlyer && i % 4 === 2;
     const isCrashAlien = cfg.saga === 2 && !isBoulder;
     const eSize = cfg.saga === 1 || isCrashAlien ? 92 : isBoulder ? 72 : 86;
-    const flyBaseY = groundY - 185;
+    const flyBaseY = groundY - 175 - (i % 3) * 24;
     const hp = Math.round(32 + cfg.saga * 12 + wave * 6);
     enemies.push({
-      x: 620 + i * Math.round(920 / Math.max(1, count)),
+      x: 560 + Math.round((i / Math.max(1, count)) * 1020),
       y: isFlyer ? flyBaseY + 10 : groundY,
       w: eSize,
       h: eSize,
@@ -610,7 +610,7 @@ function generateEndlessEntities(cfg, groundY) {
       hp,
       maxHp: hp,
       spriteIdx: isBoulder ? 2 : i % 6,
-      shootCd: Math.max(0.75, 1.8 - wave * 0.06) + (i % 3) * 0.35
+      shootCd: Math.max(0.75, 1.8 - wave * 0.06) + (i % 4) * 0.35
     });
   }
 
@@ -1485,28 +1485,42 @@ export function generateLevelEntities(cfg, groundY) {
         hazards.push({ x: gx + 120, y: groundY - 132, w: 84, h: 84, r: 38, kind: 'portal' });
       }
 
-      const isFlyer = segIdx % 3 === 0;
-      const isBoulder = cfg.saga === 2 && !isFlyer && segIdx % 3 === 2;
-      const isCrashAlien = cfg.saga === 2 && !isBoulder;
-      // Perspective-calibrated adversary sizes (~19 px/ft at 720p): aliens 92px (~106px sprite), robots/brutes 86px (~99px), boulders 72px
-      const eSize = cfg.saga === 1 || isCrashAlien ? 92 : isBoulder ? 72 : 86;
-      const flyBaseY = groundY - 185;
-      const spriteIdx = isBoulder ? 2 : cfg.saga === 2 && !isFlyer ? segIdx % 2 : segIdx % 6;
-      enemies.push({
-        x: gx + 310,
-        y: isFlyer ? flyBaseY + 10 : groundY,
-        w: eSize,
-        h: eSize,
-        vx: (isCrashAlien && !isFlyer ? -78 : -95) - cfg.saga * 16,
-        flying: isFlyer,
-        isBoulder,
-        isCrashAlien,
-        baseY: flyBaseY,
-        hp: 30 + cfg.saga * 15,
-        maxHp: 30 + cfg.saga * 15,
-        spriteIdx,
-        shootCd: 1.6 + (segIdx % 3) * 0.5
-      });
+      // 3x Adversary Squad per Segment (staggered ground + aerial formation for high-intensity action!)
+      const squadSlots = [
+        { offsetX: Math.round(segW * 0.24), flyerBias: false, dirSign: -1, altOffset: 0 },
+        { offsetX: Math.round(segW * 0.56), flyerBias: (segIdx % 2 === 0), dirSign: 1, altOffset: -24 },
+        { offsetX: Math.round(segW * 0.86), flyerBias: (segIdx % 3 === 1), dirSign: -1, altOffset: 12 }
+      ];
+      for (let slot = 0; slot < squadSlots.length; slot++) {
+        const sDef = squadSlots[slot];
+        const isFlyer = sDef.flyerBias;
+        const isBoulder = cfg.saga === 2 && !isFlyer && slot === 1 && segIdx % 3 === 2;
+        const isCrashAlien = cfg.saga === 2 && !isBoulder;
+        // Perspective-calibrated adversary sizes (~19 px/ft at 720p): aliens 92px (~106px sprite), robots/brutes 86px (~99px), boulders 72px
+        const eSize = cfg.saga === 1 || isCrashAlien ? 92 : isBoulder ? 72 : 86;
+        const flyBaseY = groundY - 185 + sDef.altOffset;
+        const spriteIdx = isBoulder
+          ? 2
+          : cfg.saga === 2 && !isFlyer
+            ? (segIdx + slot) % 2
+            : (segIdx * 3 + slot) % 6;
+        const speedMag = (isCrashAlien && !isFlyer ? 78 : 95) + cfg.saga * 16 + slot * 8;
+        enemies.push({
+          x: gx + sDef.offsetX,
+          y: isFlyer ? flyBaseY + 10 : groundY,
+          w: eSize,
+          h: eSize,
+          vx: speedMag * sDef.dirSign,
+          flying: isFlyer,
+          isBoulder,
+          isCrashAlien,
+          baseY: flyBaseY,
+          hp: 30 + cfg.saga * 15,
+          maxHp: 30 + cfg.saga * 15,
+          spriteIdx,
+          shootCd: 1.25 + ((segIdx + slot) % 4) * 0.45
+        });
+      }
     }
 
     // Add gap between segments after intro

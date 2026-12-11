@@ -838,7 +838,7 @@ export function returnToMenu() {
 
 function spawnEndlessWaveEnemies(wave, groundY, cfg) {
   engineState.enemies = [];
-  const count = Math.min(18, 4 + wave * 2);
+  const count = Math.min(36, 10 + wave * 4);
   const sagaId = cfg.saga || (((wave - 1) % 4) + 1);
   const arenaSpan = Math.max(900, (cfg.length || 1700) - 220);
   for (let i = 0; i < count; i++) {
