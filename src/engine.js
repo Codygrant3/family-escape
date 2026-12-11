@@ -167,15 +167,31 @@ export function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+const MIN_VIEW_HEIGHT = 560;
+
+function getViewSize() {
+  const cssW = window.visualViewport?.width || window.innerWidth || 1280;
+  const cssH = window.visualViewport?.height || window.innerHeight || 720;
+  const scale = cssH < MIN_VIEW_HEIGHT ? cssH / MIN_VIEW_HEIGHT : 1;
+  return {
+    cssW,
+    cssH,
+    scale,
+    w: cssW / scale,
+    h: cssH / scale
+  };
+}
+
 export function resizeCanvas() {
   if (!canvas || !ctx) return;
+  const { cssW, cssH, scale, h } = getViewSize();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.floor(window.innerWidth * dpr);
-  canvas.height = Math.floor(window.innerHeight * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
 
   // Re-anchor groundY and all active level entities smoothly when the viewport height changes
-  const newGroundY = Math.max(420, window.innerHeight - 96);
+  const newGroundY = Math.max(420, Math.round(h - 96));
   if (engineState.platforms.length > 0 && engineState.groundY && Math.abs(newGroundY - engineState.groundY) > 1) {
     const dy = newGroundY - engineState.groundY;
     engineState.groundY = newGroundY;
@@ -364,7 +380,8 @@ export function returnToMenu() {
 export function buildLevel(lvNum) {
   const cfg = getLevelConfig(lvNum);
   const hero = getHeroById(engineState.selectedHeroId);
-  const groundY = Math.max(420, window.innerHeight - 96);
+  const { h: viewH } = getViewSize();
+  const groundY = Math.max(420, Math.round(viewH - 96));
   engineState.groundY = groundY;
 
   engineState.currentLevelIdx = cfg.lv - 1;
@@ -957,7 +974,8 @@ export function update(dt) {
 
   const cfg = LEVEL_CONFIGS[engineState.currentLevelIdx];
   const hero = getHeroById(engineState.selectedHeroId);
-  const groundY = Math.max(420, window.innerHeight - 96);
+  const { w: viewW, h: viewH } = getViewSize();
+  const groundY = engineState.groundY || Math.max(420, Math.round(viewH - 96));
 
   engineState.levelElapsed += dt;
   const elapsed = engineState.levelElapsed;
@@ -1118,7 +1136,7 @@ export function update(dt) {
   }
 
   // Pit fall check
-  if (player.y > window.innerHeight + 80) {
+  if (player.y > viewH + 80) {
     damagePlayer(35);
     player.x = player.checkpointX;
     player.y = player.checkpointY - 20;
@@ -1398,7 +1416,7 @@ export function update(dt) {
       m.alive = false;
       spawnParticles(m.x, m.groundY - 10, '#a855f7', 12);
       spawnRing(m.x, m.groundY - 8, 70, '#c084fc', 0.3);
-      if (Math.abs(m.x - engineState.cameraX - window.innerWidth * 0.5) < window.innerWidth) {
+      if (Math.abs(m.x - engineState.cameraX - viewW * 0.5) < viewW) {
         engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.1);
       }
       // Splash damage on impact
@@ -1739,7 +1757,7 @@ export function update(dt) {
   // Camera follow
   const targetCam = Math.max(
     0,
-    Math.min(cfg.length - window.innerWidth + 200, player.x - window.innerWidth * 0.32)
+    Math.min(cfg.length - viewW + 200, player.x - viewW * 0.32)
   );
   engineState.cameraX += (targetCam - engineState.cameraX) * 0.12;
 
@@ -1804,8 +1822,7 @@ export { renderComicFrame };
 
 export function renderGame() {
   if (!ctx) return;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const { w, h } = getViewSize();
   const cfg = LEVEL_CONFIGS[engineState.currentLevelIdx];
   const saga = getSagaById(cfg.saga);
   const hero = getHeroById(engineState.selectedHeroId);
@@ -4001,6 +4018,7 @@ export function initEngine(callbacks = {}) {
   ctx = canvas.getContext('2d');
   window.addEventListener('resize', resizeCanvas);
   window.addEventListener('orientationchange', resizeCanvas);
+  window.visualViewport?.addEventListener('resize', resizeCanvas);
   resizeCanvas();
   requestAnimationFrame(loop);
 }

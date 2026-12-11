@@ -33,6 +33,7 @@ body {
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1593,6 +1594,84 @@ input[type="file"] {
   letter-spacing: 0.4px;
 }
 
+/* Compact Mobile Landscape HUD & Touch Controls (iPhone / Android Safari & Chrome) */
+@media (max-height: 480px) {
+  #hud {
+    top: 6px;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .hud-group {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+
+  .hud-pill {
+    padding: 3px 8px;
+    font-size: 10.5px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .bar-outer {
+    width: 62px !important;
+    height: 8px;
+  }
+
+  .hud-btn {
+    padding: 4px 8px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  .hud-tag-pill {
+    padding: 2px 5px;
+    gap: 3px;
+  }
+
+  .tag-mini-btn {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tag-cycle-btn {
+    display: none;
+  }
+
+  #radio-banter {
+    top: 38px;
+    right: max(10px, env(safe-area-inset-right));
+    max-width: 280px;
+    padding: 5px 9px;
+  }
+
+  #touch-controls {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+  }
+
+  .touch-cluster {
+    gap: 8px;
+  }
+
+  .t-btn {
+    width: 46px;
+    height: 46px;
+    font-size: 17px;
+    background: rgba(15, 23, 42, 0.52);
+  }
+
+  .t-btn-swap {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+  }
+}
+
 /* Crisp gold focus highlight for Xbox D-Pad / Stick menu & modal navigation */
 .gp-focus {
   outline: 3px solid #facc15 !important;
@@ -1641,6 +1720,32 @@ input[type="file"] {
 }
 
 @media (max-height: 460px) {
+  #menu-overlay.menu-hero-select {
+    padding: 6px 10px;
+  }
+  .hero-select-stage {
+    gap: 5px;
+  }
+  .choose-hero-header h1 {
+    font-size: 18px;
+  }
+  .hero-spotlight {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .spotlight-art {
+    min-height: 0;
+  }
+  .spotlight-card {
+    padding: 7px 10px;
+    gap: 4px;
+  }
+  .spot-name {
+    font-size: 18px;
+  }
+  .special-badge {
+    padding: 5px 8px;
+  }
   .hero-roster-dock {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 6px;
@@ -1652,15 +1757,20 @@ input[type="file"] {
     display: none;
   }
   .roster-thumb {
-    flex-basis: 30px;
-    width: 30px;
-    height: 30px;
+    flex-basis: 28px;
+    width: 28px;
+    height: 28px;
   }
   .roster-name {
-    font-size: 11px;
+    font-size: 10.5px;
   }
-  .spotlight-art {
-    min-height: 120px;
+  .menu-action-bar {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+  .btn-start-mission {
+    padding: 5px 14px;
+    font-size: 13px;
   }
 }
 
