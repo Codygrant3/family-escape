@@ -1952,7 +1952,11 @@ export function renderGame() {
       ctx.restore();
       const cellSprite = getMappedSprite(sagaMap.cell);
       if (cellSprite) {
-        ctx.drawImage(cellSprite, item.x - 16, item.y - 34 + bob, 32, 32);
+        const cw = cellSprite.naturalWidth || cellSprite.width || 40;
+        const ch = cellSprite.naturalHeight || cellSprite.height || 40;
+        const targetH = 42;
+        const targetW = targetH * (cw / Math.max(1, ch));
+        ctx.drawImage(cellSprite, item.x - targetW * 0.5, item.y - targetH - 2 + bob, targetW, targetH);
       } else {
         ctx.fillStyle = '#38bdf8';
         ctx.beginPath();

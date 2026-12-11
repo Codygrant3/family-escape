@@ -620,7 +620,9 @@ export const SPRITE_MAP = {
     ],
     boss: { sheet: 'saga1_enemies', idx: 4 }, // Alien Mothership
     explosion: { sheet: 'saga1_enemies', idx: 7 }, // Green plasma explosion
-    medkit: { sheet: 'saga1_props', idx: 7 }
+    medkit: { sheet: 'saga1_props', idx: 7 },
+    cell: { sheet: 'saga3_props1', idx: 6 },       // Glowing blue energy battery canister
+    flag: { sheet: 'saga2_props', idx: 5 }         // Orange checkpoint flag
   },
   2: {
     ground: [
@@ -654,6 +656,7 @@ export const SPRITE_MAP = {
     boss: { sheet: 'saga2_hazards', idx: 2 }, // Cataclysm Mega-Tremor boulder
     explosion: { sheet: 'saga2_props', idx: 6 }, // Pyroclastic dust burst
     medkit: { sheet: 'saga2_props', idx: 4 },
+    cell: { sheet: 'saga3_props1', idx: 6 },       // Glowing blue energy battery canister
     flag: { sheet: 'saga2_props', idx: 5 }
   },
   3: {
@@ -687,7 +690,8 @@ export const SPRITE_MAP = {
     bossShield: { sheet: 'saga3_enemies', idx: 6 }, // Cyan holo-shield dome
     explosion: { sheet: 'saga3_props2', idx: 7 }, // Cyber explosion
     medkit: { sheet: 'saga3_props1', idx: 7 },
-    cell: { sheet: 'saga3_props1', idx: 6 }
+    cell: { sheet: 'saga3_props1', idx: 6 },
+    flag: { sheet: 'saga2_props', idx: 5 }
   },
   4: {
     ground: [
@@ -723,7 +727,8 @@ export const SPRITE_MAP = {
     explosion: { sheet: 'saga4_props2', idx: 6 }, // Void smoke burst
     dawnBurst: { sheet: 'saga4_props2', idx: 7 }, // Golden dawn burst
     medkit: { sheet: 'saga4_props1', idx: 6 },
-    cell: { sheet: 'saga4_props1', idx: 5 }
+    cell: { sheet: 'saga4_props1', idx: 5 },
+    flag: { sheet: 'saga4_props1', idx: 7 }
   }
 };
 
@@ -1476,8 +1481,20 @@ export function warmUpSagaGPU(sagaId) {
 }
 
 export async function preloadSagaAssets(sagaId, onProgress = null) {
+  // Include any cross-saga prop sheets referenced by SPRITE_MAP[sagaId] (e.g. energy cell canister, checkpoint flag)
+  const extraSheets = new Set();
+  const sMap = SPRITE_MAP[sagaId];
+  if (sMap) {
+    Object.values(sMap).forEach(val => {
+      if (Array.isArray(val)) {
+        val.forEach(item => item?.sheet && extraSheets.add(item.sheet));
+      } else if (val?.sheet) {
+        extraSheets.add(val.sheet);
+      }
+    });
+  }
   const targetSlots = ASSET_SLOTS.filter(
-    s => s.autoLoad !== false && (s.sagaId === sagaId || s.key === `comic_${sagaId}`)
+    s => s.autoLoad !== false && (s.sagaId === sagaId || s.key === `comic_${sagaId}` || extraSheets.has(s.key))
   );
   const total = targetSlots.length;
   let done = 0;
