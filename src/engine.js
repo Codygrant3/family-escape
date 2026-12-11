@@ -9,6 +9,7 @@ import {
   saveProgress
 } from './levels.js';
 import { audio } from './audio.js';
+import { rumbleGamepad } from './gamepad.js';
 import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, preloadSagaAssets } from './assets.js';
 import { drawAnimatedHero } from './heroes.js';
 import {
@@ -138,6 +139,8 @@ function vibrate(ms) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
   } catch (_) {}
+  const intensity = ms >= 100 ? 0.85 : ms >= 50 ? 0.55 : 0.35;
+  rumbleGamepad(Math.max(45, ms), intensity, intensity * 0.75);
 }
 
 // Unified Center-Based Hitboxes (Verified +24px generous medkit pickup)

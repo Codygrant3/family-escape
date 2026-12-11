@@ -114,11 +114,13 @@
       <div class="menu-footer">
         <div class="menu-key-legend">
           <kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>SPACE</kbd> JUMP • <kbd>J</kbd> ATTACK • <kbd>E</kbd> SPECIAL • <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP
+          <span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>LS</kbd> MOVE • <kbd>A</kbd> JUMP • <kbd>X</kbd>/<kbd>RT</kbd> ATK • <kbd>B</kbd>/<kbd>Y</kbd> SPECIAL • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>
         </div>
         <div class="menu-status-row">
           <span id="asset-boot-status">Checking ./assets/ folder...</span>
           <span class="status-sep">•</span>
           <span id="save-progress-status"></span>
+          <span id="gamepad-status-pill" class="gamepad-pill hidden">🎮 Xbox Ready</span>
         </div>
       </div>
     </div>
@@ -188,7 +190,7 @@
           <span class="toggle-ui" aria-hidden="true"></span>
         </label>
         <label class="setting-row toggle-row">
-          <span class="setting-label">📱 Haptics (mobile vibration)</span>
+          <span class="setting-label">📱 Haptics &amp; Controller Rumble</span>
           <input type="checkbox" id="set-haptics" />
           <span class="toggle-ui" aria-hidden="true"></span>
         </label>

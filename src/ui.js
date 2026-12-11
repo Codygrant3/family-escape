@@ -26,6 +26,7 @@ import {
   exportStandaloneHtml
 } from './assets.js';
 import { COMIC_ISSUES, comicState, openComicIssue, showRadioBanter } from './comic.js';
+import { gamepadState, initGamepad, rumbleGamepad } from './gamepad.js';
 import {
   engineState,
   player,
@@ -908,12 +909,70 @@ window.__FAMILY_ESCAPE__ = {
   loadProgress,
   resetProgress,
   getTotalStars,
-  isLevelUnlocked
+  isLevelUnlocked,
+  gamepadState,
+  rumbleGamepad
 };
 
 // Boot synchronously (apply saved audio/accessibility settings first)
 applySettings(loadProgress().settings);
 bindUI();
+initGamepad({
+  keys,
+  getGameState: () => engineState.gameState,
+  isModalOpen: () =>
+    !document.getElementById('missions-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('settings-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('asset-overlay')?.classList.contains('hidden'),
+  onCloseModal: () => {
+    closeSettings();
+    closeMissionsModal();
+    document.getElementById('asset-overlay')?.classList.add('hidden');
+  },
+  onConnectionChange: (connected, label) => {
+    const pill = document.getElementById('gamepad-status-pill');
+    if (pill) {
+      pill.textContent = connected ? `🎮 ${label} Ready` : '';
+      pill.classList.toggle('hidden', !connected);
+    }
+    if (connected) {
+      audio.sfx('heal');
+      rumbleGamepad(75, 0.3, 0.4);
+    }
+  },
+  onMenuHeroStep: dir => {
+    const curIdx = Math.max(0, HEROES.findIndex(h => h.id === engineState.selectedHeroId));
+    const nextHero = HEROES[(curIdx + dir + HEROES.length) % HEROES.length];
+    setSelectedHero(nextHero.id);
+    audio.sfx('heal');
+    buildMenuUI();
+  },
+  onMenuSagaStep: dir => {
+    const save = loadProgress();
+    const unlocked = SAGAS.filter(s => isLevelUnlocked(s.startLevel, save));
+    if (unlocked.length <= 1) return;
+    const idx = Math.max(0, unlocked.findIndex(s => s.id === engineState.selectedSagaId));
+    const nextSaga = unlocked[(idx + dir + unlocked.length) % unlocked.length];
+    setSelectedSaga(nextSaga.id);
+    menuSelectedLevel = null;
+    audio.sfx('page');
+    buildMenuUI();
+  },
+  onMenuStart: startSelectedMission,
+  onOpenMissions: openMissionsModal,
+  onOpenComics: openComicGallery,
+  onComicNext: advanceComicPanel,
+  onComicPrev: prevComicPanel,
+  onComicLaunch: launchFromComic,
+  onJump: triggerJump,
+  onAttack: triggerAttack,
+  onSpecial: triggerSpecial,
+  onSwap: dir => swapHero(dir),
+  onPause: pauseGame,
+  onResume: resumeGame,
+  onRestart: restartCurrentLevel,
+  onQuitMenu: returnToMenu
+});
 initEngine({
   onHudUpdate: updateHUD,
   onComicStatus: msg => {
