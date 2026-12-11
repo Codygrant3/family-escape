@@ -530,6 +530,53 @@ export class MidiAudioEngine {
       return;
     }
 
+    if (kind === 'trophy') {
+      // Bright 4-note celebratory fanfare for unlocked family achievements
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((hz, idx) => {
+        const nt = t + idx * 0.072;
+        const isLast = idx === notes.length - 1;
+        const dur = isLast ? 0.48 : 0.14;
+        trigVoice(hz, nt, dur, 'triangle', isLast ? 0.19 : 0.14);
+        trigVoice(hz * 2, nt, isLast ? 0.32 : 0.1, 'sine', isLast ? 0.08 : 0.055);
+      });
+      // Sparkling major-third chord tail
+      trigVoice(1318.51, t + 0.22, 0.42, 'sine', 0.09);
+      return;
+    }
+
+    if (kind === 'assist') {
+      // Snappy tag-assist chime (bright energetic rising triad + punchy sparkle)
+      const triad = [587.33, 880.0, 1174.66];
+      triad.forEach((hz, idx) => {
+        const nt = t + idx * 0.038;
+        const isLast = idx === triad.length - 1;
+        trigVoice(hz, nt, isLast ? 0.22 : 0.09, 'triangle', isLast ? 0.18 : 0.13);
+        trigVoice(hz * 1.5, nt, 0.07, 'sine', 0.06);
+      });
+      trigVoice(260, t, 0.09, 'sawtooth', 0.08, 620, 2200);
+      return;
+    }
+
+    if (kind === 'warp') {
+      // Swirling sci-fi portal warp whoosh
+      trigVoice(220, t, 0.48, 'sine', 0.16, 980);
+      trigVoice(330, t + 0.03, 0.44, 'triangle', 0.12, 1320);
+      trigVoice(660, t + 0.08, 0.36, 'sine', 0.09, 240);
+      this.trigNoiseBurst(t, 0.42, 1900, 0.14);
+      this.trigNoiseBurst(t + 0.12, 0.32, 3200, 0.09);
+      return;
+    }
+
+    if (kind === 'split_good') {
+      // Crisp green PB split ding
+      trigVoice(880.0, t, 0.16, 'sine', 0.16);
+      trigVoice(1760.0, t, 0.12, 'triangle', 0.055);
+      trigVoice(1318.51, t + 0.065, 0.28, 'sine', 0.18);
+      trigVoice(2637.02, t + 0.065, 0.18, 'triangle', 0.06);
+      return;
+    }
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.connect(g);

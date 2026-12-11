@@ -5,6 +5,10 @@ import {
   DIFFICULTY_MODES,
   UPGRADES,
   HERO_SKINS,
+  FAMILY_PROFILES,
+  ACHIEVEMENTS,
+  BESTIARY_ENTRIES,
+  SANDBOX_PALETTE,
   getHeroById,
   getSagaById,
   getLevelConfig,
@@ -17,8 +21,19 @@ import {
   isSkinUnlocked,
   getHeroSkin,
   isLevelUnlocked,
-  resetProgress
+  resetProgress,
+  getActiveProfileId,
+  setActiveProfile,
+  getProfileMeta,
+  renameProfile,
+  getAllProfilesSummary,
+  getLeaderboard,
+  unlockAchievement,
+  getSpeedrunGhost,
+  loadCustomLevels,
+  deleteCustomLevel
 } from './levels.js';
+import { initSandboxEditor } from './sandbox.js';
 import { audio } from './audio.js';
 import {
   ASSET_SLOTS,
@@ -27,6 +42,8 @@ import {
   heroAnimations,
   getHeroCardArt,
   getHeroPortrait,
+  getMappedSprite,
+  loadAssetByKey,
   hasLoadedHeroArt,
   onAssetsUpdated,
   autoBootAssets,
@@ -81,6 +98,7 @@ import {
   setEngineSettings,
   startBossRush,
   startEndlessSurvival,
+  startCustomLevel,
   getHudSnapshot,
   applySavedUpgradesAndSettings
 } from './engine.js';
@@ -112,6 +130,18 @@ let activeInputDevice = 'keyboard';
 let rebindingAction = null;
 let currentScorecardSummary = null;
 let deferredInstallPrompt = null;
+let activeLeaderboardTab = 'campaign';
+let activeJournalSaga = 1;
+let sandboxController = null;
+let lastCustomLevelDef = null;
+
+function escHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function refreshCachedSave(nextSave = null) {
   cachedSave = nextSave || loadProgress();
@@ -407,9 +437,25 @@ function updateSaveUI() {
   const pauseUpgradesBtn = document.getElementById('btn-pause-upgrades');
   const bossRushBtn = document.getElementById('btn-boss-rush');
   const endlessBtn = document.getElementById('btn-endless');
+  const profileBtn = document.getElementById('btn-open-profiles');
+  const trophiesBtn = document.getElementById('btn-open-trophies');
 
   const hasProgress = save.highestLevel > 1 || save.bestScore > 0 || save.completedGame || totalStars > 0;
   const modesUnlocked = Boolean(save.completedGame || save.settings?.unlockAll);
+  const earnedTrophies = Object.keys(save.achievements || {}).filter(id =>
+    ACHIEVEMENTS.some(a => a.id === id)
+  ).length;
+
+  if (profileBtn) {
+    const activeId = getActiveProfileId();
+    const meta = getProfileMeta(activeId) || FAMILY_PROFILES[0];
+    const pName = meta.name || meta.displayName || meta.defaultName || activeId;
+    profileBtn.style.setProperty('--profile-color', meta.color || '#38bdf8');
+    profileBtn.textContent = `${meta.icon || '🛡️'} ${pName} ▾`;
+  }
+  if (trophiesBtn) {
+    trophiesBtn.textContent = `🏆 Trophies ${earnedTrophies}/${ACHIEVEMENTS.length}`;
+  }
 
   if (missionsBtn) {
     missionsBtn.textContent = `🗺️ Missions (★ ${totalStars}/60)`;
@@ -535,6 +581,7 @@ function renderUpgradesModal() {
       refreshCachedSave(nextSave);
       audio.sfx('buy');
       applySavedUpgradesAndSettings(nextSave);
+      triggerUiAchievement('upgrader');
       renderUpgradesModal();
       updateSaveUI();
       if (engineState.gameState === 'menu') {
@@ -612,6 +659,7 @@ function openScorecard(summary = {}, isDefeat = false) {
   const subEl = document.getElementById('sc-stage-sub');
   const starsRow = document.getElementById('sc-stars-row');
   const recordEl = document.getElementById('sc-record-banner');
+  const pbSplitEl = document.getElementById('sc-pb-split');
   const statsGrid = document.getElementById('sc-stats-grid');
   const nextBtn = document.getElementById('btn-sc-next');
   const replayBtn = document.getElementById('btn-sc-replay');
@@ -632,6 +680,7 @@ function openScorecard(summary = {}, isDefeat = false) {
   if (issueTag) {
     if (mode === 'boss_rush') issueTag.textContent = 'SPECIAL EDITION • BOSS RUSH';
     else if (mode === 'endless') issueTag.textContent = 'SURVIVAL ISSUE • ENDLESS';
+    else if (mode === 'custom') issueTag.textContent = 'SANDBOX EDITION • CUSTOM STAGE';
     else issueTag.textContent = `SAGA ${sagaObj.id} • LV ${summary.lv || 1}/20`;
   }
 
@@ -663,6 +712,7 @@ function openScorecard(summary = {}, isDefeat = false) {
   if (subEl) {
     if (mode === 'boss_rush') subEl.textContent = `Hero: ${hero.name} • Clear Time ${formatTime(summary.bossRushTime ?? summary.timeSec)}`;
     else if (mode === 'endless') subEl.textContent = `Hero: ${hero.name} • Endless Maple Street Survival`;
+    else if (mode === 'custom') subEl.textContent = `${summary.name || 'Custom Sandbox Stage'} • Hero: ${hero.name}`;
     else subEl.textContent = `Lv ${summary.lv || 1}: ${summary.name || getLevelConfig(summary.lv || 1).name}`;
   }
 
@@ -692,6 +742,30 @@ function openScorecard(summary = {}, isDefeat = false) {
     }
     recordEl.textContent = recText;
     recordEl.classList.toggle('hidden', !recText);
+  }
+
+  // Speedrun PB Split Badge (#9)
+  if (pbSplitEl) {
+    pbSplitEl.classList.remove('pb-good', 'pb-slow');
+    if (mode === 'campaign' && !isDefeat && summary.pbDeltaSec != null && Number.isFinite(Number(summary.pbDeltaSec))) {
+      const delta = Number(summary.pbDeltaSec);
+      if (delta <= 0) {
+        pbSplitEl.classList.add('pb-good');
+        pbSplitEl.textContent =
+          delta < -0.04 ? `⚡ NEW PB! ${delta.toFixed(1)}s` : `⚡ NEW PB! (${formatTime(summary.timeSec)})`;
+      } else {
+        pbSplitEl.classList.add('pb-slow');
+        pbSplitEl.textContent = `⏱️ +${delta.toFixed(1)}s vs PB`;
+      }
+      pbSplitEl.classList.remove('hidden');
+    } else if (mode === 'campaign' && !isDefeat && summary.isNewPb) {
+      pbSplitEl.classList.add('pb-good');
+      pbSplitEl.textContent = `⚡ NEW PB! (${formatTime(summary.timeSec)})`;
+      pbSplitEl.classList.remove('hidden');
+    } else {
+      pbSplitEl.textContent = '';
+      pbSplitEl.classList.add('hidden');
+    }
   }
 
   // Stats Grid
@@ -787,6 +861,8 @@ function handleScorecardReplay() {
     startBossRush();
   } else if (s.mode === 'endless') {
     startEndlessSurvival();
+  } else if (s.mode === 'custom' && lastCustomLevelDef) {
+    startCustomLevel(lastCustomLevelDef);
   } else if (s.lv) {
     launchSpecificLevel(s.lv);
   } else {
@@ -1024,6 +1100,7 @@ function syncSettingsUI() {
   const shake = document.getElementById('set-shake');
   const haptics = document.getElementById('set-haptics');
   const checkpoint = document.getElementById('set-checkpoint');
+  const ghost = document.getElementById('set-ghost');
   const coop = document.getElementById('set-coop');
   const p2Row = document.getElementById('set-p2-hero-row');
   const unlock = document.getElementById('set-unlock');
@@ -1033,6 +1110,7 @@ function syncSettingsUI() {
   if (shake) shake.checked = Boolean(s.screenShake);
   if (haptics) haptics.checked = Boolean(s.haptics);
   if (checkpoint) checkpoint.checked = s.checkpointRespawn !== false;
+  if (ghost) ghost.checked = s.showGhost !== false;
   if (coop) coop.checked = Boolean(s.coopEnabled);
   if (p2Row) p2Row.style.opacity = s.coopEnabled ? '1' : '0.62';
   if (unlock) unlock.checked = Boolean(s.unlockAll);
@@ -1093,6 +1171,7 @@ function bindSettingsUI() {
   bindToggle('set-shake', 'screenShake');
   bindToggle('set-haptics', 'haptics');
   bindToggle('set-checkpoint', 'checkpointRespawn');
+  bindToggle('set-ghost', 'showGhost');
   bindToggle('set-coop', 'coopEnabled');
   bindToggle('set-unlock', 'unlockAll');
 
@@ -1122,6 +1201,559 @@ function bindSettingsUI() {
       if (e.target === overlay) closeSettings();
     });
   }
+}
+
+/* =========================================================================
+   WAVE 2: LIVE ACHIEVEMENT TOAST (#2), PROFILES & LEADERBOARD (#1),
+   TROPHY ROOM (#2), SURVIVAL JOURNAL (#3) & MAPLE STREET SANDBOX (#4)
+   ========================================================================= */
+const achievementToastQueue = [];
+let achievementToastTimer = null;
+let achievementToastHideTimer = null;
+let achievementToastActive = false;
+
+function pumpAchievementToastQueue() {
+  if (achievementToastActive || !achievementToastQueue.length) return;
+  const ach = achievementToastQueue.shift();
+  const toastEl = document.getElementById('achievement-toast');
+  if (!toastEl || !ach) {
+    pumpAchievementToastQueue();
+    return;
+  }
+
+  achievementToastActive = true;
+  const iconEl = document.getElementById('ach-toast-icon');
+  const nameEl = document.getElementById('ach-toast-name');
+  const descEl = document.getElementById('ach-toast-desc');
+
+  toastEl.classList.remove('tier-gold', 'tier-silver', 'tier-bronze', 'active', 'hidden');
+  toastEl.classList.add(`tier-${ach.tier || 'gold'}`);
+  if (iconEl) iconEl.textContent = ach.icon || '🏆';
+  if (nameEl) nameEl.textContent = ach.name || 'Trophy Unlocked!';
+  if (descEl) descEl.textContent = ach.desc || '';
+
+  requestAnimationFrame(() => {
+    toastEl.classList.add('active');
+  });
+
+  clearTimeout(achievementToastTimer);
+  clearTimeout(achievementToastHideTimer);
+  achievementToastTimer = setTimeout(() => {
+    toastEl.classList.remove('active');
+    achievementToastHideTimer = setTimeout(() => {
+      toastEl.classList.add('hidden');
+      achievementToastActive = false;
+      pumpAchievementToastQueue();
+    }, 300);
+  }, 3600);
+}
+
+function showAchievementToast(ach, playSound = false) {
+  if (!ach) return;
+  if (playSound) audio.sfx('trophy');
+  achievementToastQueue.push(ach);
+  pumpAchievementToastQueue();
+  refreshCachedSave();
+  updateSaveUI();
+  const trophiesEl = document.getElementById('trophies-overlay');
+  if (trophiesEl && !trophiesEl.classList.contains('hidden')) {
+    renderTrophiesModal();
+  }
+}
+
+function triggerUiAchievement(id) {
+  try {
+    const unlocked = unlockAchievement(id);
+    if (unlocked) {
+      showAchievementToast(unlocked, true);
+    }
+    return unlocked;
+  } catch (_) {
+    return null;
+  }
+}
+
+/* --- #1 Named Family Save Profiles & Shared Family Leaderboard --- */
+let profilesFocusIdx = 0;
+
+function switchToFamilyProfile(profileId) {
+  const prevId = getActiveProfileId();
+  if (profileId === prevId) return;
+  setActiveProfile(profileId);
+  const nextSave = refreshCachedSave();
+  const meta = getProfileMeta(profileId) || FAMILY_PROFILES.find(p => p.id === profileId) || FAMILY_PROFILES[0];
+  if (meta?.defaultHero) {
+    setSelectedHero(meta.defaultHero);
+  }
+  applySettings(nextSave.settings, nextSave);
+  syncSettingsUI();
+  menuSelectedLevel = null;
+  spotlightRenderedFor = '';
+  lastTagStripHeroId = null;
+  lastHudAvatarSig = '';
+  buildMenuUI();
+  updateDynamicInputPrompts();
+  renderProfilesModal();
+  if (sandboxController && typeof sandboxController.refresh === 'function') {
+    sandboxController.refresh();
+  }
+  audio.sfx('buy');
+  audio.voiceBlip?.(meta?.defaultHero || profileId, 2);
+}
+
+function renderLeaderboard() {
+  const listEl = document.getElementById('leaderboard-list');
+  const tabsEl = document.getElementById('leaderboard-tabs');
+  if (tabsEl) {
+    tabsEl.querySelectorAll('[data-lb-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.lbTab === activeLeaderboardTab);
+    });
+  }
+  if (!listEl) return;
+
+  const entries = (typeof getLeaderboard === 'function' ? getLeaderboard(activeLeaderboardTab) : []) || [];
+  if (!entries.length) {
+    const hint =
+      activeLeaderboardTab === 'boss_rush'
+        ? 'Clear Boss Rush to post the first family speed record!'
+        : activeLeaderboardTab === 'endless'
+        ? 'Play Endless Survival to claim the Maple Street wave crown!'
+        : 'Clear any Campaign stage to post the first family high score!';
+    listEl.innerHTML = `<div class="lb-empty">🏁 No runs recorded yet — ${hint}</div>`;
+    return;
+  }
+
+  const rankIcons = ['🥇', '🥈', '🥉'];
+  listEl.innerHTML = entries
+    .map((entry, idx) => {
+      const meta = getProfileMeta(entry.profileId) || FAMILY_PROFILES.find(p => p.id === entry.profileId);
+      const hero = getHeroById(entry.heroId || meta?.defaultHero || 'cody');
+      const displayName = entry.profileName || meta?.name || meta?.defaultName || entry.profileId || 'Player';
+      const rankLabel = rankIcons[idx] || `#${idx + 1}`;
+
+      let primaryMetric = `${entry.score ?? 0} pts`;
+      let subMetric = '';
+      if (activeLeaderboardTab === 'boss_rush') {
+        primaryMetric = `⏱️ ${formatTime(entry.timeSec ?? 0)}`;
+        subMetric = entry.score ? `${entry.score} pts` : '4/4 Bosses';
+      } else if (activeLeaderboardTab === 'endless') {
+        primaryMetric = `♾️ Wave ${entry.wave ?? 1}`;
+        subMetric = `${entry.score ?? 0} pts`;
+      } else {
+        primaryMetric = `⭐ ${entry.score ?? 0}`;
+        subMetric = entry.timeSec != null ? `⏱️ ${formatTime(entry.timeSec)}` : '';
+      }
+
+      return `
+        <div class="lb-row rank-${idx + 1}">
+          <span class="lb-rank">${rankLabel}</span>
+          <div class="lb-player">
+            <span>${meta?.icon || '🛡️'}</span>
+            <span class="lb-player-name">${escHtml(displayName)}</span>
+            <span class="lb-hero-pill">${hero.icon} ${hero.name}</span>
+          </div>
+          <span class="lb-metric">${primaryMetric}</span>
+          <span class="lb-sub">${subMetric}</span>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderProfilesModal() {
+  const grid = document.getElementById('profiles-grid');
+  if (!grid) return;
+  const activeId = getActiveProfileId();
+  const summaries =
+    (typeof getAllProfilesSummary === 'function' ? getAllProfilesSummary() : null) ||
+    FAMILY_PROFILES.map(p => ({ ...p, name: p.defaultName, totalStars: 0, trophyCount: 0, highestLevel: 1 }));
+
+  grid.innerHTML = summaries
+    .map(p => {
+      const base = FAMILY_PROFILES.find(fp => fp.id === p.id) || FAMILY_PROFILES[0];
+      const meta = getProfileMeta(p.id) || base;
+      const isAct = p.id === activeId || Boolean(p.active);
+      const name = p.name || p.displayName || meta?.name || base.defaultName;
+      const color = p.color || meta?.color || base.color || '#38bdf8';
+      const icon = p.icon || meta?.icon || base.icon || '🛡️';
+      const stars = p.totalStars ?? p.stars ?? 0;
+      const trophies = p.trophyCount ?? p.trophies ?? p.achievementCount ?? p.achievementsCount ?? 0;
+      const highestLv = p.highestLevel ?? 1;
+
+      return `
+        <div class="profile-card ${isAct ? 'active' : ''}" data-profile-id="${p.id}" style="--profile-color:${color};">
+          <div class="profile-card-head">
+            <div class="profile-avatar">${icon}</div>
+            <div class="profile-name-wrap">
+              <div class="profile-name-row">
+                <span class="profile-name">${escHtml(name)}</span>
+              </div>
+              ${isAct ? '<span class="profile-active-tag">ACTIVE PROFILE</span>' : '<span style="font-size:10px;color:#94a3b8;font-weight:700;">Tap below to play</span>'}
+            </div>
+          </div>
+
+          <div class="profile-rename-row">
+            <input
+              type="text"
+              class="profile-rename-input"
+              data-rename-input="${p.id}"
+              value="${escHtml(name)}"
+              maxlength="16"
+              aria-label="Rename ${escHtml(name)} profile"
+              placeholder="Player name..."
+            />
+            <button type="button" class="btn profile-rename-btn" data-rename-save="${p.id}" title="Save new display name">✎ Save</button>
+          </div>
+
+          <div class="profile-stats">
+            <div class="profile-stat-pill"><span>Stars</span>★ ${stars}/60</div>
+            <div class="profile-stat-pill"><span>Trophies</span>🏆 ${trophies}/${ACHIEVEMENTS.length}</div>
+            <div class="profile-stat-pill"><span>Stage</span>Lv ${highestLv}/20</div>
+          </div>
+
+          <button
+            type="button"
+            class="btn ${isAct ? 'is-active' : 'btn-primary'} profile-switch-btn"
+            data-switch-profile="${p.id}"
+            ${isAct ? 'disabled' : ''}
+          >${isAct ? '✓ Active Profile' : `▶ Switch to ${escHtml(name)}`}</button>
+        </div>
+      `;
+    })
+    .join('');
+
+  grid.querySelectorAll('[data-switch-profile]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      switchToFamilyProfile(btn.dataset.switchProfile);
+    });
+  });
+
+  const commitRename = id => {
+    const inp = grid.querySelector(`[data-rename-input="${id}"]`);
+    if (!inp) return;
+    const cleaned = inp.value.trim();
+    if (!cleaned) return;
+    renameProfile(id, cleaned);
+    audio.sfx('page');
+    renderProfilesModal();
+    updateSaveUI();
+  };
+
+  grid.querySelectorAll('[data-rename-save]').forEach(btn => {
+    btn.addEventListener('click', () => commitRename(btn.dataset.renameSave));
+  });
+
+  grid.querySelectorAll('[data-rename-input]').forEach(inp => {
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitRename(inp.dataset.renameInput);
+        inp.blur();
+      }
+    });
+  });
+
+  renderLeaderboard();
+}
+
+function getProfilesNavTargets() {
+  return Array.from(
+    document.querySelectorAll('#profiles-overlay .profile-switch-btn:not(:disabled), #profiles-overlay #leaderboard-tabs .tab-btn')
+  );
+}
+
+function applyProfilesFocus() {
+  const targets = getProfilesNavTargets();
+  clearGamepadFocus('#profiles-overlay');
+  if (!targets.length) return;
+  profilesFocusIdx = ((profilesFocusIdx % targets.length) + targets.length) % targets.length;
+  const el = targets[profilesFocusIdx];
+  el.classList.add('gp-focus');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function openProfilesModal() {
+  renderProfilesModal();
+  const modal = document.getElementById('profiles-overlay');
+  if (modal) modal.classList.remove('hidden');
+  profilesFocusIdx = 0;
+  if (activeInputDevice === 'xbox') applyProfilesFocus();
+  audio.sfx('page');
+}
+
+function closeProfilesModal() {
+  const modal = document.getElementById('profiles-overlay');
+  if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#profiles-overlay');
+}
+
+/* --- #2 Family Trophy Room Modal --- */
+let trophiesFocusIdx = 0;
+
+function renderTrophiesModal() {
+  const save = refreshCachedSave();
+  const earnedMap = save.achievements || {};
+  const grid = document.getElementById('trophies-grid');
+  const pill = document.getElementById('trophies-count-pill');
+  const earnedCount = ACHIEVEMENTS.filter(a => Boolean(earnedMap[a.id])).length;
+
+  if (pill) pill.textContent = `🏆 ${earnedCount} / ${ACHIEVEMENTS.length}`;
+  if (!grid) return;
+
+  grid.innerHTML = ACHIEVEMENTS.map(ach => {
+    const earned = Boolean(earnedMap[ach.id]);
+    return `
+      <div class="trophy-medal tier-${ach.tier || 'bronze'} ${earned ? 'earned' : 'locked'}" data-trophy-id="${ach.id}" tabindex="0">
+        <span class="trophy-status-badge ${earned ? 'ok' : 'lock'}">${earned ? '✓ EARNED' : '🔒 LOCKED'}</span>
+        <div class="trophy-head">
+          <div class="trophy-icon-ring">${ach.icon}</div>
+          <div style="min-width:0;">
+            <div class="trophy-title">${escHtml(ach.name)}</div>
+            <span class="trophy-tier-pill">${ach.tier || 'bronze'}</span>
+          </div>
+        </div>
+        <div class="trophy-desc">${escHtml(ach.desc)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function applyTrophiesFocus() {
+  const cards = Array.from(document.querySelectorAll('#trophies-grid .trophy-medal'));
+  clearGamepadFocus('#trophies-overlay');
+  if (!cards.length) return;
+  trophiesFocusIdx = ((trophiesFocusIdx % cards.length) + cards.length) % cards.length;
+  const el = cards[trophiesFocusIdx];
+  el.classList.add('gp-focus');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function openTrophiesModal() {
+  renderTrophiesModal();
+  const modal = document.getElementById('trophies-overlay');
+  if (modal) modal.classList.remove('hidden');
+  trophiesFocusIdx = 0;
+  if (activeInputDevice === 'xbox') applyTrophiesFocus();
+  audio.sfx('page');
+}
+
+function closeTrophiesModal() {
+  const modal = document.getElementById('trophies-overlay');
+  if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#trophies-overlay');
+}
+
+/* --- #3 Shep's Illustrated Survival Journal --- */
+let journalFocusIdx = 0;
+
+function drawJournalSpriteOnCanvas(canvas, entry) {
+  if (!canvas || !entry) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const sprite = getMappedSprite({ sheet: entry.sheet, idx: entry.idx });
+  if (sprite) {
+    const sw = sprite.width || 64;
+    const sh = sprite.height || 64;
+    const pad = 8;
+    const scale = Math.min((W - pad * 2) / sw, (H - pad * 2) / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    ctx.drawImage(sprite, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
+    return;
+  }
+
+  // Trigger async load of the enemy sheet if not loaded yet
+  if (entry.sheet && !assets[entry.sheet]) {
+    loadAssetByKey(entry.sheet);
+  }
+
+  // Clean comic fallback emblem while sheet loads
+  ctx.fillStyle = entry.isBoss ? 'rgba(244, 63, 94, 0.25)' : 'rgba(56, 189, 248, 0.2)';
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H * 0.5, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 30px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(entry.isBoss ? '👑' : '👾', W * 0.5, H * 0.52);
+}
+
+function renderJournalModal() {
+  const save = refreshCachedSave();
+  const bestiary = save.bestiary || {};
+  const tabsEl = document.getElementById('journal-tabs');
+  const grid = document.getElementById('journal-grid');
+  const pill = document.getElementById('journal-discovered-pill');
+
+  const discoveredTotal = BESTIARY_ENTRIES.filter(e => {
+    const rec = bestiary[e.id];
+    return Boolean(rec && ((rec.seen || 0) > 0 || (rec.defeated || 0) > 0));
+  }).length;
+
+  if (pill) pill.textContent = `📓 ${discoveredTotal} / ${BESTIARY_ENTRIES.length} Discovered`;
+
+  if (tabsEl) {
+    tabsEl.innerHTML = SAGAS.map(s => {
+      const sagaEntries = BESTIARY_ENTRIES.filter(e => e.saga === s.id);
+      const found = sagaEntries.filter(e => {
+        const rec = bestiary[e.id];
+        return Boolean(rec && ((rec.seen || 0) > 0 || (rec.defeated || 0) > 0));
+      }).length;
+      return `
+        <button type="button" class="tab-btn ${s.id === activeJournalSaga ? 'active' : ''}" data-journal-saga="${s.id}">
+          Saga ${s.id}: ${s.title} (${found}/${sagaEntries.length})
+        </button>
+      `;
+    }).join('');
+
+    tabsEl.querySelectorAll('[data-journal-saga]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeJournalSaga = Number(btn.dataset.journalSaga) || 1;
+        audio.sfx('page');
+        renderJournalModal();
+      });
+    });
+  }
+
+  if (!grid) return;
+
+  const entries = BESTIARY_ENTRIES.filter(e => e.saga === activeJournalSaga);
+  grid.innerHTML = entries
+    .map(entry => {
+      const rec = bestiary[entry.id];
+      const discovered = Boolean(rec && ((rec.seen || 0) > 0 || (rec.defeated || 0) > 0));
+      if (!discovered) {
+        return `
+          <div class="journal-entry undiscovered ${entry.isBoss ? 'is-boss' : ''}">
+            <div class="journal-sprite-box">
+              <span class="journal-unknown-glyph">?</span>
+            </div>
+            <div class="journal-locked-title">???</div>
+            <div class="journal-locked-hint">Encounter in Saga ${entry.saga} to unlock</div>
+          </div>
+        `;
+      }
+
+      const defeated = rec?.defeated || 0;
+      return `
+        <div class="journal-entry ${entry.isBoss ? 'is-boss' : ''}" data-entry-id="${entry.id}">
+          <div class="journal-top">
+            <div class="journal-sprite-box">
+              <canvas class="journal-sprite-canvas" width="96" height="96" data-journal-canvas="${entry.id}"></canvas>
+            </div>
+            <div class="journal-meta">
+              <div class="journal-name-row">
+                <span class="journal-name">${escHtml(entry.name)}</span>
+                ${entry.isBoss ? '<span class="journal-boss-badge">👑 BOSS</span>' : ''}
+              </div>
+              <div class="journal-pills">
+                <span class="journal-defeat-pill">Defeated: ${defeated}</span>
+                <span class="journal-weakness-pill">🎯 ${escHtml(entry.weakness)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="journal-notes">
+            <div class="sticky-note note-cody"><strong>🛡️ Cody</strong>${escHtml(entry.cody)}</div>
+            <div class="sticky-note note-megan"><strong>✨ Megan</strong>${escHtml(entry.megan)}</div>
+            <div class="sticky-note note-shep"><strong>⚡ Shep</strong>${escHtml(entry.shep)}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  entries.forEach(entry => {
+    const canvas = grid.querySelector(`[data-journal-canvas="${entry.id}"]`);
+    if (canvas) drawJournalSpriteOnCanvas(canvas, entry);
+  });
+}
+
+function applyJournalFocus() {
+  const tabs = Array.from(document.querySelectorAll('#journal-tabs .tab-btn'));
+  clearGamepadFocus('#journal-overlay');
+  if (!tabs.length) return;
+  journalFocusIdx = ((journalFocusIdx % tabs.length) + tabs.length) % tabs.length;
+  tabs[journalFocusIdx].classList.add('gp-focus');
+}
+
+function openJournalModal() {
+  renderJournalModal();
+  const modal = document.getElementById('journal-overlay');
+  if (modal) modal.classList.remove('hidden');
+  journalFocusIdx = Math.max(0, activeJournalSaga - 1);
+  if (activeInputDevice === 'xbox') applyJournalFocus();
+  audio.sfx('page');
+}
+
+function closeJournalModal() {
+  const modal = document.getElementById('journal-overlay');
+  if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#journal-overlay');
+}
+
+/* --- #4 Maple Street Sandbox Modal --- */
+let sandboxFocusIdx = 0;
+
+function ensureSandboxInitialized() {
+  if (sandboxController) return sandboxController;
+  if (typeof initSandboxEditor !== 'function') return null;
+  sandboxController = initSandboxEditor({
+    onTestPlay: customDef => {
+      lastCustomLevelDef = customDef;
+      closeSandboxModal();
+      document.getElementById('menu-overlay')?.classList.add('hidden');
+      audio.sfx('page');
+      startCustomLevel(customDef);
+    },
+    onClose: () => {
+      closeSandboxModal();
+    },
+    onSaved: () => {
+      audio.sfx('buy');
+      refreshCachedSave();
+      updateSaveUI();
+    }
+  });
+  return sandboxController;
+}
+
+function getSandboxNavTargets() {
+  return Array.from(
+    document.querySelectorAll('#sandbox-overlay #btn-sandbox-test, #sandbox-overlay #btn-sandbox-save, #sandbox-overlay #btn-sandbox-template, #sandbox-overlay #btn-sandbox-clear, #sandbox-overlay #sandbox-palette button')
+  );
+}
+
+function applySandboxFocus() {
+  const targets = getSandboxNavTargets();
+  clearGamepadFocus('#sandbox-overlay');
+  if (!targets.length) return;
+  sandboxFocusIdx = ((sandboxFocusIdx % targets.length) + targets.length) % targets.length;
+  const el = targets[sandboxFocusIdx];
+  el.classList.add('gp-focus');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function openSandboxModal() {
+  const modal = document.getElementById('sandbox-overlay');
+  if (modal) modal.classList.remove('hidden');
+  const ctrl = ensureSandboxInitialized();
+  ctrl?.open?.();
+  ctrl?.refresh?.();
+  ctrl?.render?.();
+  sandboxFocusIdx = 0;
+  if (activeInputDevice === 'xbox') applySandboxFocus();
+  audio.sfx('page');
+}
+
+function closeSandboxModal() {
+  const modal = document.getElementById('sandbox-overlay');
+  if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#sandbox-overlay');
 }
 
 /* =========================================================================
@@ -1495,6 +2127,14 @@ function bindUI() {
     if (missionsEl && !missionsEl.classList.contains('hidden')) {
       renderMissionsModal();
     }
+    const journalEl = document.getElementById('journal-overlay');
+    if (journalEl && !journalEl.classList.contains('hidden')) {
+      renderJournalModal();
+    }
+    const sandboxEl = document.getElementById('sandbox-overlay');
+    if (sandboxEl && !sandboxEl.classList.contains('hidden')) {
+      sandboxController?.render?.();
+    }
   });
 
   document.getElementById('btn-start-game').addEventListener('click', startSelectedMission);
@@ -1516,6 +2156,50 @@ function bindUI() {
   if (upgradesOverlay) {
     upgradesOverlay.addEventListener('click', e => {
       if (e.target === upgradesOverlay) closeUpgradesModal();
+    });
+  }
+
+  // Wave 2 Modal Bindings: Profiles (#1), Trophies (#2), Journal (#3), Sandbox (#4)
+  document.getElementById('btn-open-profiles')?.addEventListener('click', openProfilesModal);
+  document.getElementById('btn-close-profiles')?.addEventListener('click', closeProfilesModal);
+  const profilesOverlay = document.getElementById('profiles-overlay');
+  if (profilesOverlay) {
+    profilesOverlay.addEventListener('click', e => {
+      if (e.target === profilesOverlay) closeProfilesModal();
+    });
+  }
+  document.querySelectorAll('#leaderboard-tabs [data-lb-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeLeaderboardTab = btn.dataset.lbTab || 'campaign';
+      audio.sfx('page');
+      renderLeaderboard();
+    });
+  });
+
+  document.getElementById('btn-open-trophies')?.addEventListener('click', openTrophiesModal);
+  document.getElementById('btn-close-trophies')?.addEventListener('click', closeTrophiesModal);
+  const trophiesOverlay = document.getElementById('trophies-overlay');
+  if (trophiesOverlay) {
+    trophiesOverlay.addEventListener('click', e => {
+      if (e.target === trophiesOverlay) closeTrophiesModal();
+    });
+  }
+
+  document.getElementById('btn-open-journal')?.addEventListener('click', openJournalModal);
+  document.getElementById('btn-close-journal')?.addEventListener('click', closeJournalModal);
+  const journalOverlay = document.getElementById('journal-overlay');
+  if (journalOverlay) {
+    journalOverlay.addEventListener('click', e => {
+      if (e.target === journalOverlay) closeJournalModal();
+    });
+  }
+
+  document.getElementById('btn-open-sandbox')?.addEventListener('click', openSandboxModal);
+  document.getElementById('btn-close-sandbox')?.addEventListener('click', closeSandboxModal);
+  const sandboxOverlay = document.getElementById('sandbox-overlay');
+  if (sandboxOverlay) {
+    sandboxOverlay.addEventListener('click', e => {
+      if (e.target === sandboxOverlay) closeSandboxModal();
     });
   }
 
@@ -1661,6 +2345,10 @@ function bindUI() {
     const assetOpen = !document.getElementById('asset-overlay')?.classList.contains('hidden');
     const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
     const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+    const profilesOpen = !document.getElementById('profiles-overlay')?.classList.contains('hidden');
+    const trophiesOpen = !document.getElementById('trophies-overlay')?.classList.contains('hidden');
+    const journalOpen = !document.getElementById('journal-overlay')?.classList.contains('hidden');
+    const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
 
     if (scorecardOpen) {
       if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
@@ -1680,11 +2368,21 @@ function bindUI() {
       return;
     }
 
-    if (assetOpen || missionsOpen || settingsOpen || upgradesOpen) {
+    if (assetOpen || missionsOpen || settingsOpen || upgradesOpen || profilesOpen || trophiesOpen || journalOpen || sandboxOpen) {
+      const targetTag = (e.target?.tagName || '').toLowerCase();
+      const typingInField = targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select';
       if (e.code === 'Escape') {
         e.preventDefault();
+        if (typingInField) {
+          e.target.blur();
+          return;
+        }
         if (settingsOpen) closeSettings();
         else if (upgradesOpen) closeUpgradesModal();
+        else if (profilesOpen) closeProfilesModal();
+        else if (trophiesOpen) closeTrophiesModal();
+        else if (journalOpen) closeJournalModal();
+        else if (sandboxOpen) closeSandboxModal();
         else if (missionsOpen) closeMissionsModal();
         else if (assetOpen) document.getElementById('asset-overlay')?.classList.add('hidden');
       }
@@ -1972,7 +2670,27 @@ window.__FAMILY_ESCAPE__ = {
   getLastInputDevice,
   setInputDevice,
   openUpgradesModal,
-  openScorecard
+  openScorecard,
+  FAMILY_PROFILES,
+  ACHIEVEMENTS,
+  BESTIARY_ENTRIES,
+  SANDBOX_PALETTE,
+  getActiveProfileId,
+  setActiveProfile,
+  getProfileMeta,
+  renameProfile,
+  getAllProfilesSummary,
+  getLeaderboard,
+  unlockAchievement,
+  getSpeedrunGhost,
+  loadCustomLevels,
+  deleteCustomLevel,
+  startCustomLevel,
+  showAchievementToast,
+  openProfilesModal,
+  openTrophiesModal,
+  openJournalModal,
+  openSandboxModal
 };
 
 /* =========================================================================
@@ -2022,6 +2740,10 @@ function isAnyModalOpen() {
   return (
     !document.getElementById('scorecard-overlay')?.classList.contains('hidden') ||
     !document.getElementById('upgrades-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('profiles-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('trophies-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('journal-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('sandbox-overlay')?.classList.contains('hidden') ||
     !document.getElementById('missions-overlay')?.classList.contains('hidden') ||
     !document.getElementById('settings-overlay')?.classList.contains('hidden') ||
     !document.getElementById('asset-overlay')?.classList.contains('hidden')
@@ -2031,6 +2753,10 @@ function isAnyModalOpen() {
 function stepModalNav(dx, dy) {
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
   const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
+  const profilesOpen = !document.getElementById('profiles-overlay')?.classList.contains('hidden');
+  const trophiesOpen = !document.getElementById('trophies-overlay')?.classList.contains('hidden');
+  const journalOpen = !document.getElementById('journal-overlay')?.classList.contains('hidden');
+  const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
 
@@ -2040,6 +2766,51 @@ function stepModalNav(dx, dy) {
     const step = dx !== 0 ? dx : dy;
     scorecardFocusIdx = ((scorecardFocusIdx + step) % btns.length + btns.length) % btns.length;
     applyScorecardFocus();
+    audio.sfx('page');
+    return;
+  }
+
+  if (profilesOpen) {
+    const targets = getProfilesNavTargets();
+    if (!targets.length) return;
+    const step = dx !== 0 ? dx : dy;
+    profilesFocusIdx = ((profilesFocusIdx + step) % targets.length + targets.length) % targets.length;
+    applyProfilesFocus();
+    audio.sfx('page');
+    return;
+  }
+
+  if (trophiesOpen) {
+    const cards = Array.from(document.querySelectorAll('#trophies-grid .trophy-medal'));
+    if (!cards.length) return;
+    const step = dx !== 0 ? dx : dy * 4;
+    trophiesFocusIdx = ((trophiesFocusIdx + step) % cards.length + cards.length) % cards.length;
+    applyTrophiesFocus();
+    audio.sfx('page');
+    return;
+  }
+
+  if (journalOpen) {
+    if (dx !== 0) {
+      const nextSaga = ((activeJournalSaga - 1 + dx + SAGAS.length) % SAGAS.length) + 1;
+      activeJournalSaga = nextSaga;
+      journalFocusIdx = nextSaga - 1;
+      renderJournalModal();
+      applyJournalFocus();
+      audio.sfx('page');
+    } else if (dy !== 0) {
+      const grid = document.getElementById('journal-grid');
+      if (grid) grid.scrollBy({ top: dy * 140, behavior: 'smooth' });
+    }
+    return;
+  }
+
+  if (sandboxOpen) {
+    const targets = getSandboxNavTargets();
+    if (!targets.length) return;
+    const step = dx !== 0 ? dx : dy * 2;
+    sandboxFocusIdx = ((sandboxFocusIdx + step) % targets.length + targets.length) % targets.length;
+    applySandboxFocus();
     audio.sfx('page');
     return;
   }
@@ -2114,12 +2885,42 @@ function stepModalNav(dx, dy) {
 function activateModalFocus() {
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
   const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
+  const profilesOpen = !document.getElementById('profiles-overlay')?.classList.contains('hidden');
+  const trophiesOpen = !document.getElementById('trophies-overlay')?.classList.contains('hidden');
+  const journalOpen = !document.getElementById('journal-overlay')?.classList.contains('hidden');
+  const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
 
   if (scorecardOpen) {
     const btns = getScorecardButtons();
     const el = btns[Math.max(0, Math.min(btns.length - 1, scorecardFocusIdx))];
+    if (el) el.click();
+    return;
+  }
+
+  if (profilesOpen) {
+    const targets = getProfilesNavTargets();
+    const el = targets[Math.max(0, Math.min(targets.length - 1, profilesFocusIdx))];
+    if (el) el.click();
+    return;
+  }
+
+  if (trophiesOpen) {
+    audio.sfx('page');
+    return;
+  }
+
+  if (journalOpen) {
+    const tabs = Array.from(document.querySelectorAll('#journal-tabs .tab-btn'));
+    const el = tabs[Math.max(0, Math.min(tabs.length - 1, journalFocusIdx))];
+    if (el) el.click();
+    return;
+  }
+
+  if (sandboxOpen) {
+    const targets = getSandboxNavTargets();
+    const el = targets[Math.max(0, Math.min(targets.length - 1, sandboxFocusIdx))];
     if (el) el.click();
     return;
   }
@@ -2183,6 +2984,10 @@ initGamepad({
     }
     closeSettings();
     closeUpgradesModal();
+    closeProfilesModal();
+    closeTrophiesModal();
+    closeJournalModal();
+    closeSandboxModal();
     closeMissionsModal();
     document.getElementById('asset-overlay')?.classList.add('hidden');
     if (engineState.gameState === 'paused') applyPauseFocus();
@@ -2256,7 +3061,8 @@ initEngine({
   },
   onReturnToMenu: buildMenuUI,
   onLevelComplete: summary => openScorecard(summary, false),
-  onGameOver: summary => openScorecard(summary, true)
+  onGameOver: summary => openScorecard(summary, true),
+  onAchievementUnlocked: ach => showAchievementToast(ach, false)
 });
 
 autoBootAssets(statusText => {

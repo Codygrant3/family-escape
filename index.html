@@ -69,6 +69,16 @@
     </div>
   </div>
 
+  <!-- Live Achievement Unlock Toast (#2) -->
+  <div id="achievement-toast" class="hidden" aria-live="polite" role="status">
+    <div id="ach-toast-icon" class="ach-toast-icon">🏆</div>
+    <div class="ach-toast-body">
+      <div class="ach-toast-kicker">🏆 TROPHY UNLOCKED!</div>
+      <div id="ach-toast-name" class="ach-toast-name"></div>
+      <div id="ach-toast-desc" class="ach-toast-desc"></div>
+    </div>
+  </div>
+
   <!-- Mobile Touch Controls -->
   <div id="touch-controls">
     <div class="touch-cluster">
@@ -89,8 +99,14 @@
     <div class="hero-select-stage">
       <!-- Top Utility Bar -->
       <div class="menu-topbar">
-        <div class="brand-pill">FAMILY ESCAPE <span>• 4-SAGA GRAPHIC NOVEL</span></div>
-        <div class="row menu-topbar-actions" style="gap:7px;">
+        <div class="menu-topbar-left">
+          <div class="brand-pill">FAMILY ESCAPE <span>• 4-SAGA GRAPHIC NOVEL</span></div>
+          <button class="btn btn-profile-pill menu-util-btn" id="btn-open-profiles" title="Switch Family Save Profile &amp; View Shared Family Leaderboard">🛡️ Cody ▾</button>
+        </div>
+        <div class="row menu-topbar-actions" style="gap:6px;">
+          <button class="btn btn-trophies menu-util-btn" id="btn-open-trophies" title="Family Trophy Room — 20 Unlockable Achievement Medals">🏆 0/20</button>
+          <button class="btn btn-journal menu-util-btn" id="btn-open-journal" title="Shep's Illustrated Survival Journal &amp; Enemy Bestiary">📓 Journal</button>
+          <button class="btn btn-sandbox menu-util-btn" id="btn-open-sandbox" title="Maple Street Sandbox — Build &amp; Play Custom Levels">🧱 Builder</button>
           <button class="btn btn-upgrade-bench menu-util-btn" id="btn-open-upgrades" title="Spend Stars to power up all 6 family heroes">⚡ Upgrades</button>
           <button class="btn btn-mode-rush menu-util-btn" id="btn-boss-rush" title="Fight all 4 Saga Bosses back-to-back!">👑 Boss Rush</button>
           <button class="btn btn-mode-endless menu-util-btn" id="btn-endless" title="Survive endless escalating waves on Maple Street!">♾️ Endless</button>
@@ -229,6 +245,7 @@
         <span class="sc-star" data-star="3">★</span>
       </div>
       <div class="sc-record-banner hidden" id="sc-record-banner">🏆 NEW PERSONAL BEST!</div>
+      <div class="sc-pb-split hidden" id="sc-pb-split"></div>
       <div class="sc-stats-grid" id="sc-stats-grid"></div>
       <div class="sc-actions" id="sc-actions">
         <button class="btn btn-start-mission sc-btn" id="btn-sc-next">▶ Next Mission</button>
@@ -282,6 +299,11 @@
           <label class="setting-row toggle-row">
             <span class="setting-label">🚩 Checkpoint Flag Respawn</span>
             <input type="checkbox" id="set-checkpoint" />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <label class="setting-row toggle-row">
+            <span class="setting-label">👻 Speedrun PB Ghost</span>
+            <input type="checkbox" id="set-ghost" />
             <span class="toggle-ui" aria-hidden="true"></span>
           </label>
           <label class="setting-row toggle-row">
@@ -358,6 +380,117 @@
 
       <div class="tabs" id="asset-tabs"></div>
       <div class="asset-grid" id="asset-slots-container"></div>
+    </div>
+  </div>
+
+  <!-- Named Family Save Profiles & Shared Family Leaderboard Modal (#1) -->
+  <div id="profiles-overlay" class="overlay hidden">
+    <div class="card profiles-card" role="dialog" aria-labelledby="profiles-title">
+      <div class="missions-header">
+        <div>
+          <h2 id="profiles-title" style="font-size:21px;letter-spacing:0.4px;">👨‍👩‍👦 FAMILY PROFILES &amp; LEADERBOARD</h2>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            Switch active save slot, rename players, and compare scores across the family!
+          </div>
+        </div>
+        <button class="btn" id="btn-close-profiles">✕ Close</button>
+      </div>
+      <div class="profiles-scroll">
+        <div id="profiles-grid" class="profiles-grid"></div>
+        <div class="leaderboard-section">
+          <div class="leaderboard-header">
+            <div class="leaderboard-title">🏆 FAMILY LEADERBOARD</div>
+            <div class="leaderboard-tabs" id="leaderboard-tabs">
+              <button type="button" class="tab-btn active" data-lb-tab="campaign">⭐ Campaign Best</button>
+              <button type="button" class="tab-btn" data-lb-tab="boss_rush">👑 Boss Rush</button>
+              <button type="button" class="tab-btn" data-lb-tab="endless">♾️ Endless</button>
+            </div>
+          </div>
+          <div id="leaderboard-list" class="leaderboard-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Family Trophy Room & Achievement Medals Modal (#2) -->
+  <div id="trophies-overlay" class="overlay hidden">
+    <div class="card trophies-card" role="dialog" aria-labelledby="trophies-title">
+      <div class="missions-header">
+        <div>
+          <h2 id="trophies-title" style="font-size:21px;letter-spacing:0.4px;">🏆 FAMILY TROPHY ROOM</h2>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            Collect all 20 comic-book achievement medals across Campaign, Boss Rush, Endless &amp; Sandbox!
+          </div>
+        </div>
+        <div class="row" style="gap:10px;">
+          <div class="missions-star-pill" id="trophies-count-pill">🏆 0 / 20</div>
+          <button class="btn" id="btn-close-trophies">✕ Close</button>
+        </div>
+      </div>
+      <div id="trophies-grid" class="trophies-grid"></div>
+    </div>
+  </div>
+
+  <!-- Shep's Illustrated Survival Journal / Enemy Bestiary Modal (#3) -->
+  <div id="journal-overlay" class="overlay hidden">
+    <div class="card journal-card" role="dialog" aria-labelledby="journal-title">
+      <div class="missions-header">
+        <div>
+          <h2 id="journal-title" style="font-size:21px;letter-spacing:0.4px;">📓 SHEP'S SURVIVAL JOURNAL</h2>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            Illustrated field guide with weaknesses, defeat tallies &amp; family tactical notes!
+          </div>
+        </div>
+        <div class="row" style="gap:10px;">
+          <div class="missions-star-pill" id="journal-discovered-pill">📓 0 / 16</div>
+          <button class="btn" id="btn-close-journal">✕ Close</button>
+        </div>
+      </div>
+      <div class="tabs journal-tabs" id="journal-tabs"></div>
+      <div id="journal-grid" class="journal-grid"></div>
+    </div>
+  </div>
+
+  <!-- Maple Street Sandbox Custom Level Builder Modal (#4) -->
+  <div id="sandbox-overlay" class="overlay hidden">
+    <div class="card sandbox-card" role="dialog" aria-labelledby="sandbox-title">
+      <div class="sandbox-header">
+        <div class="sandbox-title-group">
+          <h2 id="sandbox-title" style="font-size:19px;letter-spacing:0.4px;">🧱 MAPLE STREET SANDBOX</h2>
+          <input type="text" id="sandbox-name" class="sandbox-name-input" value="Maple Street Custom" maxlength="32" aria-label="Custom level name" placeholder="Stage Name..." />
+          <select id="sandbox-saga" class="setting-select sandbox-saga-select" aria-label="Stage Saga Theme">
+            <option value="1">Saga 1: Alien Invasion</option>
+            <option value="2">Saga 2: Geophysical</option>
+            <option value="3">Saga 3: AI Uprising</option>
+            <option value="4">Saga 4: Apocalypse</option>
+          </select>
+        </div>
+        <div class="row sandbox-top-actions" style="gap:6px;">
+          <button type="button" class="btn btn-start-mission sandbox-play-btn" id="btn-sandbox-test">▶ Test Play</button>
+          <button type="button" class="btn btn-green sandbox-util-btn" id="btn-sandbox-save">💾 Save</button>
+          <button type="button" class="btn btn-amber sandbox-util-btn" id="btn-sandbox-template">✨ Template</button>
+          <button type="button" class="btn sandbox-util-btn" id="btn-sandbox-clear">🗑️ Clear</button>
+          <button type="button" class="btn sandbox-util-btn" id="btn-sandbox-export" title="Export shareable level code">📤 Export</button>
+          <button type="button" class="btn sandbox-util-btn" id="btn-sandbox-import" title="Import shared level code">📥 Import</button>
+          <button type="button" class="btn sandbox-util-btn" id="btn-close-sandbox">✕ Close</button>
+        </div>
+      </div>
+
+      <div class="sandbox-workspace">
+        <div class="sandbox-palette-wrap">
+          <div class="sandbox-panel-label">PALETTE</div>
+          <div id="sandbox-palette" class="sandbox-palette"></div>
+        </div>
+        <div class="sandbox-canvas-col">
+          <div class="sandbox-canvas-frame">
+            <canvas id="sandbox-canvas" width="960" height="360"></canvas>
+          </div>
+          <div class="sandbox-saved-bar">
+            <span class="sandbox-panel-label">SAVED STAGES</span>
+            <div id="sandbox-saved-list" class="sandbox-saved-list"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </div>

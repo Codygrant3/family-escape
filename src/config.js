@@ -718,3 +718,83 @@ export const VOICE_PROFILES = {
   all: { type: 'triangle', baseHz: 310, rangeHz: 90, dur: 0.06, isDog: false },
   narrator: { type: 'sine', baseHz: 150, rangeHz: 24, dur: 0.04, isDog: false }
 };
+
+/* =========================================================================
+   FAMILY SAVE PROFILES (#1 — 3 Named Slots + Shared Leaderboard)
+   ========================================================================= */
+export const FAMILY_PROFILES = [
+  { id: 'cody', defaultName: 'Cody', icon: '🛡️', color: '#3b82f6', defaultHero: 'cody' },
+  { id: 'megan', defaultName: 'Megan', icon: '✨', color: '#ec4899', defaultHero: 'megan' },
+  { id: 'shep', defaultName: 'Shep', icon: '⚡', color: '#f59e0b', defaultHero: 'shep' }
+];
+
+/* =========================================================================
+   FAMILY TROPHY ROOM & ACHIEVEMENT MEDALS (#2 — 20 Unlockable Badges)
+   ========================================================================= */
+export const ACHIEVEMENTS = [
+  { id: 'first_clear', name: 'Maple Street Rookie', icon: '🏅', tier: 'bronze', desc: 'Clear your first Family Escape mission.' },
+  { id: 'untouchable', name: 'Untouchable!', icon: '💎', tier: 'gold', desc: 'Complete any campaign level without taking damage.' },
+  { id: 'dog_pack', name: 'Good Boy Squad', icon: '🐾', tier: 'silver', desc: 'Clear a level playing exclusively as Scooby, Brigitte, or Charlie.' },
+  { id: 'tag_assist', name: 'Family Assist!', icon: '🤝', tier: 'bronze', desc: 'Trigger a Tag-Team Assist Strike by swapping mid-combat.' },
+  { id: 'car_boom', name: 'Chain Reaction', icon: '💥', tier: 'bronze', desc: 'Detonate an abandoned car to blast nearby enemies.' },
+  { id: 'bone_hunter', name: 'Bone Collector', icon: '🦴', tier: 'silver', desc: 'Find all 3 hidden Golden Bones/Photos in a single level.' },
+  { id: 'secret_portal', name: 'Rift Explorer', icon: '🌀', tier: 'silver', desc: 'Enter a hidden Bonus Warp Portal and survive the bonus rush.' },
+  { id: 'vehicle_ace', name: 'Escape Driver', icon: '🚙', tier: 'silver', desc: 'Ride a Family Escape Vehicle, Rescue Raft, or Hover Skiff.' },
+  { id: 'overdrive_boom', name: 'Squad Ultimate!', icon: '🔥', tier: 'silver', desc: 'Unleash the 6-hero Family Overdrive team finisher.' },
+  { id: 'combo_10', name: 'Comic Book Combo', icon: '⚡', tier: 'silver', desc: 'Reach a 10× combat combo streak.' },
+  { id: 'saga1_clear', name: 'Mothership Down', icon: '🛸', tier: 'silver', desc: 'Defeat the Alien Mothership (Level 4).' },
+  { id: 'saga2_clear', name: 'High Ground Hero', icon: '🌋', tier: 'silver', desc: 'Defeat the Cataclysm Mega-Tremor (Level 10).' },
+  { id: 'saga3_clear', name: 'AEGIS Offline', icon: '🤖', tier: 'gold', desc: 'Shut down the Omega AI Core (Level 15).' },
+  { id: 'saga4_clear', name: 'Dawn on Maple Street', icon: '🌅', tier: 'gold', desc: 'Seal the Final Rift and defeat the Abyssal Overlord (Level 20).' },
+  { id: 'boss_rush_win', name: 'Boss Rush Champion', icon: '👑', tier: 'gold', desc: 'Clear all 4 bosses in Boss Rush mode.' },
+  { id: 'boss_rush_fast', name: 'Speed Demon', icon: '⏱️', tier: 'gold', desc: 'Clear Boss Rush in under 3 minutes.' },
+  { id: 'endless_5', name: 'Maple Street Defender', icon: '♾️', tier: 'silver', desc: 'Survive through Wave 5 in Endless Survival.' },
+  { id: 'upgrader', name: 'Tinker Bench Pro', icon: '🔧', tier: 'bronze', desc: 'Buy your first star upgrade on the Family Upgrade Bench.' },
+  { id: 'sandbox_maker', name: 'Level Architect', icon: '🧱', tier: 'bronze', desc: 'Build and test-play your own custom Maple Street Sandbox stage.' },
+  { id: 'star_collector', name: '30-Star Legend', icon: '⭐', tier: 'gold', desc: 'Earn 30 or more total campaign stars.' }
+];
+
+/* =========================================================================
+   SHEP'S ILLUSTRATED SURVIVAL JOURNAL — ENEMY & BOSS BESTIARY (#3)
+   ========================================================================= */
+export const BESTIARY_ENTRIES = [
+  // Saga 1
+  { id: 'alien_trooper', name: 'Emerald Raygun Trooper', saga: 1, sheet: 'saga1_enemies', idx: 0, weakness: 'Shield Bash & Jump-Shots', cody: 'Keep moving when his blaster glows green.', megan: 'Wait for his reload beat, then counter.', shep: 'Classic sci-fi laser guy—super fun to dash past!' },
+  { id: 'alien_heavy', name: 'Violet Plasma Scout', saga: 1, sheet: 'saga1_enemies', idx: 1, weakness: 'Aerial Flanking & Sonic Bark', cody: 'Fires faster violet bolts—reflect them back!', megan: 'Watch the angle from overpasses.', shep: 'He really hates Brigitte’s bark!' },
+  { id: 'ufo_scout', name: 'Hover Scout Saucer', saga: 1, sheet: 'saga1_enemies', idx: 2, weakness: 'Jump Shots & Brigitte Sonic Bark', cody: 'Sweeps overhead before firing downward.', megan: 'Aero Glide lets you stay right at its altitude.', shep: 'Cool glowing dome, terrible attitude.' },
+  { id: 'boss_mothership', name: 'Alien Mothership', saga: 1, isBoss: true, sheet: 'saga1_enemies', idx: 4, weakness: 'Dodge Tractor Sweep & Strike Gaps', cody: 'Wait for the green tractor cone to pass, then unload.', megan: 'Stand between the orbital strike reticles!', shep: 'Watch out when it goes Phase 2 Enraged!' },
+  // Saga 2
+  { id: 'crash_alien', name: 'Stranded Crash Trooper', saga: 2, sheet: 'saga1_enemies', idx: 0, weakness: 'Any Special or Exploding Cars', cody: 'Shaken up from the Mothership crash—still armed!', megan: 'Lure them near abandoned cars and blast the car.', shep: 'Even injured aliens won’t quit!' },
+  { id: 'quake_boulder', name: 'Tumbling Quake Boulder', saga: 2, sheet: 'saga2_hazards', idx: 2, weakness: 'Jump Over or Seismic Slam', cody: 'Heavy rolling rock—jump clean over its path.', megan: 'Use bursting fire hydrants for instant height.', shep: 'Definitely do NOT try to catch this one.' },
+  { id: 'damaged_ufo', name: 'Sputtering Escape Saucer', saga: 2, sheet: 'saga1_enemies', idx: 3, weakness: 'Mid-Air Shots', cody: 'Trailing smoke and firing erratically.', megan: 'Stay underneath its flight arc between bursts.', shep: 'Its engine is coughing sparks everywhere!' },
+  { id: 'boss_tremor', name: 'Cataclysm Mega-Tremor', saga: 2, isBoss: true, sheet: 'saga1_enemies', idx: 4, weakness: 'Jump Seismic Waves & Watch Reticles', cody: 'Jump high when it slams the road!', megan: 'Track the orange boulder reticles before they land.', shep: 'The crashed Mothership core is going meltdown!' },
+  // Saga 3
+  { id: 'cyber_trooper', name: 'AEGIS Armored Bot', saga: 3, sheet: 'saga3_enemies', idx: 1, weakness: 'Rapid Fire & Shield Deflect', cody: 'Heavy armor plating—keep sustained fire on it.', megan: 'Conveyor belts can help you kite it.', shep: 'Built in the factory, easily turned into scrap!' },
+  { id: 'spider_mech', name: 'Spider-Bot Walker', saga: 3, sheet: 'saga3_enemies', idx: 2, weakness: 'Seismic Ground-Pound', cody: 'Low profile—Scooby’s slam wrecks it.', megan: 'Careful near overhead factory crushers.', shep: 'Eight creepy metal legs—nope!' },
+  { id: 'scout_drone', name: 'Perimeter Search Drone', saga: 3, sheet: 'saga3_enemies', idx: 0, weakness: 'Brigitte Sonic Bark', cody: 'Fast red-laser flyers guarding the camp.', megan: 'Clear their shots with Brigitte’s 360° bark.', shep: 'They lock on fast—keep dodging!' },
+  { id: 'boss_aegis', name: 'Omega AI Core', saga: 3, isBoss: true, sheet: 'saga3_enemies', idx: 4, weakness: 'Hold Fire During Cyan Holo-Shield', cody: 'Don’t waste shots while its cyan shield dome is up!', megan: 'Duck or dash through the crimson sweep laser.', shep: 'Time to pull the plug on AEGIS!' },
+  // Saga 4
+  { id: 'rift_brute', name: 'Obsidian Rift Brute', saga: 4, sheet: 'saga4_enemies', idx: 1, weakness: 'Hyper Dash & Overdrive Finisher', cody: 'Hits hard—never let it corner you near a pit.', megan: 'Use floating monoliths for high ground.', shep: 'Molten lava veins and huge horns!' },
+  { id: 'shadow_imp', name: 'Winged Shadow Imp', saga: 4, sheet: 'saga4_enemies', idx: 0, weakness: 'Sonic Bark & Air Shots', cody: 'Swoops out of the violet storm clouds.', megan: 'Easy to knock back with Brigitte.', shep: 'Fast little flyers straight from the rift.' },
+  { id: 'void_wraith', name: 'Hooded Void Wraith', saga: 4, sheet: 'saga4_enemies', idx: 2, weakness: 'Dodge Void Orbs & Counter', cody: 'Fires swirling void bolts across gaps.', megan: 'Reflect or phase-dash straight through them.', shep: 'Spooky hooded floaters—super high score though!' },
+  { id: 'boss_overlord', name: 'Abyssal Overlord', saga: 4, isBoss: true, sheet: 'saga4_enemies', idx: 1, weakness: 'Dash Out of Singularity Ring', cody: 'When the gravity ring pulls you in—dash OUT fast!', megan: 'Save Family Overdrive for Phase 2 Enraged!', shep: 'Final boss of the entire rift—let’s finish this!' }
+];
+
+/* =========================================================================
+   CUSTOM LEVEL BUILDER PALETTE (#4 — "Maple Street Sandbox")
+   ========================================================================= */
+export const SANDBOX_PALETTE = [
+  { id: 'overpass', label: 'Overpass', icon: '🛣️', cat: 'terrain', w: 220, h: 36 },
+  { id: 'hydrant', label: 'Hydrant', icon: '🚒', cat: 'prop', w: 48, h: 68 },
+  { id: 'car', label: 'Boom Car', icon: '🚗', cat: 'prop', w: 120, h: 66 },
+  { id: 'barricade', label: 'Cover', icon: '🚧', cat: 'prop', w: 72, h: 52 },
+  { id: 'fissure', label: 'Fissure', icon: '🌋', cat: 'hazard', w: 140, h: 40 },
+  { id: 'enemy_ground', label: 'Trooper', icon: '👾', cat: 'enemy', w: 72, h: 86 },
+  { id: 'enemy_fly', label: 'UFO/Drone', icon: '🛸', cat: 'enemy', w: 96, h: 64 },
+  { id: 'medkit', label: 'Medkit', icon: '➕', cat: 'pickup', w: 44, h: 38 },
+  { id: 'cell', label: 'OD Cell', icon: '🔋', cat: 'pickup', w: 40, h: 42 },
+  { id: 'collectible', label: 'Gold Bone', icon: '🦴', cat: 'pickup', w: 42, h: 42 },
+  { id: 'checkpoint', label: 'Flag', icon: '🚩', cat: 'pickup', w: 44, h: 80 },
+  { id: 'portal', label: 'Warp Portal', icon: '🌀', cat: 'prop', w: 78, h: 96 },
+  { id: 'boss', label: 'Arena Boss', icon: '👑', cat: 'boss', w: 210, h: 140 }
+];
