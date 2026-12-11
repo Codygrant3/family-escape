@@ -384,11 +384,16 @@ export function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-const MIN_VIEW_HEIGHT = 560;
+const MIN_VIEW_HEIGHT = 580;
+let _lastCanvasCssW = 0;
+let _lastCanvasCssH = 0;
 
 function getViewSize() {
-  const cssW = window.visualViewport?.width || window.innerWidth || 1280;
-  const cssH = window.visualViewport?.height || window.innerHeight || 720;
+  const rect = canvas && canvas.clientWidth > 0 && canvas.clientHeight > 0
+    ? { width: canvas.clientWidth, height: canvas.clientHeight }
+    : null;
+  const cssW = Math.round(rect?.width || window.visualViewport?.width || window.innerWidth || 1280);
+  const cssH = Math.round(rect?.height || window.visualViewport?.height || window.innerHeight || 720);
   const scale = cssH < MIN_VIEW_HEIGHT ? cssH / MIN_VIEW_HEIGHT : 1;
   return {
     cssW,
@@ -402,9 +407,11 @@ function getViewSize() {
 export function resizeCanvas() {
   if (!canvas || !ctx) return;
   const { cssW, cssH, scale, h } = getViewSize();
+  _lastCanvasCssW = cssW;
+  _lastCanvasCssH = cssH;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.floor(cssW * dpr);
-  canvas.height = Math.floor(cssH * dpr);
+  canvas.width = Math.max(1, Math.floor(cssW * dpr));
+  canvas.height = Math.max(1, Math.floor(cssH * dpr));
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
 
   // Re-anchor groundY and all active level entities smoothly when the viewport height changes
@@ -761,6 +768,7 @@ function buildLevelFromConfig(cfg, opts = {}) {
   const upg = engineState.upgrades;
   const diff = engineState.difficulty;
   const hero = getHeroById(engineState.selectedHeroId);
+  resizeCanvas();
   const { h: viewH } = getViewSize();
   const groundY = Math.max(420, Math.round(viewH - 96));
   engineState.groundY = groundY;
@@ -2873,6 +2881,15 @@ export { renderComicFrame };
 
 export function renderGame() {
   if (!ctx) return;
+  // Auto-sync canvas backing size & groundY if iOS Safari rotates or resizes its floating URL bar asynchronously
+  if (
+    canvas &&
+    canvas.clientWidth > 0 &&
+    canvas.clientHeight > 0 &&
+    (Math.round(canvas.clientWidth) !== _lastCanvasCssW || Math.round(canvas.clientHeight) !== _lastCanvasCssH)
+  ) {
+    resizeCanvas();
+  }
   const { w, h } = getViewSize();
   const cfg = getActiveCfg();
   const saga = getSagaById(cfg.saga);
@@ -6479,9 +6496,16 @@ export function initEngine(callbacks = {}) {
   uiCallbacks = { ...uiCallbacks, ...callbacks };
   canvas = document.getElementById('game-canvas');
   ctx = canvas.getContext('2d');
-  window.addEventListener('resize', resizeCanvas);
-  window.addEventListener('orientationchange', resizeCanvas);
-  window.visualViewport?.addEventListener('resize', resizeCanvas);
+  const handleViewportChange = () => {
+    resizeCanvas();
+    // iOS Safari updates visualViewport / clientHeight asynchronously after orientationchange
+    setTimeout(resizeCanvas, 120);
+    setTimeout(resizeCanvas, 320);
+  };
+  window.addEventListener('resize', handleViewportChange);
+  window.addEventListener('orientationchange', handleViewportChange);
+  window.visualViewport?.addEventListener('resize', handleViewportChange);
+  window.visualViewport?.addEventListener('scroll', resizeCanvas);
   window.addEventListener('keydown', e => {
     if (engineState.gameState !== 'playing' || e.repeat) return;
     const tag = (e.target?.tagName || '').toLowerCase();
