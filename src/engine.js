@@ -1430,6 +1430,10 @@ function respawnAtActiveCheckpoint() {
   }
 
   audio.sfx('revive');
+  // Never respawn inside or behind a Pyroclastic Flow / Megatsunami chaser!
+  if (getActiveCfg().chaser) {
+    engineState.chaserX = Math.min(engineState.chaserX, rx - 360);
+  }
   spawnRing(rx, ry - 34, 90, '#f59e0b', 0.45);
   spawnParticles(rx, ry - 34, '#fde047', 16);
   spawnPopup(rx, ry - 84, label, '#f59e0b', 1.15);
@@ -2622,6 +2626,10 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
           p.invuln = Math.max(p.invuln, 1.8);
           spawnPopup(p.x, p.y - 78, 'FLAG RESPAWN!', '#f59e0b', 1.1);
         }
+        // Pull disaster chaser safely behind the respawn position so you never respawn trapped inside it
+        if (cfg.chaser) {
+          engineState.chaserX = Math.min(engineState.chaserX, p.x - 360);
+        }
       }
     }
   }
@@ -3026,11 +3034,48 @@ export function update(rawDt) {
   const livePlayers = getLivePlayers();
   const pRect = getPlayerRect(player);
 
-  // Disaster Chaser (Levels 7 & 9)
+  // Disaster Chaser (Levels 7 Pyroclastic Flow & Level 9 Megatsunami)
+  // Elastic rubber-banding + Blast-Out Escape Impulse so you can NEVER get trapped inside or behind it!
   if (cfg.chaser) {
-    engineState.chaserX += 210 * dt;
+    const leadX = livePlayers.reduce((mx, lp) => Math.max(mx, lp.p.x), player.x);
+    const gap = leadX - engineState.chaserX;
+    // Fair elastic pacing: keeps tension high when far ahead, eases slightly when close so every hero can outrun it
+    const chaserSpeed = gap > 520 ? 235 : gap < 180 ? 152 : 178;
+    engineState.chaserX = Math.min(cfg.length - 260, engineState.chaserX + chaserSpeed * dt);
+
+    let triggeredBlastOut = false;
     for (const lp of livePlayers) {
-      if (lp.p.x - 40 < engineState.chaserX) damagePlayer(30, engineState.chaserX, lp.p);
+      if (lp.p.x - 32 < engineState.chaserX) {
+        const isTsunami = cfg.lv === 9;
+        // Fair damage only when not already invulnerable (no instant multi-tick death)
+        if (lp.p.invuln <= 0) {
+          damagePlayer(22, engineState.chaserX, lp.p);
+        }
+        // Always catapult hero cleanly OUT IN FRONT of the flow with full movement control!
+        if (!lp.p.downed && engineState.gameState === 'playing') {
+          lp.p.x = Math.min(cfg.length - 120, Math.max(lp.p.x, engineState.chaserX + 90));
+          lp.p.vx = 480;
+          lp.p.vy = -370;
+          lp.p.onGround = false;
+          lp.p.knockTimer = 0; // Keep immediate air & sprint control so player can escape!
+          lp.p.invuln = Math.max(lp.p.invuln, 1.35);
+          spawnParticles(lp.p.x - 18, lp.p.y - 34, isTsunami ? '#38bdf8' : '#f97316', 18);
+          spawnRing(lp.p.x - 12, lp.p.y - 34, 85, isTsunami ? '#67e8f9' : '#facc15', 0.35);
+          spawnPopup(
+            lp.p.x,
+            lp.p.y - 84,
+            isTsunami ? '🌊 WAVE BOOST! RUN!' : '🔥 BLASTED FREE! RUN!',
+            isTsunami ? '#38bdf8' : '#facc15',
+            1.15
+          );
+          triggeredBlastOut = true;
+        }
+      }
+    }
+    if (triggeredBlastOut) {
+      // Briefly recoil the disaster wall back so the player has clear room to sprint away
+      engineState.chaserX = Math.max(-260, engineState.chaserX - 115);
+      engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.25);
     }
   }
 
@@ -4500,14 +4545,9 @@ export function renderGame() {
     ctx.restore();
   }
 
-  // Disaster Chaser Wall
+  // Animated Hand-Inked Disaster Chaser Wall (Lv 7 Churning Pyroclastic Flow / Lv 9 Curling Megatsunami)
   if (cfg.chaser) {
-    const chaserX = engineState.chaserX;
-    const cg = ctx.createLinearGradient(chaserX - 180, 0, chaserX + 40, 0);
-    cg.addColorStop(0, 'rgba(15,23,42,0.95)');
-    cg.addColorStop(1, cfg.lv === 9 ? 'rgba(6,182,212,0.85)' : 'rgba(234,88,12,0.85)');
-    ctx.fillStyle = cg;
-    ctx.fillRect(chaserX - 400, 0, 440, h);
+    drawDisasterChaser(ctx, cfg, engineState.chaserX, groundY, h, elapsed);
   }
 
   // Finish Goal Arch OR #1 Boss Arena Crimson Energy Barrier!
@@ -5177,6 +5217,307 @@ function drawComicBurst(ctx, b) {
   ctx.strokeText(b.text, 0, 1);
   ctx.fillStyle = '#ffffff';
   ctx.fillText(b.text, 0, 1);
+  ctx.restore();
+}
+
+function drawDisasterChaser(ctx, cfg, chaserX, groundY, h, elapsed) {
+  ctx.save();
+  const isTsunami = cfg.lv === 9;
+
+  if (isTsunami) {
+    // =========================================================================
+    // LV 9: ANIMATED CURLING MEGATSUNAMI CREST (Hand-Inked Comic Ocean Wall)
+    // =========================================================================
+    const leftEdge = chaserX - 920;
+    // Translucent cyan mist glow ahead of the wave
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const mistGrad = ctx.createLinearGradient(chaserX - 30, 0, chaserX + 145, 0);
+    mistGrad.addColorStop(0, 'rgba(34, 211, 238, 0.36)');
+    mistGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(chaserX - 30, 0, 175, h);
+    ctx.restore();
+
+    // Main deep-ocean wave body with dramatic curling overhanging crest at the top
+    const crestBob = Math.sin(elapsed * 5.2) * 14;
+    const waveGrad = ctx.createLinearGradient(chaserX - 360, 0, chaserX + 45, 0);
+    waveGrad.addColorStop(0, '#082f49');
+    waveGrad.addColorStop(0.55, '#0e7490');
+    waveGrad.addColorStop(0.88, '#06b6d4');
+    waveGrad.addColorStop(1, '#67e8f9');
+    ctx.fillStyle = waveGrad;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(leftEdge, h + 40);
+    ctx.lineTo(leftEdge, 18);
+    ctx.quadraticCurveTo(chaserX - 110, 8 + crestBob * 0.4, chaserX + 36, 48 + crestBob);
+    // Overhanging curl lip
+    ctx.quadraticCurveTo(chaserX + 76, 86 + crestBob, chaserX + 18, 134 + crestBob * 0.6);
+    // Concave barrel face plunging down to the surging base toe
+    ctx.bezierCurveTo(
+      chaserX - 36, h * 0.42,
+      chaserX - 24, groundY - 68,
+      chaserX + 44, groundY + 12
+    );
+    ctx.lineTo(chaserX + 54, h + 40);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Animated sweeping internal water current lines
+    ctx.strokeStyle = 'rgba(165, 243, 252, 0.38)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const yBase = 110 + i * ((h - 150) / 6);
+      const shift = Math.sin(elapsed * 6 + i * 1.3) * 16;
+      ctx.beginPath();
+      ctx.moveTo(chaserX - 220 + shift, yBase + 16);
+      ctx.quadraticCurveTo(chaserX - 90, yBase - 14, chaserX - 8 + shift * 0.6, yBase + 8);
+      ctx.stroke();
+    }
+
+    // Churning white seafoam lobes along the curling lip and surging road base
+    ctx.fillStyle = '#f0f9ff';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.8;
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6;
+      const fx = chaserX + 42 - t * 46 + Math.sin(elapsed * 9 + i * 1.7) * 8;
+      const fy = 56 + crestBob + t * 92 + Math.cos(elapsed * 8 + i) * 7;
+      const fr = 15 + (i % 3) * 7 + Math.sin(elapsed * 11 + i) * 3;
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Base whitewater crash foam racing along the road
+    for (let i = 0; i < 6; i++) {
+      const fx = chaserX - 38 + i * 18 + Math.sin(elapsed * 12 + i * 1.9) * 8;
+      const fy = groundY - 6 + Math.cos(elapsed * 10 + i) * 8;
+      const fr = 14 + (i % 2) * 8;
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Flying sea spray droplets ahead of the wave
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.88)';
+    for (let i = 0; i < 14; i++) {
+      const p = ((elapsed * 2.2 + i * 0.17) % 1);
+      const sx = chaserX + 20 + p * 145;
+      const sy = 55 + ((i * 73) % Math.max(120, groundY - 60)) - Math.sin(p * Math.PI) * 34;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.5 + (1 - p) * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // =========================================================================
+    // LV 7: ANIMATED PYROCLASTIC FLOW (Unified Organic Hand-Inked Volcanic Cloud Wall)
+    // Matches the painterly cauliflower-cloud aesthetic of bg_2_pyroclastic_ash.jpg!
+    // =========================================================================
+    const leftEdge = chaserX - 920;
+
+    // 1. Radiant Fiery Heat Glow projecting ahead onto the road and sky
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const heatGrad = ctx.createLinearGradient(chaserX - 40, 0, chaserX + 210, 0);
+    heatGrad.addColorStop(0, 'rgba(234, 88, 12, 0.45)');
+    heatGrad.addColorStop(0.45, 'rgba(249, 115, 22, 0.2)');
+    heatGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = heatGrad;
+    ctx.fillRect(chaserX - 40, 0, 250, h);
+    ctx.restore();
+
+    // Precompute organic multi-scale cauliflower cloud puffs along the towering front
+    const puffs = [];
+    const puffCount = 18;
+    for (let i = 0; i < puffCount; i++) {
+      const frac = i / (puffCount - 1);
+      const roll = elapsed * (2.6 + (i % 3) * 0.65) + i * 1.47;
+      // Lower billows surge forward into a fast ground-hugging pyroclastic nose
+      const isToe = frac > 0.7;
+      const noseAdvance = isToe ? 34 + (frac - 0.7) * 140 : Math.sin(frac * Math.PI) * 26;
+      const baseR = (isToe ? 56 : 48) + ((i * 19) % 34) + Math.sin(roll) * 7;
+      const cx = chaserX - 28 + noseAdvance + Math.cos(roll * 0.85) * 15 - (i % 2 === 0 ? 14 : 0);
+      const cy = -18 + frac * (h + 36) + Math.sin(roll * 0.7) * 11;
+      puffs.push({ cx, cy, r: baseR, frac, isToe, roll, idx: i });
+    }
+    // Secondary bumpy rim sub-lobes so the cloud edge looks genuinely irregular & cauliflower-like
+    const subPuffs = [];
+    for (let i = 0; i < 14; i++) {
+      const frac = (i + 0.35) / 14;
+      const roll = elapsed * (3.8 + (i % 4) * 0.55) + i * 2.1;
+      const isToe = frac > 0.72;
+      const noseAdvance = isToe ? 52 + (frac - 0.72) * 155 : Math.sin(frac * Math.PI) * 32;
+      const r = 24 + ((i * 13) % 24) + Math.sin(roll) * 5;
+      const cx = chaserX - 4 + noseAdvance + Math.cos(roll) * 14;
+      const cy = 6 + frac * (groundY + 26) + Math.sin(roll * 0.9) * 10;
+      subPuffs.push({ cx, cy, r, frac, isToe, roll, idx: i });
+    }
+
+    // 2. PASS 1 — Unified Bold Dark-Ink Comic Silhouette (merges all puffs into ONE seamless cloud wall!)
+    ctx.fillStyle = '#140e0b';
+    ctx.fillRect(leftEdge, -30, chaserX - leftEdge + 12, h + 70);
+    for (const p of puffs) {
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, p.r + 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const p of subPuffs) {
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, p.r + 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. PASS 2 — Rich Deep Soot & Charcoal Volcanic Body Fill (seamless interior, zero bubble borders!)
+    const bodyGrad = ctx.createLinearGradient(chaserX - 320, 0, chaserX + 95, 0);
+    bodyGrad.addColorStop(0, '#14110f');
+    bodyGrad.addColorStop(0.45, '#29221e');
+    bodyGrad.addColorStop(0.78, '#4a3a30');
+    bodyGrad.addColorStop(1, '#7c4a2d');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(leftEdge, -30, chaserX - leftEdge + 6, h + 70);
+    for (const p of puffs) {
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const p of subPuffs) {
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. PASS 3 — Painterly Warm Ash/Ochre Lit Cloud Folds (matching bg_2_pyroclastic_ash.jpg palette!)
+    for (const p of puffs) {
+      // Soft lit top-right ash puff highlight
+      const hlGrad = ctx.createRadialGradient(
+        p.cx + p.r * 0.34,
+        p.cy - p.r * 0.24,
+        p.r * 0.08,
+        p.cx,
+        p.cy,
+        p.r * 0.96
+      );
+      if (p.isToe) {
+        hlGrad.addColorStop(0, 'rgba(251, 146, 60, 0.72)');
+        hlGrad.addColorStop(0.42, 'rgba(154, 52, 18, 0.55)');
+        hlGrad.addColorStop(1, 'rgba(28, 25, 23, 0)');
+      } else {
+        hlGrad.addColorStop(0, 'rgba(214, 162, 116, 0.65)');
+        hlGrad.addColorStop(0.48, 'rgba(120, 92, 72, 0.42)');
+        hlGrad.addColorStop(1, 'rgba(28, 25, 23, 0)');
+      }
+      ctx.fillStyle = hlGrad;
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, p.r * 0.96, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Hand-inked curved comic cloud crease lines (partial arcs only — never full circles!)
+      ctx.strokeStyle = 'rgba(20, 14, 11, 0.72)';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      const arcStart = -0.75 + Math.sin(p.roll * 0.6) * 0.22;
+      ctx.beginPath();
+      ctx.arc(p.cx - 4, p.cy + 2, p.r * 0.74, arcStart, arcStart + 1.55);
+      ctx.stroke();
+    }
+
+    // Warm sunlit dust highlights on the outer rim sub-puffs
+    for (const p of subPuffs) {
+      const sGrad = ctx.createRadialGradient(p.cx + p.r * 0.3, p.cy - p.r * 0.25, 2, p.cx, p.cy, p.r);
+      sGrad.addColorStop(0, p.isToe ? 'rgba(253, 186, 116, 0.78)' : 'rgba(226, 180, 134, 0.68)');
+      sGrad.addColorStop(0.55, p.isToe ? 'rgba(194, 65, 12, 0.45)' : 'rgba(104, 78, 62, 0.35)');
+      sGrad.addColorStop(1, 'rgba(28, 25, 23, 0)');
+      ctx.fillStyle = sGrad;
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, p.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle inner comic fold curve
+      ctx.strokeStyle = 'rgba(20, 14, 11, 0.6)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(p.cx - 2, p.cy, p.r * 0.68, -0.6, 0.85);
+      ctx.stroke();
+    }
+
+    // 5. Glowing Incandescent Molten Ash Seams pulsing along the ground surge & lower clouds
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) {
+      const pulse = 0.55 + 0.45 * Math.sin(elapsed * 6 + i * 1.7);
+      const gx = chaserX - 10 + i * 18 + Math.sin(elapsed * 4.5 + i) * 10;
+      const gy = groundY - 22 - (i % 3) * 44;
+      const gr = 38 + (i % 2) * 18;
+      const glow = ctx.createRadialGradient(gx, gy, 3, gx, gy, gr);
+      glow.addColorStop(0, `rgba(254, 240, 138, ${0.58 * pulse})`);
+      glow.addColorStop(0.4, `rgba(249, 115, 22, ${0.38 * pulse})`);
+      glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 6. Occasional Jagged Volcanic Lightning Bolts arcing inside the dark ash wall
+    const boltPhase = (elapsed * 1.15) % 1;
+    if (boltPhase < 0.16) {
+      const boltSeed = Math.floor(elapsed * 1.15);
+      const bx = chaserX - 58 + ((boltSeed * 37) % 64);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.shadowColor = '#f97316';
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      let ly = 36 + ((boltSeed * 53) % 90);
+      let lx = bx;
+      ctx.moveTo(lx, ly);
+      for (let s = 0; s < 5; s++) {
+        lx += (s % 2 === 0 ? 1 : -1) * (14 + ((boltSeed + s * 11) % 18));
+        ly += 42 + ((boltSeed + s * 7) % 24);
+        ctx.lineTo(lx, ly);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 7. Wispy Ash Tendrils, Blazing Embers & Swirling Soot Flakes streaming ahead of the nose
+    for (let i = 0; i < 6; i++) {
+      const p = ((elapsed * 0.9 + i * 0.19) % 1);
+      const wx = chaserX + 18 + p * 120;
+      const wy = groundY - 25 - (i % 4) * 95 + Math.sin(elapsed * 3.5 + i * 2) * 14;
+      const wr = 18 + p * 26;
+      ctx.fillStyle = `rgba(120, 96, 80, ${0.34 * (1 - p)})`;
+      ctx.beginPath();
+      ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 24; i++) {
+      const p = ((elapsed * (1.35 + (i % 4) * 0.28) + i * 0.13) % 1);
+      const ex = chaserX + 16 + p * 210;
+      const ey = 28 + ((i * 67) % Math.max(120, groundY)) + Math.sin(elapsed * 7 + i * 1.9) * 16;
+      const isEmber = i % 3 !== 0;
+      ctx.fillStyle = isEmber
+        ? i % 2 === 0 ? `rgba(253, 224, 71, ${0.95 * (1 - p)})` : `rgba(249, 115, 22, ${0.9 * (1 - p)})`
+        : `rgba(54, 46, 42, ${0.72 * (1 - p)})`;
+      ctx.beginPath();
+      if (isEmber) {
+        ctx.ellipse(ex, ey, 5.5 * (1 - p * 0.4), 2.1, -0.18, 0, Math.PI * 2);
+      } else {
+        ctx.arc(ex, ey, 3.2 * (1 - p * 0.3), 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+  }
+
   ctx.restore();
 }
 
