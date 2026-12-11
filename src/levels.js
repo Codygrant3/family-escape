@@ -139,6 +139,20 @@ export function generateLevelEntities(cfg, groundY) {
               spriteIdx: 3
             });
           }
+        } else if (cfg.saga === 2 && segIdx % 4 === 0) {
+          // Saga 2 sparking downed utility pole, transformer drum & live whipping power lines
+          hazards.push({
+            x: gx + 235,
+            y: groundY,
+            w: 112,
+            h: 64,
+            kind: 'downed_pole',
+            cyclePeriod: 2.6,
+            activeWindow: 1.15,
+            phase: (segIdx * 0.65) % 2.6,
+            active: false,
+            warning: false
+          });
         } else {
           hazards.push({
             x: gx + 220,
