@@ -1515,157 +1515,11 @@ export function update(dt) {
     }
   }
 
-  // Boss Logic (All 4 Signature Multi-Phase Saga Bosses!)
+  // Boss Logic (Revamped Multi-Phase 3-Move Saga Bosses!)
   const boss = engineState.boss;
   if (boss && boss.hp > 0) {
     nearbyCount += 3;
-    const bossNear = Math.abs(boss.x - player.x) < 880;
-    if (bossNear) {
-      triggerBanterOnce(`lv${cfg.lv}_boss`);
-    }
-
-    // Universal Phase 2 Trigger at <=50% HP with unique Saga-specific escalations!
-    if (boss.phase === 1 && boss.hp <= boss.maxHp * 0.5) {
-      boss.phase = 2;
-      engineState.shakeTimer = 0.5;
-      engineState.hitStop = 0.055;
-      audio.sfx('krakoom');
-      spawnExplosion(boss.x, boss.y, 160);
-      spawnPopup(boss.x, boss.y - 68, 'PHASE 2 OVERLOAD!', '#f43f5e', 1.3);
-
-      if (cfg.lv === 4) {
-        // Lv 4 Alien Mothership Phase 2: deploys 2 interceptor UFO drones!
-        [-140, 140].forEach((dx, i) => {
-          engineState.enemies.push({
-            x: boss.x + dx,
-            y: boss.y + 40,
-            w: 88,
-            h: 88,
-            vx: -115,
-            flying: true,
-            baseY: groundY - 190 - i * 30,
-            hp: 45,
-            maxHp: 45,
-            spriteIdx: 2 + i,
-            shootCd: 0.9 + i * 0.4
-          });
-        });
-        showRadioBanter(
-          { heroId: 'cody', tag: 'PHASE 2 • MOTHERSHIP', text: 'Mothership deploying interceptor UFOs—watch its tractor beam!' }
-        );
-      } else if (cfg.lv === 10) {
-        showRadioBanter(
-          { heroId: 'scooby', tag: 'PHASE 2 • MEGA-TREMOR', text: 'Woof! Massive quake surge—jump over the seismic shockwaves!' }
-        );
-      } else if (cfg.lv === 15) {
-        showRadioBanter(
-          { heroId: 'megan', tag: 'PHASE 2 • OMEGA CORE', text: 'Omega Core overcharging! Strike fast when its holo-shield drops!' }
-        );
-      } else if (cfg.lv === 20) {
-        showRadioBanter(
-          { heroId: 'all', tag: 'PHASE 2 • RIFT CLOSING', text: 'The Abyssal Rift is surging! Dodge the void fan and seal it shut!' }
-        );
-      }
-    }
-
-    // Boss-specific signature mechanics
-    boss.beamActive = false;
-    boss.beamWarn = false;
-    boss.shielded = false;
-
-    if (cfg.lv === 4 && bossNear) {
-      // Lv 4 Alien Mothership: Sweeping Green Tractor Beam directly below hull
-      const period = boss.phase === 2 ? 3.2 : 4.2;
-      const tBeam = elapsed % period;
-      if (tBeam > period - 1.35) {
-        boss.beamActive = true;
-        const beamRect = { x: boss.x - 44, y: boss.y + 10, w: 88, h: Math.max(80, groundY - boss.y) };
-        if (rectsOverlap(pRect, beamRect)) {
-          damagePlayer(18);
-          player.vy = -340;
-        }
-      } else if (tBeam > period - 1.95) {
-        boss.beamWarn = true;
-      }
-    } else if (cfg.lv === 10 && bossNear) {
-      // Lv 10 Cataclysm Mega-Tremor: Seismic ground-slam shockwaves & falling boulders
-      boss.slamTimer = (boss.slamTimer ?? 2.6) - dt;
-      if (boss.slamTimer <= 0) {
-        boss.slamTimer = boss.phase === 2 ? 2.5 : 3.4;
-        engineState.shakeTimer = 0.35;
-        audio.sfx('kraaak');
-        spawnExplosion(boss.x, groundY - 22, 125);
-        spawnPopup(boss.x, groundY - 76, 'SEISMIC SLAM!', '#f97316', 1.15);
-        [-1, 1].forEach(dir => {
-          engineState.projectiles.push({
-            x: boss.x + dir * 30,
-            y: groundY - 18,
-            vx: dir * (boss.phase === 2 ? 430 : 350),
-            vy: 0,
-            friendly: false,
-            life: 2.2,
-            style: 'magma',
-            color: '#f97316',
-            accent: '#fef08a',
-            size: 1.35
-          });
-        });
-        const count = boss.phase === 2 ? 3 : 2;
-        for (let b = 0; b < count; b++) {
-          const tx = player.x + (b - 1) * 170 + 60;
-          engineState.meteors.push({
-            x: tx + 90,
-            y: -40 - b * 55,
-            targetX: tx,
-            groundY,
-            vx: -70,
-            vy: 340,
-            size: 50,
-            alive: true
-          });
-        }
-      }
-    } else if (cfg.lv === 15 && bossNear) {
-      // Lv 15 Omega AI Core: Cycling Cyan Holo-Shield barrier
-      const onDur = boss.phase === 2 ? 1.85 : 2.3;
-      const offDur = boss.phase === 2 ? 2.75 : 3.2;
-      const tShield = elapsed % (onDur + offDur);
-      boss.shielded = tShield < onDur;
-    }
-
-    boss.facing = player.x < boss.x ? -1 : 1;
-    if (boss.recoilTimer > 0) boss.recoilTimer = Math.max(0, boss.recoilTimer - dt);
-    if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
-    boss.riftAngle = (boss.riftAngle || 0) + dt * (boss.phase === 2 ? 3.2 : 1.4);
-    const bossSpd = boss.phase === 2 ? 195 : 130;
-    boss.x += boss.dir * bossSpd * dt;
-    if (boss.x < cfg.length - 520) boss.dir = 1;
-    if (boss.x > cfg.length - 120) boss.dir = -1;
-    boss.shootTimer -= dt;
-    if (boss.shootTimer <= 0 && Math.abs(boss.x - player.x) < 820) {
-      boss.shootTimer = boss.phase === 2 ? 0.92 : 1.12;
-      boss.recoilTimer = 0.22;
-      if (cfg.saga === 1) audio.sfx('ufo');
-      const bSpec = getEnemyProjectileSpec(cfg.saga, true, true);
-      const ang = Math.atan2(player.y - 34 - boss.y, player.x - boss.x);
-      const fan = boss.phase === 2 ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.2, 0, 0.2];
-      fan.forEach((offset, idx) => {
-        const useAlt = cfg.saga === 1 && idx === 1;
-        engineState.projectiles.push({
-          x: boss.x,
-          y: boss.y + 20,
-          vx: Math.cos(ang + offset) * bSpec.speed,
-          vy: Math.sin(ang + offset) * bSpec.speed,
-          friendly: false,
-          life: 2.6,
-          style: useAlt ? 'plasma' : bSpec.style,
-          color: boss.phase === 2 ? '#c084fc' : useAlt ? '#4ade80' : bSpec.color,
-          accent: boss.phase === 2 ? '#f5d0fe' : bSpec.accent,
-          size: 1.25
-        });
-      });
-      spawnParticles(boss.x, boss.y + 20, bSpec.color, 8);
-    }
+    updateBossFight(boss, cfg, groundY, pRect, dt, elapsed);
   }
 
   // Projectiles
@@ -2183,129 +2037,10 @@ export function renderGame() {
     ctx.restore();
   }
 
-  // 6. Boss (Hero-facing orientation, animated hover/banking, recoil & Level 20 Phase 2 Rift Vortex!)
+  // 6. Revamped Visually Striking Multi-Phase Bosses & Telegraphed 3-Move Attack FX!
   const boss = engineState.boss;
   if (boss && boss.hp > 0) {
-    const bossHoverY = boss.y + Math.sin(elapsed * 3.2) * 12;
-    const bossBank = Math.sin(elapsed * 2.4) * 0.06;
-    const bossRecoil = boss.recoilTimer > 0 ? boss.recoilTimer / 0.22 : 0;
-    const bossFacing = boss.facing || (player.x < boss.x ? -1 : 1);
-
-    // Lv 4 Alien Mothership sweeping green tractor beam (telegraph + active!)
-    if (cfg.lv === 4 && (boss.beamWarn || boss.beamActive)) {
-      const beamH = Math.max(120, h - bossHoverY);
-      ctx.save();
-      if (boss.beamActive) {
-        const bgGrad = ctx.createLinearGradient(boss.x, bossHoverY + 10, boss.x, bossHoverY + beamH);
-        bgGrad.addColorStop(0, 'rgba(74, 222, 128, 0.78)');
-        bgGrad.addColorStop(1, 'rgba(34, 197, 94, 0.22)');
-        ctx.fillStyle = bgGrad;
-        ctx.beginPath();
-        ctx.moveTo(boss.x - 28, bossHoverY + 14);
-        ctx.lineTo(boss.x + 28, bossHoverY + 14);
-        ctx.lineTo(boss.x + 68, bossHoverY + beamH);
-        ctx.lineTo(boss.x - 68, bossHoverY + beamH);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.fillRect(boss.x - 10, bossHoverY + 14, 20, beamH);
-      } else if (Math.floor(elapsed * 18) % 2 === 0) {
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([8, 8]);
-        ctx.beginPath();
-        ctx.moveTo(boss.x, bossHoverY + 14);
-        ctx.lineTo(boss.x, bossHoverY + beamH);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Lv 10 Wrecked Mothership Core billowing crash smoke & crackling hull sparks
-    if (cfg.lv === 10) {
-      ctx.save();
-      ctx.translate(boss.x, bossHoverY);
-      for (let i = 0; i < 4; i++) {
-        const sf = (elapsed * 0.9 + i * 0.25) % 1;
-        const sx = (i % 2 === 0 ? -38 : 34) + Math.sin(elapsed * 2 + i) * 14;
-        const sy = -24 - sf * 74;
-        ctx.fillStyle = `rgba(30, 41, 59, ${(1 - sf) * 0.65})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 12 + sf * 20, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (Math.floor(elapsed * 14) % 2 === 0) {
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(-26, -10);
-        ctx.lineTo(-10, -24);
-        ctx.lineTo(6, -12);
-        ctx.lineTo(24, -26);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    if (cfg.lv === 20 && boss.phase === 2) {
-      const vortex = getMappedSprite(sagaMap.riftVortex);
-      ctx.save();
-      ctx.translate(boss.x, bossHoverY);
-      ctx.rotate(boss.riftAngle || 0);
-      if (vortex) {
-        ctx.drawImage(vortex, -boss.w * 0.9, -boss.w * 0.9, boss.w * 1.8, boss.w * 1.8);
-      } else {
-        ctx.strokeStyle = '#c084fc';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.arc(0, 0, boss.w * 0.75, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    const bossSlice = getMappedSprite(sagaMap.boss);
-    ctx.save();
-    ctx.translate(boss.x + (boss.hitFlash > 0 ? (Math.random() - 0.5) * 8 : 0), bossHoverY - bossRecoil * 6);
-    ctx.scale(bossFacing, 1);
-    ctx.rotate(bossBank - bossRecoil * 0.08);
-    if (bossSlice) {
-      ctx.drawImage(bossSlice, -boss.w * 0.6, -boss.h * 0.6, boss.w * 1.2, boss.h * 1.2);
-    } else {
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, boss.w * 0.5, boss.h * 0.4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (boss.hitFlash > 0) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, boss.w * 0.52, boss.h * 0.45, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Lv 15 Omega AI Core cycling Cyan Holo-Shield Dome
-    if (boss.shielded) {
-      const shieldSprite = getMappedSprite(sagaMap.bossShield);
-      ctx.save();
-      ctx.globalAlpha = 0.68 + Math.sin(elapsed * 12) * 0.14;
-      if (shieldSprite) {
-        ctx.drawImage(shieldSprite, boss.x - boss.w * 0.78, bossHoverY - boss.h * 0.72, boss.w * 1.56, boss.h * 1.44);
-      }
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.ellipse(boss.x, bossHoverY, boss.w * 0.72, boss.h * 0.68, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Inline Boss HP Bar
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillRect(boss.x - 86, bossHoverY - boss.h * 0.9, 172, 14);
-    ctx.fillStyle = boss.shielded ? '#22d3ee' : boss.phase === 2 ? '#c084fc' : '#ef4444';
-    ctx.fillRect(boss.x - 84, bossHoverY - boss.h * 0.9 + 2, 168 * (boss.hp / boss.maxHp), 10);
+    drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, h, elapsed);
   }
 
   // 6b. Saga 4 Falling Void Meteors & Impact Warning Rings
@@ -2550,17 +2285,18 @@ export function renderGame() {
   // Near foreground parallax layer (1.25x): soft drifting motes for depth (low alpha, never blocks play)
   drawParallaxAtmosphere(ctx, cfg, w, h, cameraX, elapsed, 'near');
 
-  // 9. Screen-Space Arcade Overlays: Named Boss HUD Bar & Active Combo Badge
+  // 9. Screen-Space Arcade Overlays: AA Named Boss HUD Bar (+ Live Move Telegraph Pill) & Combo Badge
   if (boss && boss.hp > 0 && Math.abs(boss.x - player.x) < 1150) {
-    const barW = Math.min(460, w - 80);
+    const barW = Math.min(500, w - 80);
     const bx = (w - barW) * 0.5;
-    const by = 60;
+    const by = 82;
+    const hasMoveBanner = Boolean(boss.moveName && (boss.movePhase === 'telegraph' || boss.movePhase === 'execute'));
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle = boss.shielded ? '#22d3ee' : boss.phase === 2 ? '#c084fc' : '#facc15';
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
+    ctx.strokeStyle = boss.shielded ? '#22d3ee' : boss.phase === 2 ? '#f43f5e' : '#facc15';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.roundRect(bx - 12, by - 22, barW + 24, 42, 12);
+    ctx.roundRect(bx - 14, by - 22, barW + 28, hasMoveBanner ? 62 : 44, 13);
     ctx.fill();
     ctx.stroke();
 
@@ -2570,25 +2306,51 @@ export function renderGame() {
     const phaseTag = boss.shielded
       ? ' • 🛡️ SHIELDED'
       : boss.phase === 2
-      ? ' • ⚡ PHASE 2 OVERLOAD'
+      ? ' • 🔥 PHASE 2 ENRAGED'
       : ' • PHASE 1';
     ctx.fillText(`👑 ${boss.name}${phaseTag}`, bx, by - 6);
 
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(bx, by + 1, barW, 12);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(`${Math.ceil(boss.hp)} / ${boss.maxHp} HP`, bx + barW, by - 6);
+
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by + 1, barW, 13, 6);
+    ctx.fill();
+
     const hpGrad = ctx.createLinearGradient(bx, 0, bx + barW, 0);
     if (boss.shielded) {
       hpGrad.addColorStop(0, '#06b6d4');
-      hpGrad.addColorStop(1, '#38bdf8');
+      hpGrad.addColorStop(1, '#67e8f9');
     } else if (boss.phase === 2) {
       hpGrad.addColorStop(0, '#a855f7');
-      hpGrad.addColorStop(1, '#f43f5e');
+      hpGrad.addColorStop(0.5, '#f43f5e');
+      hpGrad.addColorStop(1, '#fb923c');
     } else {
       hpGrad.addColorStop(0, '#ef4444');
-      hpGrad.addColorStop(1, '#f59e0b');
+      hpGrad.addColorStop(1, '#facc15');
     }
     ctx.fillStyle = hpGrad;
-    ctx.fillRect(bx + 1, by + 2, Math.max(0, (barW - 2) * (boss.hp / boss.maxHp)), 10);
+    const fillW = Math.max(0, (barW - 2) * (boss.hp / boss.maxHp));
+    if (fillW > 2) {
+      ctx.beginPath();
+      ctx.roundRect(bx + 1, by + 2, fillW, 11, 5);
+      ctx.fill();
+    }
+
+    // 50% Phase 2 threshold notch
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(bx + barW * 0.5 - 1, by + 1, 2.5, 13);
+
+    // Live Boss Move Telegraph / Execution Pill
+    if (hasMoveBanner) {
+      ctx.textAlign = 'center';
+      ctx.font = '900 11px "Segoe UI", sans-serif';
+      ctx.fillStyle = boss.movePhase === 'telegraph' ? '#fde047' : '#fb7185';
+      const prefix = boss.movePhase === 'telegraph' ? '⚠️ INCOMING: ' : '💥 ACTIVE: ';
+      ctx.fillText(`${prefix}${boss.moveName}`, bx + barW * 0.5, by + 31);
+    }
     ctx.restore();
   }
 
@@ -2607,6 +2369,684 @@ export function renderGame() {
   }
 
   ctx.restore();
+}
+
+/* =========================================================================
+   REVAMPED 4-SAGA BOSS FIGHT SYSTEM (3 TELEGRAPHED DODGEABLE MOVES EACH)
+   ========================================================================= */
+const BOSS_MOVE_NAMES = {
+  4: ['TRACTOR BEAM SWEEP', 'ORBITAL PLASMA STRIKE', 'PLASMA NOVA FAN'],
+  10: ['SEISMIC GROUND SLAM', 'MAGMA BOULDER RAIN', 'LAVA FISSURE GEYSERS'],
+  15: ['OMEGA SWEEP LASER', 'HOLO-SHIELD BARRAGE', 'EMP ORBITAL GRID'],
+  20: ['VOID METEOR STORM', 'ABYSSAL RIFT CURTAIN', 'SINGULARITY NOVA BLAST']
+};
+
+function updateBossFight(boss, cfg, groundY, pRect, dt, elapsed) {
+  const bossNear = Math.abs(boss.x - player.x) < 960;
+  if (bossNear) triggerBanterOnce(`lv${cfg.lv}_boss`);
+
+  // Phase 2 Overload at <= 50% HP
+  if (boss.phase === 1 && boss.hp <= boss.maxHp * 0.5) {
+    boss.phase = 2;
+    engineState.shakeTimer = 0.55;
+    engineState.hitStop = 0.06;
+    vibrate(110);
+    audio.sfx('krakoom');
+    spawnExplosion(boss.x, boss.y, 175);
+    spawnRing(boss.x, boss.y, 260, '#f43f5e', 0.55);
+    spawnPopup(boss.x, boss.y - 72, 'PHASE 2 ENRAGED!', '#f43f5e', 1.35);
+
+    if (cfg.lv === 4) {
+      [-150, 150].forEach((dx, i) => {
+        engineState.enemies.push({
+          x: boss.x + dx,
+          y: boss.y + 40,
+          w: 88,
+          h: 88,
+          vx: -115,
+          flying: true,
+          baseY: groundY - 190 - i * 30,
+          hp: 45,
+          maxHp: 45,
+          spriteIdx: 2 + i,
+          shootCd: 0.9 + i * 0.4
+        });
+      });
+      showRadioBanter({ heroId: 'cody', tag: 'PHASE 2 • MOTHERSHIP', text: 'Mothership deploying interceptor UFOs—watch the orbital strikes!' });
+    } else if (cfg.lv === 10) {
+      showRadioBanter({ heroId: 'scooby', tag: 'PHASE 2 • MEGA-TREMOR', text: 'Woof! Massive quake surge—dodge the lava geysers and shockwaves!' });
+    } else if (cfg.lv === 15) {
+      showRadioBanter({ heroId: 'megan', tag: 'PHASE 2 • OMEGA CORE', text: 'Omega Core overcharging! Jump the sweep laser and watch the EMP grid!' });
+    } else if (cfg.lv === 20) {
+      showRadioBanter({ heroId: 'all', tag: 'PHASE 2 • RIFT CLOSING', text: 'The Abyssal Rift is surging! Escape its gravity pull before Nova Blast!' });
+    }
+  }
+
+  boss.facing = player.x < boss.x ? -1 : 1;
+  if (boss.recoilTimer > 0) boss.recoilTimer = Math.max(0, boss.recoilTimer - dt);
+  if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
+  boss.riftAngle = (boss.riftAngle || 0) + dt * (boss.phase === 2 ? 3.6 : 1.7);
+  boss.yOffset = boss.yOffset || 0;
+  boss.zones = boss.zones || [];
+
+  // Default hover patrol (modified during specific boss moves)
+  const isP2 = boss.phase === 2;
+  let moveSpd = isP2 ? 195 : 135;
+  if (cfg.lv === 4 && boss.moveIdx === 0 && boss.movePhase === 'execute') moveSpd = isP2 ? 290 : 225;
+  if (boss.movePhase === 'telegraph' && ((cfg.lv === 10 && boss.moveIdx === 0) || (cfg.lv === 15 && boss.moveIdx === 0) || (cfg.lv === 20 && boss.moveIdx === 2))) {
+    moveSpd = 35;
+  }
+  boss.x += boss.dir * moveSpd * dt;
+  const arenaMin = cfg.length - 620;
+  const arenaMax = cfg.length - 110;
+  if (boss.x < arenaMin) boss.dir = 1;
+  if (boss.x > arenaMax) boss.dir = -1;
+
+  // Reset per-frame transient flags
+  boss.beamActive = false;
+  boss.beamWarn = false;
+  boss.shielded = false;
+  boss.laserWarn = false;
+  boss.laserActive = false;
+  boss.novaWarn = false;
+  boss.novaRadius = 0;
+
+  // Smoothly return yOffset toward 0 unless slamming
+  if (!(cfg.lv === 10 && boss.moveIdx === 0 && boss.movePhase !== 'idle')) {
+    boss.yOffset += (0 - boss.yOffset) * Math.min(1, dt * 6);
+  }
+
+  if (!bossNear) return;
+
+  // 3-Move State Machine: idle -> telegraph -> execute -> next move
+  const names = BOSS_MOVE_NAMES[cfg.lv] || BOSS_MOVE_NAMES[4];
+  boss.movePhase = boss.movePhase || 'idle';
+  boss.moveIdx = boss.moveIdx ?? 0;
+  boss.moveTimer = (boss.moveTimer ?? 1.0) - dt;
+  boss.moveName = names[boss.moveIdx % 3];
+
+  if (boss.movePhase === 'idle') {
+    boss.zones = [];
+    if (boss.moveTimer <= 0) {
+      boss.movePhase = 'telegraph';
+      boss.moveTimer = isP2 ? 0.8 : 1.0;
+      boss.moveExecuted = false;
+      boss.subBurstTimer = 0;
+      boss.laserAngle = Math.atan2(groundY - 24 - boss.y, player.x - 160 - boss.x);
+      spawnPopup(boss.x, boss.y - boss.h * 0.65, `⚠️ ${boss.moveName}!`, '#fde047', 1.05);
+
+      // Setup ground strike zones during telegraph so player has full 0.8–1.0s to reposition!
+      if ((cfg.lv === 4 && boss.moveIdx === 1) || (cfg.lv === 10 && boss.moveIdx === 2) || (cfg.lv === 15 && boss.moveIdx === 2)) {
+        const count = isP2 ? 5 : 4;
+        const baseX = Math.max(arenaMin - 80, player.x - 240);
+        const spacing = 165;
+        const jitter = (Math.random() - 0.5) * 35;
+        boss.zones = [];
+        for (let i = 0; i < count; i++) {
+          boss.zones.push({
+            x: baseX + i * spacing + jitter,
+            w: 66,
+            kind: cfg.lv === 4 ? 'plasma_pillar' : cfg.lv === 10 ? 'lava_geyser' : 'emp_pillar',
+            active: false
+          });
+        }
+      }
+    }
+  } else if (boss.movePhase === 'telegraph') {
+    // Telegraph visuals & wind-up physics
+    if (cfg.lv === 4 && boss.moveIdx === 0) boss.beamWarn = true;
+    if (cfg.lv === 10 && boss.moveIdx === 0) {
+      boss.yOffset += (-62 - boss.yOffset) * Math.min(1, dt * 5);
+    }
+    if (cfg.lv === 15 && boss.moveIdx === 0) {
+      boss.laserWarn = true;
+    }
+    if (cfg.lv === 15 && boss.moveIdx === 1) {
+      boss.shielded = true;
+    }
+    if (cfg.lv === 20 && boss.moveIdx === 2) {
+      boss.novaWarn = true;
+      const frac = 1 - Math.max(0, boss.moveTimer) / (isP2 ? 0.8 : 1.0);
+      boss.novaRadius = 60 + frac * 220;
+      // Gentle singularity gravity pull toward boss during telegraph—player must sprint/dash away!
+      const dx = boss.x - player.x;
+      if (Math.abs(dx) < 360 && player.dashTimer <= 0) {
+        player.x += Math.sign(dx) * 145 * dt;
+      }
+    }
+
+    if (boss.moveTimer <= 0) {
+      boss.movePhase = 'execute';
+      boss.moveTimer =
+        (cfg.lv === 15 && boss.moveIdx === 1)
+          ? (isP2 ? 2.1 : 2.5)
+          : (cfg.lv === 4 && boss.moveIdx === 0) || (cfg.lv === 15 && boss.moveIdx === 0)
+          ? (isP2 ? 1.55 : 1.8)
+          : 1.25;
+      boss.moveExecuted = false;
+      boss.subBurstTimer = 0;
+    }
+  } else if (boss.movePhase === 'execute') {
+    // ---------------- LV 4: ALIEN MOTHERSHIP ----------------
+    if (cfg.lv === 4) {
+      if (boss.moveIdx === 0) {
+        // Move 1: Sweeping Green Tractor Beam
+        boss.beamActive = true;
+        const beamRect = { x: boss.x - 52, y: boss.y + 10, w: 104, h: Math.max(100, groundY - boss.y) };
+        if (rectsOverlap(pRect, beamRect)) {
+          damagePlayer(18, boss.x);
+          player.vy = -360;
+        }
+      } else if (boss.moveIdx === 1) {
+        // Move 2: Orbital Plasma Strikes on telegraphed ground markers
+        if (!boss.moveExecuted) {
+          boss.moveExecuted = true;
+          engineState.shakeTimer = 0.28;
+          audio.sfx('ufo');
+        }
+        boss.zones.forEach(z => {
+          z.active = true;
+          const zRect = { x: z.x - z.w * 0.42, y: 0, w: z.w * 0.84, h: groundY };
+          if (rectsOverlap(pRect, zRect)) damagePlayer(20, z.x);
+        });
+      } else {
+        // Move 3: Staggered 5-bolt Plasma Nova Fan
+        boss.subBurstTimer -= dt;
+        if (boss.subBurstTimer <= 0) {
+          boss.subBurstTimer = isP2 ? 0.5 : 0.65;
+          boss.recoilTimer = 0.22;
+          audio.sfx('ufo');
+          const ang = Math.atan2(player.y - 44 - boss.y, player.x - boss.x);
+          const fan = isP2 ? [-0.42, -0.21, 0, 0.21, 0.42] : [-0.32, -0.16, 0, 0.16, 0.32];
+          fan.forEach((off, idx) => {
+            engineState.projectiles.push({
+              x: boss.x,
+              y: boss.y + 24,
+              vx: Math.cos(ang + off) * 430,
+              vy: Math.sin(ang + off) * 430,
+              friendly: false,
+              life: 2.5,
+              style: idx % 2 === 0 ? 'plasma' : 'laser',
+              color: idx % 2 === 0 ? '#4ade80' : '#c084fc',
+              accent: '#fef08a',
+              size: 1.25
+            });
+          });
+          spawnParticles(boss.x, boss.y + 24, '#4ade80', 10);
+        }
+      }
+    }
+
+    // ---------------- LV 10: CATACLYSM MEGA-TREMOR ----------------
+    else if (cfg.lv === 10) {
+      if (boss.moveIdx === 0) {
+        // Move 1: Seismic Ground Slam + twin low shockwaves
+        boss.yOffset += (70 - boss.yOffset) * Math.min(1, dt * 16);
+        if (!boss.moveExecuted) {
+          boss.moveExecuted = true;
+          engineState.shakeTimer = 0.45;
+          vibrate(65);
+          audio.sfx('kraaak');
+          spawnExplosion(boss.x, groundY - 22, 145);
+          spawnRing(boss.x, groundY - 12, 230, '#f97316', 0.45);
+          [-1, 1].forEach(dir => {
+            engineState.projectiles.push({
+              x: boss.x + dir * 32,
+              y: groundY - 22,
+              vx: dir * (isP2 ? 460 : 370),
+              vy: 0,
+              friendly: false,
+              life: 2.4,
+              style: 'magma',
+              color: '#f97316',
+              accent: '#fef08a',
+              size: 1.45
+            });
+          });
+        }
+      } else if (boss.moveIdx === 1) {
+        // Move 2: Magma Boulder Rain from the sky
+        if (!boss.moveExecuted) {
+          boss.moveExecuted = true;
+          audio.sfx('kraaak');
+          const count = isP2 ? 5 : 4;
+          for (let b = 0; b < count; b++) {
+            const tx = player.x + (b - (count - 1) * 0.5) * 155 + 40;
+            const startX = tx + 110;
+            const vx = -80;
+            const vy = 350;
+            engineState.meteors.push({
+              x: startX,
+              y: -45 - b * 65,
+              targetX: tx,
+              landX: startX + vx * ((groundY - 12 + 45 + b * 65) / vy),
+              groundY,
+              vx,
+              vy,
+              size: 58,
+              alive: true
+            });
+          }
+        }
+      } else {
+        // Move 3: Pyroclastic Lava Fissure Geysers erupting on marked road cracks
+        if (!boss.moveExecuted) {
+          boss.moveExecuted = true;
+          engineState.shakeTimer = 0.32;
+          audio.sfx('krakoom');
+        }
+        boss.zones.forEach(z => {
+          z.active = true;
+          const zRect = { x: z.x - z.w * 0.42, y: groundY - 260, w: z.w * 0.84, h: 260 };
+          if (rectsOverlap(pRect, zRect)) damagePlayer(20, z.x);
+        });
+      }
+    }
+
+    // ---------------- LV 15: OMEGA AI CORE ----------------
+    else if (cfg.lv === 15) {
+      if (boss.moveIdx === 0) {
+        // Move 1: Sweeping Crimson Hyper-Laser across the arena
+        boss.laserActive = true;
+        boss.laserAngle += (boss.facing > 0 ? -0.42 : 0.42) * dt;
+        const bx0 = boss.x;
+        const by0 = boss.y + 10;
+        const bx1 = bx0 + Math.cos(boss.laserAngle) * 760;
+        const by1 = by0 + Math.sin(boss.laserAngle) * 760;
+        // Point-to-segment distance check against hero center
+        const px = player.x;
+        const py = player.y - player.h * 0.5;
+        const ldx = bx1 - bx0;
+        const ldy = by1 - by0;
+        const tProj = Math.max(0, Math.min(1, ((px - bx0) * ldx + (py - by0) * ldy) / Math.max(1, ldx * ldx + ldy * ldy)));
+        const dist = Math.hypot(px - (bx0 + tProj * ldx), py - (by0 + tProj * ldy));
+        if (dist < 28) damagePlayer(20, boss.x);
+      } else if (boss.moveIdx === 1) {
+        // Move 2: Hexagonal Holo-Shield Dome + Rapid Lightning Barrage
+        boss.shielded = true;
+        boss.subBurstTimer -= dt;
+        if (boss.subBurstTimer <= 0) {
+          boss.subBurstTimer = isP2 ? 0.52 : 0.72;
+          boss.recoilTimer = 0.18;
+          audio.sfx('attack');
+          const ang = Math.atan2(player.y - 44 - boss.y, player.x - boss.x);
+          [-0.22, 0, 0.22].forEach(off => {
+            engineState.projectiles.push({
+              x: boss.x,
+              y: boss.y + 16,
+              vx: Math.cos(ang + off) * 480,
+              vy: Math.sin(ang + off) * 480,
+              friendly: false,
+              life: 2.3,
+              style: 'lightning',
+              color: '#22d3ee',
+              accent: '#ecfeff',
+              size: 1.2
+            });
+          });
+        }
+      } else {
+        // Move 3: EMP Orbital Grid Strikes
+        if (!boss.moveExecuted) {
+          boss.moveExecuted = true;
+          engineState.shakeTimer = 0.28;
+          audio.sfx('ufo');
+        }
+        boss.zones.forEach(z => {
+          z.active = true;
+          const zRect = { x: z.x - z.w * 0.42, y: 0, w: z.w * 0.84, h: groundY };
+          if (rectsOverlap(pRect, zRect)) damagePlayer(20, z.x);
+        });
+      }
+    }
+
+    // ---------------- LV 20: ABYSSAL OVERLORD ----------------
+    else if (cfg.lv === 20) {
+      if (boss.moveIdx === 0) {
+        // Move 1: Void Meteor Storm
+        if (!boss.moveExecuted) {
+          boss.moveExecuted = true;
+          audio.sfx('krakoom');
+          const count = isP2 ? 6 : 5;
+          for (let m = 0; m < count; m++) {
+            const tx = player.x + (m - (count - 1) * 0.5) * 145 + 60;
+            const startX = tx + 160;
+            const vx = -140;
+            const vy = 350;
+            engineState.meteors.push({
+              x: startX,
+              y: -50 - m * 60,
+              targetX: tx,
+              landX: startX + vx * ((groundY - 12 + 50 + m * 60) / vy),
+              groundY,
+              vx,
+              vy,
+              size: 62,
+              alive: true
+            });
+          }
+        }
+      } else if (boss.moveIdx === 1) {
+        // Move 2: Staggered Abyssal Rift Curtain (low ground wave + mid-air spread fan)
+        boss.subBurstTimer -= dt;
+        if (boss.subBurstTimer <= 0) {
+          boss.subBurstTimer = isP2 ? 0.55 : 0.7;
+          boss.recoilTimer = 0.22;
+          audio.sfx('ufo');
+          // Low ground wave to jump over
+          engineState.projectiles.push({
+            x: boss.x,
+            y: groundY - 24,
+            vx: boss.facing * 430,
+            vy: 0,
+            friendly: false,
+            life: 2.5,
+            style: 'void',
+            color: '#c084fc',
+            accent: '#f5d0fe',
+            size: 1.4
+          });
+          // High aimed fan
+          const ang = Math.atan2(player.y - 54 - boss.y, player.x - boss.x);
+          const fan = isP2 ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.24, 0, 0.24];
+          fan.forEach(off => {
+            engineState.projectiles.push({
+              x: boss.x,
+              y: boss.y + 18,
+              vx: Math.cos(ang + off) * 440,
+              vy: Math.sin(ang + off) * 440,
+              friendly: false,
+              life: 2.5,
+              style: 'void',
+              color: '#a855f7',
+              accent: '#f5d0fe',
+              size: 1.25
+            });
+          });
+        }
+      } else {
+        // Move 3: Singularity Nova Blast detonation!
+        if (!boss.moveExecuted) {
+          boss.moveExecuted = true;
+          engineState.shakeTimer = 0.5;
+          vibrate(90);
+          audio.sfx('krakoom');
+          spawnRing(boss.x, boss.y, 290, '#c084fc', 0.55);
+          spawnRing(boss.x, boss.y, 240, '#f43f5e', 0.45);
+          spawnExplosion(boss.x, boss.y, 210);
+          const dist = Math.hypot(player.x - boss.x, player.y - 42 - boss.y);
+          if (dist < 280) damagePlayer(26, boss.x);
+        }
+      }
+    }
+
+    if (boss.moveTimer <= 0) {
+      boss.movePhase = 'idle';
+      boss.moveIdx = (boss.moveIdx + 1) % 3;
+      boss.moveTimer = isP2 ? 0.85 : 1.15;
+      boss.zones = [];
+    }
+  }
+}
+
+function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
+  const bossHoverY = boss.y + (boss.yOffset || 0) + Math.sin(elapsed * 3.2) * 10;
+  const bossBank = Math.sin(elapsed * 2.4) * 0.06;
+  const bossRecoil = boss.recoilTimer > 0 ? boss.recoilTimer / 0.22 : 0;
+  const bossFacing = boss.facing || (player.x < boss.x ? -1 : 1);
+  const isP2 = boss.phase === 2;
+
+  // 1. Boss Ground Strike Zones (Orbital Plasma / Lava Geysers / EMP Grid Pillars)
+  if (boss.zones && boss.zones.length > 0) {
+    boss.zones.forEach(z => {
+      ctx.save();
+      const col = z.kind === 'plasma_pillar' ? '#4ade80' : z.kind === 'lava_geyser' ? '#f97316' : '#22d3ee';
+      const hot = z.kind === 'plasma_pillar' ? '#dcfce7' : z.kind === 'lava_geyser' ? '#fef08a' : '#ecfeff';
+      if (!z.active) {
+        // Flashing warning reticle on road
+        const blink = Math.floor(elapsed * 16) % 2 === 0;
+        ctx.strokeStyle = blink ? hot : col;
+        ctx.fillStyle = z.kind === 'lava_geyser' ? 'rgba(249, 115, 22, 0.28)' : z.kind === 'emp_pillar' ? 'rgba(34, 211, 238, 0.25)' : 'rgba(74, 222, 128, 0.25)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(z.x, groundY + 2, z.w * 0.55, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([7, 7]);
+        ctx.beginPath();
+        ctx.moveTo(z.x, z.kind === 'lava_geyser' ? groundY - 120 : 0);
+        ctx.lineTo(z.x, groundY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = blink ? '#fde047' : col;
+        ctx.font = '900 18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠', z.x, groundY - 16);
+      } else {
+        // Active blazing column!
+        ctx.globalCompositeOperation = 'lighter';
+        const topY = z.kind === 'lava_geyser' ? groundY - 265 : 0;
+        const colH = groundY - topY + 6;
+        const grad = ctx.createLinearGradient(z.x - z.w * 0.5, 0, z.x + z.w * 0.5, 0);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(0.25, col);
+        grad.addColorStop(0.5, hot);
+        grad.addColorStop(0.75, col);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(z.x - z.w * 0.58, topY, z.w * 1.16, colH);
+        ctx.beginPath();
+        ctx.ellipse(z.x, groundY + 2, z.w * 0.85, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+  }
+
+  // 2. Dramatic Boss-Specific Background Aura & Special Move Beams
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const auraCol =
+    cfg.lv === 4
+      ? isP2 ? 'rgba(217, 70, 239, 0.34)' : 'rgba(74, 222, 128, 0.28)'
+      : cfg.lv === 10
+      ? 'rgba(249, 115, 22, 0.32)'
+      : cfg.lv === 15
+      ? isP2 ? 'rgba(244, 63, 94, 0.34)' : 'rgba(34, 211, 238, 0.3)'
+      : 'rgba(168, 85, 247, 0.38)';
+  const aR = boss.w * (isP2 ? 0.95 : 0.78) + Math.sin(elapsed * 6) * 14;
+  const aGrad = ctx.createRadialGradient(boss.x, bossHoverY, 12, boss.x, bossHoverY, aR);
+  aGrad.addColorStop(0, auraCol);
+  aGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = aGrad;
+  ctx.beginPath();
+  ctx.arc(boss.x, bossHoverY, aR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Lv 4 Sweeping Tractor Beam
+  if (cfg.lv === 4 && (boss.beamWarn || boss.beamActive)) {
+    const beamH = Math.max(140, viewH - bossHoverY);
+    ctx.save();
+    if (boss.beamActive) {
+      ctx.globalCompositeOperation = 'lighter';
+      const bgGrad = ctx.createLinearGradient(boss.x, bossHoverY + 10, boss.x, bossHoverY + beamH);
+      bgGrad.addColorStop(0, 'rgba(134, 239, 172, 0.9)');
+      bgGrad.addColorStop(0.5, 'rgba(34, 197, 94, 0.55)');
+      bgGrad.addColorStop(1, 'rgba(34, 197, 94, 0.15)');
+      ctx.fillStyle = bgGrad;
+      ctx.beginPath();
+      ctx.moveTo(boss.x - 36, bossHoverY + 16);
+      ctx.lineTo(boss.x + 36, bossHoverY + 16);
+      ctx.lineTo(boss.x + 86, bossHoverY + beamH);
+      ctx.lineTo(boss.x - 86, bossHoverY + beamH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.fillRect(boss.x - 14, bossHoverY + 16, 28, beamH);
+    } else if (Math.floor(elapsed * 18) % 2 === 0) {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(boss.x - 24, bossHoverY + 16);
+      ctx.lineTo(boss.x - 62, groundY);
+      ctx.moveTo(boss.x + 24, bossHoverY + 16);
+      ctx.lineTo(boss.x + 62, groundY);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Lv 15 Counter-Rotating Holographic Energy Rings & Sweeping Crimson Hyper-Laser
+  if (cfg.lv === 15) {
+    ctx.save();
+    ctx.translate(boss.x, bossHoverY);
+    ctx.strokeStyle = isP2 ? 'rgba(244, 63, 94, 0.75)' : 'rgba(34, 211, 238, 0.72)';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([22, 14]);
+    ctx.rotate(elapsed * 1.8);
+    ctx.beginPath();
+    ctx.arc(0, 0, boss.w * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.rotate(-elapsed * 3.8);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.6)';
+    ctx.setLineDash([12, 18]);
+    ctx.beginPath();
+    ctx.arc(0, 0, boss.w * 0.74, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    if (boss.laserWarn || boss.laserActive) {
+      const ang = boss.laserAngle ?? Math.PI * 0.75;
+      const ex = boss.x + Math.cos(ang) * 760;
+      const ey = bossHoverY + 10 + Math.sin(ang) * 760;
+      ctx.save();
+      if (boss.laserActive) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.shadowColor = '#f43f5e';
+        ctx.shadowBlur = 24;
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+        ctx.lineWidth = 26;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(boss.x, bossHoverY + 10);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 8;
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = Math.floor(elapsed * 20) % 2 === 0 ? '#fde047' : '#f43f5e';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.moveTo(boss.x, bossHoverY + 10);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Lv 10 Wrecked Mothership billowing crash smoke & volcanic hull arcs
+  if (cfg.lv === 10) {
+    ctx.save();
+    ctx.translate(boss.x, bossHoverY);
+    for (let i = 0; i < 5; i++) {
+      const sf = (elapsed * 0.9 + i * 0.2) % 1;
+      const sx = (i % 2 === 0 ? -48 : 42) + Math.sin(elapsed * 2 + i) * 16;
+      const sy = -28 - sf * 84;
+      ctx.fillStyle = `rgba(30, 41, 59, ${(1 - sf) * 0.68})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 14 + sf * 24, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Lv 20 Abyssal Overlord Spinning Rift Vortex + Singularity Nova Warning Ring
+  if (cfg.lv === 20) {
+    const vortex = getMappedSprite(sagaMap.riftVortex);
+    ctx.save();
+    ctx.translate(boss.x, bossHoverY);
+    ctx.rotate(boss.riftAngle || 0);
+    const vScale = isP2 ? 1.95 : 1.5;
+    if (vortex) {
+      ctx.globalAlpha = isP2 ? 0.95 : 0.72;
+      ctx.drawImage(vortex, -boss.w * vScale * 0.5, -boss.w * vScale * 0.5, boss.w * vScale, boss.w * vScale);
+    }
+    ctx.restore();
+
+    if (boss.novaWarn && boss.novaRadius > 10) {
+      ctx.save();
+      ctx.strokeStyle = Math.floor(elapsed * 18) % 2 === 0 ? '#f43f5e' : '#e879f9';
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.18)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(boss.x, bossHoverY, boss.novaRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 3. Main Boss Sprite (with banking, recoil, Phase 2 glow, and Lv 4 pulsing saucer rim lights!)
+  const bossSlice = getMappedSprite(sagaMap.boss);
+  ctx.save();
+  ctx.translate(boss.x + (boss.hitFlash > 0 ? (Math.random() - 0.5) * 9 : 0), bossHoverY - bossRecoil * 6);
+  ctx.scale(bossFacing, 1);
+  ctx.rotate(bossBank - bossRecoil * 0.08);
+  if (bossSlice) {
+    ctx.drawImage(bossSlice, -boss.w * 0.6, -boss.h * 0.6, boss.w * 1.2, boss.h * 1.2);
+  } else {
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, boss.w * 0.5, boss.h * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Lv 4 animated rotating rim lights along the Mothership saucer hull
+  if (cfg.lv === 4) {
+    const lightCols = ['#4ade80', '#38bdf8', '#facc15', '#f472b6'];
+    for (let li = 0; li < 6; li++) {
+      const lx = -boss.w * 0.42 + (li / 5) * (boss.w * 0.84);
+      const ly = Math.sin((li / 5) * Math.PI) * 14 + 4;
+      const col = lightCols[(li + Math.floor(elapsed * 6)) % lightCols.length];
+      ctx.fillStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+  }
+
+  if (boss.hitFlash > 0) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, boss.w * 0.52, boss.h * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 4. Lv 15 Omega AI Core Cycling Cyan Holo-Shield Dome
+  if (boss.shielded) {
+    const shieldSprite = getMappedSprite(sagaMap.bossShield);
+    ctx.save();
+    ctx.globalAlpha = 0.72 + Math.sin(elapsed * 12) * 0.14;
+    if (shieldSprite) {
+      ctx.drawImage(shieldSprite, boss.x - boss.w * 0.78, bossHoverY - boss.h * 0.72, boss.w * 1.56, boss.h * 1.44);
+    }
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(boss.x, bossHoverY, boss.w * 0.68, boss.h * 0.62, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 /* =========================================================================

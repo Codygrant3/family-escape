@@ -225,9 +225,10 @@ export function generateLevelEntities(cfg, groundY) {
     segIdx++;
   }
 
-  // End-of-stage Boss if applicable (imposing foreground perspective scale)
+  // End-of-stage Boss if applicable (+30% stronger HP + 3-move boss attack sequencer)
   if (cfg.boss) {
     const bossScale = cfg.saga === 1 || cfg.saga === 2 ? 1.54 : 1.3;
+    const baseHp = Math.round((260 + cfg.saga * 90) * 1.3);
     boss = {
       name: cfg.bossName,
       saga: cfg.saga,
@@ -235,12 +236,18 @@ export function generateLevelEntities(cfg, groundY) {
       y: cfg.saga === 1 || cfg.saga === 2 ? groundY - 225 : groundY - 210,
       w: Math.round(150 * bossScale),
       h: Math.round(95 * bossScale),
-      hp: 260 + cfg.saga * 90,
-      maxHp: 260 + cfg.saga * 90,
+      hp: baseHp,
+      maxHp: baseHp,
       dir: -1,
       shootTimer: 1.2,
       phase: 1,
-      riftAngle: 0
+      riftAngle: 0,
+      moveIdx: 0,
+      movePhase: 'idle',
+      moveTimer: 1.0,
+      moveName: '',
+      yOffset: 0,
+      zones: []
     };
   }
 
