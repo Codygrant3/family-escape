@@ -634,8 +634,9 @@ export const SPRITE_MAP = {
       { sheet: 'saga2_terrain', idx: 7 }  // Wooden trestle
     ],
     crumble: { sheet: 'saga2_terrain', idx: 5 }, // Shattered overpass slab
-    raft: { sheet: 'saga2_hazards', idx: 6 },    // Orange rescue raft
-    hydrant: { sheet: 'saga2_hazards', idx: 3 }, // Bursting fire hydrant
+    raft: { sheet: 'saga2_hazards', idx: 6 },       // Orange rescue raft
+    hydrant: { sheet: 'saga2_hazards', idx: 3 },    // Bursting fire hydrant (fallback)
+    hydrantBody: { sheet: 'saga1_props', idx: 5 },  // Clean red hydrant body for animated water spray & puddle
     fissure: { sheet: 'saga2_hazards', idx: 0 }, // Magma fissure
     obstacles: [
       { sheet: 'saga2_hazards', idx: 1 }, // Fallen utility pole

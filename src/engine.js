@@ -1318,6 +1318,8 @@ export function update(dt) {
       continue;
     }
 
+    if (h.boostTimer > 0) h.boostTimer = Math.max(0, h.boostTimer - dt);
+
     const hRect = { x: h.x - h.w * 0.4, y: h.y - h.h * 0.85, w: h.w * 0.8, h: h.h * 0.85 };
     if (rectsOverlap(pRect, hRect)) {
       if (h.kind === 'hydrant') {
@@ -1325,6 +1327,9 @@ export function update(dt) {
         player.grounded = false;
         player.coyoteTimer = 0;
         player.jumps = Math.max(player.jumps, 1);
+        h.boostTimer = 0.55;
+        spawnParticles(h.x, h.y - h.h, '#38bdf8', 14);
+        spawnParticles(h.x, h.y - h.h, '#e0f2fe', 8);
         audio.sfx('jump');
       } else {
         damagePlayer(20, h.x);
@@ -1945,14 +1950,8 @@ export function renderGame() {
         ctx.fillStyle = pitColor;
         ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
       }
-    } else if (hz.kind === 'hydrant' && sagaMap.hydrant) {
-      const hydSprite = getMappedSprite(sagaMap.hydrant);
-      if (hydSprite) {
-        ctx.drawImage(hydSprite, hz.x - hz.w * 0.65, hz.y - hz.h * 1.25, hz.w * 1.3, hz.h * 1.25);
-      } else {
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(hz.x - hz.w * 0.4, hz.y - hz.h, hz.w * 0.8, hz.h);
-      }
+    } else if (hz.kind === 'hydrant') {
+      drawAnimatedHydrant(ctx, hz, sagaMap, elapsed);
     } else {
       const obsList = sagaMap.obstacles || [];
       const obsSprite = obsList.length > 0 ? getMappedSprite(obsList[(hz.spriteIdx || 0) % obsList.length]) : null;
@@ -2534,6 +2533,160 @@ export function renderGame() {
     ctx.fillStyle = '#facc15';
     ctx.fillText(label, cx, cy);
     ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/* =========================================================================
+   ANIMATED BURSTING FIRE HYDRANT (PRESSURIZED JET, DROPLETS & POOLING PUDDLE)
+   ========================================================================= */
+function drawAnimatedHydrant(ctx, hz, sagaMap, elapsed) {
+  const x = hz.x;
+  const y = hz.y;
+  const boost = hz.boostTimer > 0 ? hz.boostTimer / 0.55 : 0;
+  const phase = elapsed * 10 + x * 0.03;
+
+  ctx.save();
+
+  // 1. Shimmering pooled water on the road stretching right from the hydrant
+  const puddleCx = x + 46;
+  const puddleRx = 46 + Math.sin(elapsed * 2.8 + x) * 3.5 + boost * 8;
+  const puddleRy = 6.5 + Math.sin(elapsed * 3.4) * 0.9;
+  const pGrad = ctx.createRadialGradient(puddleCx - 4, y + 1, 4, puddleCx, y + 2, puddleRx);
+  pGrad.addColorStop(0, 'rgba(186, 230, 253, 0.92)');
+  pGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.84)');
+  pGrad.addColorStop(1, 'rgba(2, 132, 199, 0.58)');
+  ctx.fillStyle = pGrad;
+  ctx.beginPath();
+  ctx.ellipse(puddleCx, y + 2, puddleRx, puddleRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(12, 74, 110, 0.72)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Subtle smaller secondary puddle lobe pooling near the hydrant base
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(x + 4, y + 3, 22, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Specular water shimmer highlights along the puddle surface
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.72)';
+  const shimOff = Math.sin(elapsed * 4.5 + x) * 6;
+  ctx.beginPath();
+  ctx.ellipse(puddleCx + 14 + shimOff, y + 1.5, 11, 1.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Animated concentric splash ripples expanding outward from the stream impact point
+  const hitX = x + 50;
+  for (let r = 0; r < 3; r++) {
+    const rf = (elapsed * 1.45 + r / 3) % 1;
+    const rx = 6 + rf * 34;
+    const ry = 2 + rf * 5.2;
+    ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - rf) * 0.85})`;
+    ctx.lineWidth = 1.8 * (1 - rf) + 0.6;
+    ctx.beginPath();
+    ctx.ellipse(hitX, y + 1.5, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 2. Clean Red Fire Hydrant Body (subtle pressure rumble when spraying/boosting)
+  const vibX = Math.sin(elapsed * 42) * (0.6 + boost * 1.6);
+  const bodySprite = getMappedSprite(sagaMap.hydrantBody) || getMappedSprite(sagaMap.hydrant);
+  if (bodySprite) {
+    const bw = bodySprite.naturalWidth || bodySprite.width || 44;
+    const bh = bodySprite.naturalHeight || bodySprite.height || 54;
+    const targetH = 54;
+    const targetW = targetH * (bw / Math.max(1, bh));
+    ctx.drawImage(bodySprite, x - targetW * 0.5 + vibX, y - targetH + 3, targetW, targetH);
+  } else {
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(x - 11 + vibX, y - 42, 22, 42);
+    ctx.strokeRect(x - 11 + vibX, y - 42, 22, 42);
+  }
+
+  // 3. Animated Pressurized Water Jet arcing from the right nozzle into the puddle
+  const nozX = x + 10 + vibX;
+  const nozY = y - 28;
+  const ctrlX = x + 36 + Math.sin(phase) * 2.5;
+  const ctrlY = y - 41 + Math.cos(phase * 1.2) * 2.2;
+  const endX = hitX + Math.sin(phase * 0.9) * 3;
+  const endY = y + 1;
+
+  ctx.lineCap = 'round';
+  // Comic dark-ink outer edge of the stream
+  ctx.strokeStyle = 'rgba(12, 74, 110, 0.82)';
+  ctx.lineWidth = 11.5 + Math.sin(phase * 1.5) * 1.2;
+  ctx.beginPath();
+  ctx.moveTo(nozX, nozY);
+  ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
+  ctx.stroke();
+
+  // Bright cyan-blue water stream core
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 8.2 + Math.sin(phase * 1.5) * 1.1;
+  ctx.beginPath();
+  ctx.moveTo(nozX, nozY);
+  ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
+  ctx.stroke();
+
+  // Fast-scrolling white foam pressure streaks along the jet
+  ctx.strokeStyle = '#f0f9ff';
+  ctx.lineWidth = 3.2;
+  ctx.setLineDash([9, 10]);
+  ctx.lineDashOffset = -elapsed * 135;
+  ctx.beginPath();
+  ctx.moveTo(nozX, nozY - 1);
+  ctx.quadraticCurveTo(ctrlX, ctrlY - 1.5, endX, endY - 1);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Pulsing foam splash crown where the jet impacts the puddle
+  for (let s = 0; s < 5; s++) {
+    const sf = (elapsed * 3.8 + s * 0.21) % 1;
+    const ang = -Math.PI * 0.15 - (s / 4) * Math.PI * 0.7;
+    const dist = 4 + sf * 16;
+    const sx = endX + Math.cos(ang) * dist;
+    const sy = endY + Math.sin(ang) * dist - (1 - sf) * 2;
+    ctx.fillStyle = `rgba(224, 242, 254, ${(1 - sf) * 0.95})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.2 + (1 - sf) * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Looping flying water droplets arcing off the nozzle & stream
+  for (let d = 0; d < 6; d++) {
+    const df = (elapsed * 2.3 + d * 0.17) % 1;
+    const inv = 1 - df;
+    const dx = inv * inv * nozX + 2 * inv * df * (ctrlX + (d % 2 === 0 ? 7 : -4)) + df * df * (endX + (d - 2.5) * 8);
+    const dy = inv * inv * nozY + 2 * inv * df * (ctrlY - 6 - (d % 3) * 4) + df * df * (endY - 2);
+    ctx.fillStyle = d % 2 === 0 ? '#bae6fd' : '#38bdf8';
+    ctx.strokeStyle = '#0c4a6e';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 2.1 + (1 - df) * 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // 5. Vertical Geyser Surge when the hero bounces off the hydrant!
+  if (boost > 0) {
+    const geyserH = 96 * Math.sin(boost * Math.PI);
+    const gGrad = ctx.createLinearGradient(x, y - 44, x, y - 44 - geyserH);
+    gGrad.addColorStop(0, 'rgba(224, 242, 254, 0.95)');
+    gGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.8)');
+    gGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = gGrad;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y - 42);
+    ctx.lineTo(x + 10, y - 42);
+    ctx.lineTo(x + 22, y - 44 - geyserH);
+    ctx.lineTo(x - 22, y - 44 - geyserH);
+    ctx.closePath();
+    ctx.fill();
   }
 
   ctx.restore();
