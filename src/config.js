@@ -942,3 +942,79 @@ export const PHOTO_STICKERS = [
   { id: 'woof', text: 'WOOF!', bg: '#22c55e', fg: '#090d16' },
   { id: 'hero', text: 'HEROIC!', bg: '#a855f7', fg: '#ffffff' }
 ];
+
+/* =========================================================================
+   MID-LEVEL ELITE MINI-BOSS AMBUSHES (#6 — 1 Signature Elite Per Saga)
+   ========================================================================= */
+export const MINI_BOSS_DEFS = {
+  3: {
+    id: 'ufo_harvester',
+    lv: 3,
+    saga: 1,
+    name: 'UFO HARVESTER',
+    subtitle: 'Elite Saucer Sweeper',
+    hp: 195,
+    w: 146,
+    h: 96,
+    flying: true,
+    sprite: { sheet: 'saga1_enemies', idx: 4 },
+    color: '#4ade80',
+    score: 900
+  },
+  8: {
+    id: 'magma_brute',
+    lv: 8,
+    saga: 2,
+    name: 'MAGMA BRUTE',
+    subtitle: 'Volcanic Quake Enforcer',
+    hp: 245,
+    w: 118,
+    h: 132,
+    flying: false,
+    sprite: { sheet: 'saga2_hazards', idx: 2 },
+    color: '#f97316',
+    score: 1100
+  },
+  14: {
+    id: 'aegis_siege',
+    lv: 14,
+    saga: 3,
+    name: 'AEGIS SIEGE WALKER',
+    subtitle: 'Heavy Shielded Dreadnought',
+    hp: 295,
+    w: 132,
+    h: 120,
+    flying: false,
+    shieldHp: 70,
+    sprite: { sheet: 'saga3_enemies', idx: 2 },
+    color: '#22d3ee',
+    score: 1300
+  },
+  18: {
+    id: 'rift_stalker',
+    lv: 18,
+    saga: 4,
+    name: 'TWIN RIFT STALKER',
+    subtitle: 'Abyssal Void Twins',
+    hp: 190,
+    w: 108,
+    h: 116,
+    flying: true,
+    twin: true,
+    sprite: { sheet: 'saga4_enemies', idx: 2 },
+    color: '#c084fc',
+    score: 1500
+  }
+};
+
+/* =========================================================================
+   RESCUABLE MAPLE STREET NEIGHBORS & LOST PETS (#7 — Stasis Pods / Rubble)
+   ========================================================================= */
+export const RESCUE_NPCS = [
+  { id: 'dave', name: 'Neighbor Dave', icon: '🧑‍🔧', color: '#38bdf8', quote: 'Thanks! My lawnmower is STILL floating in a UFO beam!' },
+  { id: 'whiskers', name: 'Whiskers the Cat', icon: '🐱', color: '#f59e0b', quote: 'Meow! (Even I owe Scooby & Charlie a treat for that!)' },
+  { id: 'jenkins', name: 'Mrs. Jenkins', icon: '👵', color: '#ec4899', quote: 'Bless you! Take these fresh cookies—heal right up!' },
+  { id: 'coach', name: 'Coach Miller', icon: '🧢', color: '#22c55e', quote: 'Great hustle, Shep! Show those robots how Maple Street plays!' },
+  { id: 'biscuit', name: 'Puppy Biscuit', icon: '🐶', color: '#fb923c', quote: 'Yip-yap! (Brigitte is my hero!)' },
+  { id: 'maya', name: 'Barista Maya', icon: '☕', color: '#a855f7', quote: 'Double espresso Overdrive boost—on the house!' }
+];

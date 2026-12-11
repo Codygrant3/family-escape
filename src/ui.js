@@ -18,6 +18,7 @@ import {
   getSpentStars,
   getAvailableStars,
   getTotalCollectibles,
+  getExBossClearCount,
   isSkinUnlocked,
   getHeroSkin,
   isLevelUnlocked,
@@ -33,6 +34,8 @@ import {
   loadCustomLevels,
   deleteCustomLevel
 } from './levels.js';
+import { MINI_BOSS_DEFS, RESCUE_NPCS } from './config.js';
+import { renderOverworldMap } from './worldmap.js';
 import { initSandboxEditor } from './sandbox.js';
 import { audio } from './audio.js';
 import {
@@ -138,6 +141,7 @@ let activeLeaderboardTab = 'campaign';
 let activeJournalSaga = 1;
 let sandboxController = null;
 let lastCustomLevelDef = null;
+let missionsViewMode = 'road';
 
 function escHtml(str) {
   return String(str ?? '')
@@ -447,6 +451,9 @@ function updateSaveUI() {
 
   const hasProgress = save.highestLevel > 1 || save.bestScore > 0 || save.completedGame || totalStars > 0;
   const modesUnlocked = Boolean(save.completedGame || save.settings?.unlockAll);
+  const exMode = Boolean(save.settings?.exBossMode);
+  const exCrowns = typeof getExBossClearCount === 'function' ? getExBossClearCount(save) : 0;
+  const totalRescues = Math.max(0, Number(save.totalRescues) || 0);
   const earnedTrophies = Object.keys(save.achievements || {}).filter(id =>
     ACHIEVEMENTS.some(a => a.id === id)
   ).length;
@@ -487,9 +494,18 @@ function updateSaveUI() {
 
   if (bossRushBtn) {
     bossRushBtn.classList.toggle('locked', !modesUnlocked);
-    bossRushBtn.textContent = modesUnlocked ? '👑 Boss Rush' : '🔒 Boss Rush';
+    bossRushBtn.classList.toggle('ex-active', modesUnlocked && exMode);
+    if (!modesUnlocked) {
+      bossRushBtn.textContent = '🔒 Boss Rush';
+    } else if (exMode) {
+      bossRushBtn.innerHTML = '👑 <span class="ex-inline-tag">EX</span> Boss Rush';
+    } else {
+      bossRushBtn.textContent = '👑 Boss Rush';
+    }
     bossRushBtn.title = !modesUnlocked
       ? 'Locked — clear Level 20 (or enable Family Mode in Settings) to unlock Boss Rush!'
+      : exMode
+      ? `EX Boss Rush Mode ON — Phase 2 Enraged Bosses (+20% HP)!${save.bossRushBestTime != null ? ` Best Time: ${formatTime(save.bossRushBestTime)}` : ''}`
       : save.bossRushBestTime != null
       ? `Boss Rush — Best Time: ${formatTime(save.bossRushBestTime)}`
       : 'Fight all 4 Saga Bosses back-to-back on one health pool!';
@@ -508,9 +524,11 @@ function updateSaveUI() {
   if (statusEl) {
     const diff = DIFFICULTY_MODES[save.settings?.difficulty || 'family'] || DIFFICULTY_MODES.family;
     const unlockedTag = save.settings?.unlockAll ? '🔓 Family Mode' : `Lv ${save.highestLevel}/20`;
+    const rescueTag = totalRescues > 0 ? ` • 🧑‍🤝‍🧑 ${totalRescues}` : '';
+    const exTag = exMode ? ` • 🔥 EX ON (${exCrowns}/4)` : exCrowns > 0 ? ` • 👑 EX ${exCrowns}/4` : '';
     statusEl.textContent = hasProgress
-      ? `💾 ${unlockedTag} • ★ ${totalStars}/60 • 🦴 ${totalCollect}/60 • ${diff.icon} ${diff.name}${save.settings?.coopEnabled ? ' • 👥 2P' : ''}${save.completedGame ? ' • 🏆 Complete!' : ''}`
-      : `💾 ${diff.icon} ${diff.name}${save.settings?.coopEnabled ? ' • 👥 2P Co-Op' : ''} • Progress & stars save automatically.`;
+      ? `💾 ${unlockedTag} • ★ ${totalStars}/60 • 🦴 ${totalCollect}/60${rescueTag}${exTag} • ${diff.icon} ${diff.name}${save.settings?.coopEnabled ? ' • 👥 2P' : ''}${save.completedGame ? ' • 🏆 Complete!' : ''}`
+      : `💾 ${diff.icon} ${diff.name}${exMode ? ' • 🔥 EX Bosses' : ''}${save.settings?.coopEnabled ? ' • 👥 2P Co-Op' : ''} • Progress & stars save automatically.`;
   }
   if (contBtn) {
     contBtn.classList.toggle('hidden', !hasProgress);
@@ -676,6 +694,8 @@ function openScorecard(summary = {}, isDefeat = false) {
   const headlineEl = document.getElementById('sc-headline');
   const subEl = document.getElementById('sc-stage-sub');
   const starsRow = document.getElementById('sc-stars-row');
+  const exBadgeEl = document.getElementById('sc-ex-badge');
+  const rescueBannerEl = document.getElementById('sc-rescue-banner');
   const recordEl = document.getElementById('sc-record-banner');
   const pbSplitEl = document.getElementById('sc-pb-split');
   const statsGrid = document.getElementById('sc-stats-grid');
@@ -690,9 +710,12 @@ function openScorecard(summary = {}, isDefeat = false) {
   const skin = getHeroSkin(hero.id, save);
   const portrait = getHeroPortrait(hero.id);
 
+  const isExVictory = Boolean(summary.isExBoss) && !isDefeat;
+
   if (cover) {
     cover.classList.toggle('is-defeat', Boolean(isDefeat));
-    cover.style.setProperty('--saga-accent', isDefeat ? '#f43f5e' : sagaObj?.palette?.accent || '#4ade80');
+    cover.classList.toggle('is-ex-victory', isExVictory);
+    cover.style.setProperty('--saga-accent', isDefeat ? '#f43f5e' : isExVictory ? '#f59e0b' : sagaObj?.palette?.accent || '#4ade80');
   }
 
   if (issueTag) {
@@ -743,6 +766,31 @@ function openScorecard(summary = {}, isDefeat = false) {
       starsRow.innerHTML = [1, 2, 3]
         .map(n => `<span class="sc-star ${n <= earned ? 'lit' : ''}" data-star="${n}">★</span>`)
         .join('');
+    }
+  }
+
+  // EX Boss Crown Badge (#8)
+  if (exBadgeEl) {
+    exBadgeEl.textContent = '👑 EX BOSS CROWN EARNED!';
+    exBadgeEl.classList.toggle('hidden', !isExVictory);
+  }
+
+  // Maple Street Neighbor Rescues Banner (#7)
+  if (rescueBannerEl) {
+    const rescuesFound = Math.max(0, Number(summary.rescuesFound) || 0);
+    const rescuesTotal = Math.max(0, Number(summary.rescuesTotal) || 0);
+    rescueBannerEl.classList.remove('savior', 'neutral');
+    if (rescuesFound > 0) {
+      rescueBannerEl.classList.add('savior');
+      rescueBannerEl.textContent = `🧑‍🤝‍🧑 ${rescuesFound} Rescued • Neighborhood Savior!`;
+      rescueBannerEl.classList.remove('hidden');
+    } else if (mode === 'campaign' && rescuesTotal > 0) {
+      rescueBannerEl.classList.add('neutral');
+      rescueBannerEl.textContent = `🧑‍🤝‍🧑 0 Rescued`;
+      rescueBannerEl.classList.remove('hidden');
+    } else {
+      rescueBannerEl.textContent = '';
+      rescueBannerEl.classList.add('hidden');
     }
   }
 
@@ -898,22 +946,135 @@ function getMissionBackdropUrl(bgKey) {
   return slot ? slot.path : '';
 }
 
+function setMissionsViewMode(mode) {
+  missionsViewMode = mode === 'grid' ? 'grid' : 'road';
+  const roadBtn = document.getElementById('btn-map-view-road');
+  const gridBtn = document.getElementById('btn-map-view-grid');
+  const worldmapEl = document.getElementById('missions-worldmap');
+  const gridEl = document.getElementById('missions-grid');
+
+  if (roadBtn) {
+    roadBtn.classList.toggle('active', missionsViewMode === 'road');
+    roadBtn.setAttribute('aria-selected', missionsViewMode === 'road' ? 'true' : 'false');
+  }
+  if (gridBtn) {
+    gridBtn.classList.toggle('active', missionsViewMode === 'grid');
+    gridBtn.setAttribute('aria-selected', missionsViewMode === 'grid' ? 'true' : 'false');
+  }
+  if (worldmapEl) worldmapEl.classList.toggle('hidden', missionsViewMode !== 'road');
+  if (gridEl) gridEl.classList.toggle('hidden', missionsViewMode !== 'grid');
+
+  if (missionsViewMode === 'road' && worldmapEl) {
+    const save = refreshCachedSave();
+    const activeLv =
+      engineState.gameState === 'playing' || engineState.gameState === 'paused'
+        ? (LEVEL_CONFIGS[engineState.currentLevelIdx]?.lv || 0)
+        : 0;
+    renderOverworldMap(worldmapEl, {
+      save,
+      selectedHeroId: engineState.selectedHeroId,
+      currentLv: activeLv,
+      onSelectLevel: (lv, info) => {
+        if (info?.locked) {
+          audio.sfx('hit');
+          return;
+        }
+        closeMissionsModal();
+        audio.sfx('page');
+        launchSpecificLevel(lv);
+      }
+    });
+  }
+}
+
+function getMissionsNavTargets() {
+  if (missionsViewMode === 'road') {
+    return Array.from(document.querySelectorAll('#missions-worldmap .wm-node:not(.locked)'));
+  }
+  return Array.from(document.querySelectorAll('#missions-grid .mission-tile:not(.locked)'));
+}
+
+function applyMissionsFocus() {
+  const targets = getMissionsNavTargets();
+  clearGamepadFocus('#missions-overlay');
+  if (!targets.length) return;
+  missionFocusIdx = ((missionFocusIdx % targets.length) + targets.length) % targets.length;
+  const el = targets[missionFocusIdx];
+  el.classList.add('gp-focus');
+  if (missionsViewMode === 'road') {
+    const worldmapEl = document.getElementById('missions-worldmap');
+    worldmapEl?._previewMapNode?.(Number(el.dataset.lv));
+  } else {
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
 function renderMissionsModal() {
   const save = refreshCachedSave();
   const levelStars = save.levelStars || {};
   const levelScores = save.levelScores || {};
   const levelCollectibles = save.levelCollectibles || {};
+  const levelRescues = save.levelRescues || {};
+  const exBossClears = save.exBossClears || {};
+  const exBossMode = Boolean(save.settings?.exBossMode);
   const totalStars = getTotalStars(save);
   const totalCollect = getTotalCollectibles(save);
+  const totalRescues = Math.max(0, Number(save.totalRescues) || 0);
+  const exCrowns = typeof getExBossClearCount === 'function' ? getExBossClearCount(save) : 0;
+
   const totalEl = document.getElementById('missions-star-total');
+  const rescueEl = document.getElementById('missions-rescue-total');
+  const exToggleBtn = document.getElementById('btn-missions-ex-toggle');
+  const worldmapEl = document.getElementById('missions-worldmap');
   const gridEl = document.getElementById('missions-grid');
+  const roadBtn = document.getElementById('btn-map-view-road');
+  const gridBtn = document.getElementById('btn-map-view-grid');
 
   if (totalEl) totalEl.textContent = `★ ${totalStars}/60 • 🦴 ${totalCollect}/60`;
-  if (!gridEl) return;
+  if (rescueEl) rescueEl.textContent = `🧑‍🤝‍🧑 Rescued: ${totalRescues}`;
+  if (exToggleBtn) {
+    exToggleBtn.classList.toggle('active', exBossMode);
+    exToggleBtn.setAttribute('aria-pressed', exBossMode ? 'true' : 'false');
+    exToggleBtn.textContent = exBossMode
+      ? `🔥 EX Bosses: ON${exCrowns > 0 ? ` (${exCrowns}/4)` : ''}`
+      : `🔥 EX Bosses${exCrowns > 0 ? ` (${exCrowns}/4)` : ''}`;
+    exToggleBtn.title = exBossMode
+      ? `EX Boss Rematch Mode ON — Bosses start Phase 2 Enraged with +20% HP (${exCrowns}/4 EX Crowns earned)`
+      : `Enable EX Boss Rematch Mode for Phase 2 Enraged bosses & EX Crowns (${exCrowns}/4 earned)`;
+  }
+  if (roadBtn) {
+    roadBtn.classList.toggle('active', missionsViewMode === 'road');
+    roadBtn.setAttribute('aria-selected', missionsViewMode === 'road' ? 'true' : 'false');
+  }
+  if (gridBtn) {
+    gridBtn.classList.toggle('active', missionsViewMode === 'grid');
+    gridBtn.setAttribute('aria-selected', missionsViewMode === 'grid' ? 'true' : 'false');
+  }
+  if (worldmapEl) worldmapEl.classList.toggle('hidden', missionsViewMode !== 'road');
+  if (gridEl) gridEl.classList.toggle('hidden', missionsViewMode !== 'grid');
 
   const activeLv = engineState.gameState === 'playing' || engineState.gameState === 'paused'
     ? (LEVEL_CONFIGS[engineState.currentLevelIdx]?.lv || 0)
     : 0;
+
+  if (worldmapEl) {
+    renderOverworldMap(worldmapEl, {
+      save,
+      selectedHeroId: engineState.selectedHeroId,
+      currentLv: activeLv,
+      onSelectLevel: (lv, info) => {
+        if (info?.locked) {
+          audio.sfx('hit');
+          return;
+        }
+        closeMissionsModal();
+        audio.sfx('page');
+        launchSpecificLevel(lv);
+      }
+    });
+  }
+
+  if (!gridEl) return;
 
   gridEl.innerHTML = SAGAS.map(saga => {
     const sagaLevels = LEVEL_CONFIGS.filter(c => c.saga === saga.id);
@@ -932,6 +1093,9 @@ function renderMissionsModal() {
       const earned = levelStars[cfg.lv] || 0;
       const best = levelScores[cfg.lv] || 0;
       const foundBones = levelCollectibles[cfg.lv] || 0;
+      const foundRescues = levelRescues[cfg.lv] || 0;
+      const eliteDef = MINI_BOSS_DEFS[cfg.lv] || null;
+      const isExCleared = Boolean(exBossClears[String(cfg.lv)] || exBossClears[cfg.lv]);
       const starsHtml = [1, 2, 3]
         .map(n => `<span class="${n <= earned ? 'star-lit' : 'star-dim'}">★</span>`)
         .join('');
@@ -939,7 +1103,9 @@ function renderMissionsModal() {
       const tagHtml = !unlocked
         ? `<span class="mission-lock">🔒 LOCKED</span>`
         : cfg.boss
-        ? `<span class="mission-tag boss">👑 BOSS</span>`
+        ? `<span class="mission-tag ${isExCleared || exBossMode ? 'boss-ex' : 'boss'}">${isExCleared ? '👑 🔥 EX' : exBossMode ? '🔥 EX BOSS' : '👑 BOSS'}</span>`
+        : eliteDef
+        ? `<span class="mission-tag elite">⚔️ ELITE</span>`
         : chaserStr.includes('TSUNAMI')
         ? `<span class="mission-tag chase">🌊 CHASE</span>`
         : chaserStr
@@ -949,6 +1115,7 @@ function renderMissionsModal() {
         'mission-tile',
         earned > 0 ? 'completed' : '',
         cfg.lv === activeLv ? 'current-lv' : '',
+        cfg.boss && (exBossMode || isExCleared) && unlocked ? 'ex-boss-tile' : '',
         unlocked ? '' : 'locked'
       ].filter(Boolean).join(' ');
 
@@ -967,6 +1134,7 @@ function renderMissionsModal() {
       const metaParts = [];
       if (best > 0) metaParts.push(`BEST ${best}`);
       if (foundBones > 0) metaParts.push(`🦴 ${foundBones}/3`);
+      if (foundRescues > 0) metaParts.push(`🧑‍🤝‍🧑 ${foundRescues}`);
 
       return `
         <button class="${classes}" data-lv="${cfg.lv}" title="${title}" ${unlocked ? '' : 'aria-disabled="true"'}>
@@ -1013,15 +1181,21 @@ function renderMissionsModal() {
 }
 
 function openMissionsModal() {
+  missionsViewMode = 'road';
   renderMissionsModal();
   const modal = document.getElementById('missions-overlay');
   if (modal) modal.classList.remove('hidden');
+  const targets = getMissionsNavTargets();
+  const curEl = targets.findIndex(el => el.classList.contains('is-current') || el.classList.contains('current-lv'));
+  missionFocusIdx = curEl >= 0 ? curEl : Math.max(0, targets.length - 1);
+  if (activeInputDevice === 'xbox') applyMissionsFocus();
   audio.sfx('page');
 }
 
 function closeMissionsModal() {
   const modal = document.getElementById('missions-overlay');
   if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#missions-overlay');
 }
 
 /* =========================================================================
@@ -1121,6 +1295,8 @@ function syncSettingsUI() {
   const ghost = document.getElementById('set-ghost');
   const coop = document.getElementById('set-coop');
   const p2Row = document.getElementById('set-p2-hero-row');
+  const exBoss = document.getElementById('set-ex-boss');
+  const exBossRow = document.getElementById('setting-ex-boss-row');
   const unlock = document.getElementById('set-unlock');
 
   if (music) music.value = Math.round(s.musicVolume * 100);
@@ -1131,6 +1307,8 @@ function syncSettingsUI() {
   if (ghost) ghost.checked = s.showGhost !== false;
   if (coop) coop.checked = Boolean(s.coopEnabled);
   if (p2Row) p2Row.style.opacity = s.coopEnabled ? '1' : '0.62';
+  if (exBoss) exBoss.checked = Boolean(s.exBossMode);
+  if (exBossRow) exBossRow.classList.toggle('is-active', Boolean(s.exBossMode));
   if (unlock) unlock.checked = Boolean(s.unlockAll);
 
   const mv = document.getElementById('set-music-val');
@@ -1150,6 +1328,10 @@ function updateSetting(patch) {
   syncSettingsUI();
   updateDynamicInputPrompts();
   updateSaveUI();
+  const missionsEl = document.getElementById('missions-overlay');
+  if (missionsEl && !missionsEl.classList.contains('hidden')) {
+    renderMissionsModal();
+  }
   return next.settings;
 }
 
@@ -1191,6 +1373,7 @@ function bindSettingsUI() {
   bindToggle('set-checkpoint', 'checkpointRespawn');
   bindToggle('set-ghost', 'showGhost');
   bindToggle('set-coop', 'coopEnabled');
+  bindToggle('set-ex-boss', 'exBossMode');
   bindToggle('set-unlock', 'unlockAll');
 
   const p2Sel = document.getElementById('set-p2-hero');
@@ -2334,6 +2517,25 @@ function bindUI() {
   document.getElementById('btn-open-missions')?.addEventListener('click', openMissionsModal);
   document.getElementById('btn-pause-missions')?.addEventListener('click', openMissionsModal);
   document.getElementById('btn-close-missions')?.addEventListener('click', closeMissionsModal);
+  document.getElementById('btn-map-view-road')?.addEventListener('click', () => {
+    if (missionsViewMode === 'road') return;
+    setMissionsViewMode('road');
+    missionFocusIdx = 0;
+    if (activeInputDevice === 'xbox') applyMissionsFocus();
+    audio.sfx('page');
+  });
+  document.getElementById('btn-map-view-grid')?.addEventListener('click', () => {
+    if (missionsViewMode === 'grid') return;
+    setMissionsViewMode('grid');
+    missionFocusIdx = 0;
+    if (activeInputDevice === 'xbox') applyMissionsFocus();
+    audio.sfx('page');
+  });
+  document.getElementById('btn-missions-ex-toggle')?.addEventListener('click', () => {
+    const cur = Boolean(refreshCachedSave().settings?.exBossMode);
+    updateSetting({ exBossMode: !cur });
+    audio.sfx(!cur ? 'buy' : 'page');
+  });
   const missionsOverlay = document.getElementById('missions-overlay');
   if (missionsOverlay) {
     missionsOverlay.addEventListener('click', e => {
@@ -2462,6 +2664,23 @@ function bindUI() {
         else if (sandboxOpen) closeSandboxModal();
         else if (missionsOpen) closeMissionsModal();
         else if (assetOpen) document.getElementById('asset-overlay')?.classList.add('hidden');
+      } else if (missionsOpen && !typingInField) {
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          e.preventDefault();
+          stepModalNav(1, 0);
+        } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          e.preventDefault();
+          stepModalNav(-1, 0);
+        } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+          e.preventDefault();
+          stepModalNav(0, 1);
+        } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+          e.preventDefault();
+          stepModalNav(0, -1);
+        } else if (e.code === 'Enter') {
+          e.preventDefault();
+          activateModalFocus();
+        }
       }
       return;
     }
@@ -2801,7 +3020,13 @@ window.__FAMILY_ESCAPE__ = {
   releaseAttackHold,
   openPhotoMode,
   openPhotoStudioModal,
-  closePhotoStudioModal
+  closePhotoStudioModal,
+  renderOverworldMap,
+  openMissionsModal,
+  closeMissionsModal,
+  getExBossClearCount,
+  MINI_BOSS_DEFS,
+  RESCUE_NPCS
 };
 
 /* =========================================================================
@@ -2949,14 +3174,11 @@ function stepModalNav(dx, dy) {
   }
 
   if (missionsOpen) {
-    const tiles = Array.from(document.querySelectorAll('#missions-grid .mission-tile:not(.locked)'));
-    if (!tiles.length) return;
+    const targets = getMissionsNavTargets();
+    if (!targets.length) return;
     const step = dx !== 0 ? dx : dy * 4;
-    missionFocusIdx = ((missionFocusIdx + step) % tiles.length + tiles.length) % tiles.length;
-    clearGamepadFocus('#missions-overlay');
-    const el = tiles[missionFocusIdx];
-    el.classList.add('gp-focus');
-    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    missionFocusIdx = ((missionFocusIdx + step) % targets.length + targets.length) % targets.length;
+    applyMissionsFocus();
     audio.sfx('page');
     return;
   }
@@ -3075,8 +3297,8 @@ function activateModalFocus() {
   }
 
   if (missionsOpen) {
-    const tiles = Array.from(document.querySelectorAll('#missions-grid .mission-tile:not(.locked)'));
-    const el = tiles[Math.max(0, Math.min(tiles.length - 1, missionFocusIdx))];
+    const targets = getMissionsNavTargets();
+    const el = targets[Math.max(0, Math.min(targets.length - 1, missionFocusIdx))];
     if (el) el.click();
     return;
   }
@@ -3172,7 +3394,7 @@ initGamepad({
   onMenuStart: startSelectedMission,
   onOpenMissions: () => {
     openMissionsModal();
-    missionFocusIdx = 0;
+    applyMissionsFocus();
   },
   onOpenComics: openComicGallery,
   onComicNext: advanceComicPanel,

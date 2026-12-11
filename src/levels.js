@@ -11,7 +11,9 @@ import {
   BESTIARY_ENTRIES,
   SANDBOX_PALETTE,
   BONUS_COMICS,
-  PHOTO_STICKERS
+  PHOTO_STICKERS,
+  MINI_BOSS_DEFS,
+  RESCUE_NPCS
 } from './config.js';
 
 // Canonical data lives in ./config.js — re-exported for consumers & backwards compatibility
@@ -28,7 +30,9 @@ export {
   BESTIARY_ENTRIES,
   SANDBOX_PALETTE,
   BONUS_COMICS,
-  PHOTO_STICKERS
+  PHOTO_STICKERS,
+  MINI_BOSS_DEFS,
+  RESCUE_NPCS
 };
 
 export function getHeroById(id) {
@@ -908,6 +912,136 @@ function addStageSwitchesAndTraps(cfg, groundY, platforms, hazards, enemies) {
   }
 }
 
+function findClearGroundX(desiredX, groundY, platforms, hazards = [], halfClearance = 56) {
+  const groundPlats = platforms.filter(
+    p => p.y === groundY && (p.kind === 'ground' || p.kind === 'conveyor') && p.w >= halfClearance * 2
+  );
+  if (groundPlats.length === 0) return Math.round(desiredX);
+
+  let bestPlat = groundPlats[0];
+  let bestX = Math.max(bestPlat.x + halfClearance, Math.min(bestPlat.x + bestPlat.w - halfClearance, desiredX));
+  let bestDist = Math.abs(bestX - desiredX);
+
+  for (let i = 1; i < groundPlats.length; i++) {
+    const p = groundPlats[i];
+    const cx = Math.max(p.x + halfClearance, Math.min(p.x + p.w - halfClearance, desiredX));
+    const d = Math.abs(cx - desiredX);
+    if (d < bestDist) {
+      bestDist = d;
+      bestPlat = p;
+      bestX = cx;
+    }
+  }
+
+  if (hazards.length > 0) {
+    const minX = bestPlat.x + halfClearance;
+    const maxX = bestPlat.x + bestPlat.w - halfClearance;
+    const isBlocked = x =>
+      hazards.some(
+        h =>
+          h.kind !== 'fissure' &&
+          h.kind !== 'bonus_portal' &&
+          h.kind !== 'portal' &&
+          h.kind !== 'crusher' &&
+          h.kind !== 'trap_crate' &&
+          Math.abs(h.x - x) < 76
+      );
+    if (isBlocked(bestX)) {
+      const offsets = [88, -88, 140, -140, 190, -190];
+      for (const off of offsets) {
+        const cand = bestX + off;
+        if (cand >= minX && cand <= maxX && !isBlocked(cand)) {
+          bestX = cand;
+          break;
+        }
+      }
+    }
+  }
+
+  return Math.round(bestX);
+}
+
+function addEliteMiniBosses(cfg, groundY, platforms, enemies) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+  const def = MINI_BOSS_DEFS[cfg.lv];
+  if (!def) return;
+
+  const spawns = def.twin
+    ? [
+        { ratio: 0.54, suffix: 'α' },
+        { ratio: 0.6, suffix: 'β' }
+      ]
+    : [{ ratio: 0.56, suffix: '' }];
+
+  for (const sp of spawns) {
+    const rawX = Math.round(cfg.length * sp.ratio);
+    const x = def.flying ? rawX : findClearGroundX(rawX, groundY, platforms, [], 70);
+    const y = def.flying ? groundY - 195 : groundY;
+    const label = sp.suffix ? `${def.name} ${sp.suffix}` : def.name;
+    enemies.push({
+      x,
+      y,
+      baseY: y,
+      w: def.w,
+      h: def.h,
+      vx: 0,
+      vy: 0,
+      dir: -1,
+      facing: -1,
+      flying: def.flying,
+      isFlyer: def.flying,
+      isBoulder: false,
+      isCrashAlien: false,
+      hp: def.hp,
+      maxHp: def.hp,
+      shieldHp: def.shieldHp || 0,
+      maxShieldHp: def.shieldHp || 0,
+      specialist: def.shieldHp ? 'riot' : null,
+      customSprite: def.sprite,
+      spriteIdx: def.sprite?.idx ?? 0,
+      name: label,
+      isMiniBoss: true,
+      miniBossId: def.id,
+      miniBossName: label,
+      miniBossSub: def.subtitle,
+      miniBossColor: def.color,
+      miniBossScore: def.score,
+      ambushTriggered: false,
+      shootTimer: 1.4,
+      shootCd: 1.4,
+      leapTimer: 2.2,
+      patrolMin: x - 240,
+      patrolMax: x + 240
+    });
+  }
+}
+
+function addRescuePods(cfg, groundY, platforms, hazards) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+  if (!Array.isArray(RESCUE_NPCS) || RESCUE_NPCS.length === 0) return;
+
+  const ratios = [0.34, 0.72];
+  const podStyle = cfg.saga === 2 ? 'rubble' : 'stasis';
+
+  ratios.forEach((ratio, idx) => {
+    const desiredX = Math.round(cfg.length * ratio);
+    const x = findClearGroundX(desiredX, groundY, platforms, hazards, 56);
+    const npc = RESCUE_NPCS[(cfg.lv * 2 + idx) % RESCUE_NPCS.length];
+    hazards.push({
+      x,
+      y: groundY,
+      w: 64,
+      h: 86,
+      kind: 'rescue_pod',
+      podStyle,
+      npc: { ...npc },
+      hp: 30,
+      maxHp: 30,
+      rescued: false
+    });
+  });
+}
+
 function generateCustomLevelEntities(cfg, groundY) {
   const platforms = [];
   const hazards = [];
@@ -1399,6 +1533,12 @@ export function generateLevelEntities(cfg, groundY) {
   // Interactive Power Relay Switches, Suspended Trap Crates & Energy Drawbridges (#3)
   addStageSwitchesAndTraps(cfg, groundY, platforms, hazards, enemies);
 
+  // Mid-Level Elite Mini-Boss Ambushes (#6 — Lv 3, 8, 14, 18)
+  addEliteMiniBosses(cfg, groundY, platforms, enemies);
+
+  // Rescuable Maple Street Neighbors & Lost Pets (#7 — 2 pods per campaign level)
+  addRescuePods(cfg, groundY, platforms, hazards);
+
   // End-of-stage Boss if applicable (+30% stronger HP + 3-move boss attack sequencer)
   if (cfg.boss) {
     const bossScale = cfg.saga === 1 || cfg.saga === 2 ? 1.54 : 1.3;
@@ -1439,6 +1579,8 @@ const LEADERBOARD_KEY = 'family_escape_leaderboard_v1';
 
 const VALID_ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 const VALID_BESTIARY_IDS = new Set(BESTIARY_ENTRIES.map(b => b.id));
+const EX_SAGA_BOSS_KEYS = ['4', '10', '15', '20'];
+const VALID_EX_BOSS_KEYS = new Set([...EX_SAGA_BOSS_KEYS, 'boss_rush']);
 
 export const DEFAULT_SETTINGS = {
   musicVolume: 0.8,
@@ -1451,6 +1593,7 @@ export const DEFAULT_SETTINGS = {
   p2HeroId: 'shep',
   checkpointRespawn: true,
   showGhost: true,
+  exBossMode: false,
   keybinds: {
     jump: 'Space',
     attack: 'KeyJ',
@@ -1592,6 +1735,7 @@ function cleanSettings(raw) {
     }
     if (typeof raw.checkpointRespawn === 'boolean') s.checkpointRespawn = raw.checkpointRespawn;
     if (typeof raw.showGhost === 'boolean') s.showGhost = raw.showGhost;
+    if (typeof raw.exBossMode === 'boolean') s.exBossMode = raw.exBossMode;
     if (raw.keybinds && typeof raw.keybinds === 'object') {
       for (const action of Object.keys(DEFAULT_SETTINGS.keybinds)) {
         const code = raw.keybinds[action];
@@ -1769,6 +1913,31 @@ function cleanCustomLevels(raw) {
   return out;
 }
 
+function cleanExBossClears(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([k, v]) => {
+      const key = String(k);
+      if (VALID_EX_BOSS_KEYS.has(key) && Boolean(v)) {
+        out[key] = true;
+      }
+    });
+  }
+  return out;
+}
+
+function cleanLevelRescues(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([k, v]) => {
+      const lv = Number(k);
+      const cnt = Math.max(0, Math.round(Number(v) || 0));
+      if (lv >= 1 && lv <= 20 && cnt > 0) out[lv] = cnt;
+    });
+  }
+  return out;
+}
+
 function loadProgressForProfile(profileId) {
   const id = normalizeProfileId(profileId);
   const profileBase = FAMILY_PROFILES.find(p => p.id === id) || FAMILY_PROFILES[0];
@@ -1790,6 +1959,9 @@ function loadProgressForProfile(profileId) {
     bestiary: {},
     speedrunGhosts: {},
     customLevels: [],
+    exBossClears: {},
+    totalRescues: 0,
+    levelRescues: {},
     settings: cleanSettings(null)
   };
   try {
@@ -1854,6 +2026,9 @@ function loadProgressForProfile(profileId) {
       bestiary: cleanBestiary(parsed.bestiary),
       speedrunGhosts: cleanSpeedrunGhosts(parsed.speedrunGhosts),
       customLevels: cleanCustomLevels(parsed.customLevels),
+      exBossClears: cleanExBossClears(parsed.exBossClears),
+      totalRescues: Math.max(0, Math.round(Number(parsed.totalRescues) || 0)),
+      levelRescues: cleanLevelRescues(parsed.levelRescues),
       settings: cleanSettings(parsed.settings)
     };
   } catch (_) {
@@ -1941,6 +2116,37 @@ export function saveProgress(patch = {}) {
       ? cleanCustomLevels(patch.customLevels)
       : cur.customLevels;
 
+    const mergedExBossClears = { ...cur.exBossClears };
+    if (patch.exBossClears && typeof patch.exBossClears === 'object') {
+      Object.entries(patch.exBossClears).forEach(([k, v]) => {
+        const key = String(k);
+        if (VALID_EX_BOSS_KEYS.has(key) && Boolean(v)) {
+          mergedExBossClears[key] = true;
+        }
+      });
+    }
+
+    const mergedLevelRescues = { ...cur.levelRescues };
+    if (patch.levelRescues && typeof patch.levelRescues === 'object') {
+      Object.entries(patch.levelRescues).forEach(([k, v]) => {
+        const lv = Number(k);
+        const cnt = Math.max(0, Math.round(Number(v) || 0));
+        if (lv >= 1 && lv <= 20 && cnt > (mergedLevelRescues[lv] || 0)) {
+          mergedLevelRescues[lv] = cnt;
+        }
+      });
+    }
+
+    let nextTotalRescues = Math.max(0, Math.round(Number(cur.totalRescues) || 0));
+    const addRescues = Math.round(Number(patch.addRescues) || 0);
+    if (addRescues > 0) {
+      nextTotalRescues += addRescues;
+    }
+    if (patch.totalRescues != null) {
+      const candidate = Math.max(0, Math.round(Number(patch.totalRescues) || 0));
+      nextTotalRescues = Math.max(nextTotalRescues, candidate);
+    }
+
     let nextBossRushBestTime = cur.bossRushBestTime;
     if (patch.bossRushBestTime != null) {
       const candidate = Number(patch.bossRushBestTime);
@@ -1977,6 +2183,9 @@ export function saveProgress(patch = {}) {
       bestiary: mergedBestiary,
       speedrunGhosts: mergedGhosts,
       customLevels: nextCustomLevels,
+      exBossClears: mergedExBossClears,
+      totalRescues: nextTotalRescues,
+      levelRescues: mergedLevelRescues,
       settings: cleanSettings(mergedSettingsInput)
     };
     const storage = getStorage();
@@ -2018,7 +2227,9 @@ export function getAllProfilesSummary() {
       bossRushBestTime: save.bossRushBestTime,
       endlessBestScore: save.endlessBestScore,
       endlessBestWave: save.endlessBestWave,
-      customLevelsCount: (save.customLevels || []).length
+      customLevelsCount: (save.customLevels || []).length,
+      exBossClearsCount: getExBossClearCount(save),
+      totalRescues: save.totalRescues || 0
     };
   });
 }
@@ -2340,6 +2551,16 @@ export function getTotalCollectibles(save = null) {
     0
   );
   return Math.min(60, sum);
+}
+
+export function getExBossClearCount(save = null) {
+  const s = save || loadProgress();
+  const clears = s.exBossClears || {};
+  let count = 0;
+  for (const key of EX_SAGA_BOSS_KEYS) {
+    if (clears[key]) count++;
+  }
+  return count;
 }
 
 export function isBonusComicUnlocked(bonusId, save = null) {

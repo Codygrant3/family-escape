@@ -245,6 +245,8 @@
         <span class="sc-star" data-star="2">★</span>
         <span class="sc-star" data-star="3">★</span>
       </div>
+      <div class="sc-ex-badge hidden" id="sc-ex-badge">👑 EX BOSS CROWN EARNED!</div>
+      <div class="sc-rescue-banner hidden" id="sc-rescue-banner"></div>
       <div class="sc-record-banner hidden" id="sc-record-banner">🏆 NEW PERSONAL BEST!</div>
       <div class="sc-pb-split hidden" id="sc-pb-split"></div>
       <div class="sc-stats-grid" id="sc-stats-grid"></div>
@@ -316,6 +318,11 @@
             <span class="setting-label">🎮 Player 2 Hero</span>
             <select id="set-p2-hero" class="setting-select" aria-label="Select Player 2 Hero"></select>
           </label>
+          <label class="setting-row toggle-row setting-ex-boss-row" id="setting-ex-boss-row">
+            <span class="setting-label">🔥 EX Boss Rematch Mode <span class="setting-sub">Enraged Phase 2 • +20% Boss HP • EX Crowns</span></span>
+            <input type="checkbox" id="set-ex-boss" />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
           <label class="setting-row toggle-row">
             <span class="setting-label">🔓 Family Mode (unlock all 20 levels &amp; modes)</span>
             <input type="checkbox" id="set-unlock" />
@@ -344,18 +351,25 @@
   <div id="missions-overlay" class="overlay hidden">
     <div class="card missions-card">
       <div class="missions-header">
-        <div>
+        <div class="missions-title-wrap">
           <h2 style="font-size:21px;letter-spacing:0.4px;">🗺️ 20-LEVEL MISSION MAP</h2>
-          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+          <div class="missions-subtitle" style="font-size:12px;color:var(--muted);margin-top:2px;">
             Click any stage to jump straight in! &nbsp;•&nbsp; ★ Clear &nbsp;|&nbsp; ★★ No Deaths &nbsp;|&nbsp; ★★★ Mastery
           </div>
         </div>
-        <div class="row" style="gap:10px;">
+        <div class="row missions-header-controls" style="gap:8px;">
+          <div class="missions-view-toggle" role="tablist" aria-label="Mission Map View">
+            <button type="button" class="map-view-btn active" id="btn-map-view-road" role="tab" aria-selected="true">🛣️ Road-Trip Map</button>
+            <button type="button" class="map-view-btn" id="btn-map-view-grid" role="tab" aria-selected="false">🗂️ Grid View</button>
+          </div>
+          <button type="button" class="btn missions-ex-toggle" id="btn-missions-ex-toggle" aria-pressed="false" title="Toggle EX Boss Rematch Mode (Enraged Phase 2 Bosses + EX Crowns)">🔥 EX Bosses</button>
+          <div class="missions-rescue-pill" id="missions-rescue-total" title="Maple Street neighbors &amp; lost pets rescued">🧑‍🤝‍🧑 Rescued: 0</div>
           <div class="missions-star-pill" id="missions-star-total">★ 0 / 60</div>
           <button class="btn" id="btn-close-missions">✕ Close</button>
         </div>
       </div>
-      <div id="missions-grid" class="missions-grid"></div>
+      <div id="missions-worldmap" class="missions-worldmap"></div>
+      <div id="missions-grid" class="missions-grid hidden"></div>
     </div>
   </div>
 
