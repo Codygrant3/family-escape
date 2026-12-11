@@ -1958,7 +1958,7 @@ export function renderGame() {
 
   // 4. Pickups (Animated bobbing & glowing Medkits, Energy Cells, Orange Checkpoint Flags)
   for (const item of engineState.pickups) {
-    if (item.collected) continue;
+    if (item.collected && item.kind !== 'flag') continue;
     const bob = item.kind === 'flag' ? 0 : Math.sin(elapsed * 4.6 + item.x * 0.025) * 4.5;
     if (item.kind === 'medkit') {
       ctx.save();
@@ -1998,19 +1998,7 @@ export function renderGame() {
         ctx.fill();
       }
     } else if (item.kind === 'flag') {
-      const flagSprite = getMappedSprite(sagaMap.flag);
-      if (flagSprite) {
-        ctx.drawImage(flagSprite, item.x - 18, item.y - 62, 46, 62);
-      } else {
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillRect(item.x - 2, item.y - 56, 4, 56);
-        ctx.fillStyle = '#f97316';
-        ctx.beginPath();
-        ctx.moveTo(item.x + 2, item.y - 56);
-        ctx.lineTo(item.x + 34, item.y - 44);
-        ctx.lineTo(item.x + 2, item.y - 32);
-        ctx.fill();
-      }
+      drawWavingFlag(ctx, item, cfg.saga, elapsed);
     }
   }
 
@@ -2557,6 +2545,172 @@ export function renderGame() {
     ctx.fillStyle = '#facc15';
     ctx.fillText(label, cx, cy);
     ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/* =========================================================================
+   HIGH-WIND CLOTH-PHYSICS WAVING CHECKPOINT FLAG
+   ========================================================================= */
+function drawWavingFlag(ctx, item, sagaId, elapsed) {
+  const x = item.x;
+  const y = item.y;
+  const tagged = Boolean(item.collected);
+
+  // High-wind gust profile (extra fierce in Saga 2 geophysical storms & Saga 4 rift)
+  const highWind = sagaId === 2 || sagaId === 4;
+  const baseSpeed = highWind ? 15.5 : 10.5;
+  const gust = 0.8 + 0.35 * Math.sin(elapsed * 2.1 + x * 0.01) + 0.22 * Math.sin(elapsed * 5.3);
+  // Extra whoosh gust when the hero dashes or runs right past the flag
+  const nearHero = Math.abs(player.x - x) < 110 ? Math.min(1, Math.abs(player.vx) / 300) * 0.55 : 0;
+  const wind = (highWind ? 1.25 : 0.9) * gust + nearHero;
+
+  const poleH = 58;
+  const poleBend = Math.min(6.5, wind * 3.1 + Math.sin(elapsed * baseSpeed * 0.5) * 0.8);
+  const topX = x + poleBend;
+  const topY = y - poleH;
+
+  ctx.save();
+
+  // 1. Anchored stone/rubble mound at the base of the pole
+  ctx.fillStyle = '#78716c';
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 1, 12, 4.5, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 2. Slightly flexing metallic flagpole + finial ball
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 6.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + poleBend * 0.3, y - poleH * 0.55, topX, topY);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 1);
+  ctx.quadraticCurveTo(x + poleBend * 0.3, y - poleH * 0.55, topX, topY);
+  ctx.stroke();
+
+  // Pole top finial
+  ctx.fillStyle = tagged ? '#4ade80' : '#f8fafc';
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(topX, topY - 2, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 3. Multi-segment cloth wave simulation (10 cloth nodes from hoist to fly tip)
+  const segs = 10;
+  const flagLen = 36 + Math.min(5, wind * 2.5);
+  const hoistH = 22;
+  const hoistTopY = topY + 3;
+  const topPts = [];
+  const botPts = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    // Pin tightly at pole (u = 0); whip progressively harder toward trailing tip (u = 1)
+    const env = u * (0.45 + 0.55 * u);
+    const wave1 = Math.sin(u * 5.6 - elapsed * baseSpeed) * (4.8 * wind);
+    const wave2 = Math.sin(u * 11.4 - elapsed * baseSpeed * 1.65 + 0.8) * (1.8 * wind);
+    const lift = -u * (2.5 * wind); // Strong wind lifts the trailing tail slightly
+    const dx = topX + 2 + u * flagLen - Math.abs(wave1) * 0.14 * u;
+    const dyMid = (wave1 + wave2) * env + lift;
+    // Tapered pennant height (full at hoist, crisp pennant tip at fly)
+    const localH = hoistH * (1 - u * 0.72);
+    const topYNode = hoistTopY + dyMid + (hoistH - localH) * 0.35;
+    const botYNode = topYNode + localH;
+    topPts.push({ x: dx, y: topYNode, slope: Math.cos(u * 5.6 - elapsed * baseSpeed) });
+    botPts.push({ x: dx, y: botYNode });
+  }
+
+  // Fill comic pennant body (orange checkpoint flag, gold in Saga 4, glowing brighter when tagged)
+  const fGrad = ctx.createLinearGradient(topX, hoistTopY, topX + flagLen, hoistTopY + hoistH);
+  if (sagaId === 4) {
+    fGrad.addColorStop(0, '#fde047');
+    fGrad.addColorStop(0.6, '#f59e0b');
+    fGrad.addColorStop(1, '#d97706');
+  } else {
+    fGrad.addColorStop(0, tagged ? '#fbbf24' : '#fb923c');
+    fGrad.addColorStop(0.55, '#f97316');
+    fGrad.addColorStop(1, '#ea580c');
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(topPts[0].x, topPts[0].y);
+  for (let i = 1; i <= segs; i++) ctx.lineTo(topPts[i].x, topPts[i].y);
+  for (let i = segs; i >= 0; i--) ctx.lineTo(botPts[i].x, botPts[i].y);
+  ctx.closePath();
+  ctx.fillStyle = fGrad;
+  ctx.fill();
+
+  // Dynamic cel-shaded cloth fold highlights & shadow troughs synced to the traveling wave slope
+  ctx.save();
+  ctx.clip();
+  for (let i = 1; i < segs; i++) {
+    const p0 = topPts[i];
+    const b0 = botPts[i];
+    const p1 = topPts[i + 1];
+    const b1 = botPts[i + 1];
+    if (p0.slope > 0.2) {
+      ctx.fillStyle = `rgba(255, 251, 235, ${Math.min(0.42, p0.slope * 0.38)})`;
+    } else if (p0.slope < -0.2) {
+      ctx.fillStyle = `rgba(124, 45, 18, ${Math.min(0.45, -p0.slope * 0.42)})`;
+    } else {
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.lineTo(b1.x, b1.y);
+    ctx.lineTo(b0.x, b0.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Crisp dark-ink comic outline around the waving pennant
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(topPts[0].x, topPts[0].y);
+  for (let i = 1; i <= segs; i++) ctx.lineTo(topPts[i].x, topPts[i].y);
+  for (let i = segs; i >= 0; i--) ctx.lineTo(botPts[i].x, botPts[i].y);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Tagged checkpoint emerald beacon glow at finial
+  if (tagged) {
+    ctx.fillStyle = 'rgba(74, 222, 128, 0.32)';
+    ctx.beginPath();
+    ctx.arc(topX, topY - 2, 9 + Math.sin(elapsed * 6) * 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fast subtle wind-streak wisps whipping past the fluttering flag tip in high wind
+  if (highWind || nearHero > 0.1) {
+    const tip = topPts[segs];
+    for (let wIdx = 0; wIdx < 2; wIdx++) {
+      const wf = (elapsed * 2.8 + wIdx * 0.5) % 1;
+      const wx = tip.x - 4 + wf * 26;
+      const wy = tip.y + (wIdx === 0 ? -3 : 7) + Math.sin(elapsed * 12 + wIdx) * 2;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - wf) * 0.55})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.lineTo(wx + 12 * (1 - wf * 0.4), wy - 1);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
