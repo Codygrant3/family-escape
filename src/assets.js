@@ -636,6 +636,7 @@ export const SPRITE_MAP = {
     hydrant: { sheet: 'saga2_hazards', idx: 3 },    // Bursting fire hydrant (fallback)
     hydrantBody: { sheet: 'saga1_props', idx: 5 },  // Clean red hydrant body for animated water spray & puddle
     downedPole: { sheet: 'saga2_hazards', idx: 1 }, // Painterly fallen utility pole & mounted steel transformer
+    boulder: { sheet: 'saga2_hazards', idx: 2 },    // Falling/tumbling quake boulder
     fissure: { sheet: 'saga2_hazards', idx: 0 }, // Magma fissure
     obstacles: [
       { sheet: 'saga2_hazards', idx: 1 }, // Fallen utility pole

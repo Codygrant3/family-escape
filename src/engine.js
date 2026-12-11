@@ -1371,10 +1371,10 @@ export function update(dt) {
     }
   }
 
-  // Saga 4 Void Meteors (Levels 17–20 + extra intensity in Level 19 & Boss Phase 2)
+  // Saga 4 Void Meteors (Levels 17–20 + extra intensity in Level 19 & Lv 20 Boss Phase 2 only)
   const meteorActive =
-    (cfg.saga === 4 && cfg.lv >= 17) ||
-    (engineState.boss && engineState.boss.phase === 2);
+    cfg.saga === 4 &&
+    (cfg.lv >= 17 || (engineState.boss && engineState.boss.phase === 2));
   if (meteorActive) {
     engineState.meteorTimer -= dt;
     if (engineState.meteorTimer <= 0) {
@@ -1390,6 +1390,7 @@ export function update(dt) {
       const mVx = -145;
       const mVy = 330;
       engineState.meteors.push({
+        kind: 'void_meteor',
         x: mStartX,
         y: -50,
         targetX,
@@ -1398,7 +1399,8 @@ export function update(dt) {
         groundY,
         vx: mVx,
         vy: mVy,
-        size: 56,
+        size: 62,
+        rot: Math.random() * Math.PI * 2,
         alive: true
       });
     }
@@ -1407,17 +1409,21 @@ export function update(dt) {
     if (!m.alive) continue;
     m.x += m.vx * dt;
     m.y += m.vy * dt;
+    m.rot = (m.rot || 0) + dt * (m.kind === 'magma_boulder' ? 4.8 : 3.2);
+    const isMagma = m.kind === 'magma_boulder';
+    const hitCol = isMagma ? '#fb923c' : '#c084fc';
+    const ringCol = isMagma ? '#f97316' : '#a855f7';
     const mRect = { x: m.x - 22, y: m.y - 22, w: 44, h: 44 };
     if (rectsOverlap(pRect, mRect)) {
       m.alive = false;
       damagePlayer(20, m.x);
-      spawnParticles(m.x, m.y, '#c084fc', 14);
+      spawnParticles(m.x, m.y, hitCol, 14);
     } else if (m.y >= m.groundY - 12) {
       m.alive = false;
-      spawnParticles(m.x, m.groundY - 10, '#a855f7', 12);
-      spawnRing(m.x, m.groundY - 8, 70, '#c084fc', 0.3);
+      spawnParticles(m.x, m.groundY - 10, ringCol, 14);
+      spawnRing(m.x, m.groundY - 8, 72, hitCol, 0.32);
       if (Math.abs(m.x - engineState.cameraX - viewW * 0.5) < viewW) {
-        engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.1);
+        engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.12);
       }
       // Splash damage on impact
       if (Math.abs(player.x - m.x) < 52 && player.y > m.groundY - 60) damagePlayer(14, m.x);
@@ -2043,17 +2049,23 @@ export function renderGame() {
     drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, h, elapsed);
   }
 
-  // 6b. Saga 4 Falling Void Meteors & Impact Warning Rings
-  const meteorSprite = getMappedSprite(SPRITE_MAP[4].meteor);
+  // 6b. Falling Sky Hazards: Saga 2 Magma Boulders & Saga 4 Hand-Inked Void Meteors (zero sprite-box edges)
+  const magmaBoulderSprite = getMappedSprite(SPRITE_MAP[2].boulder);
   for (const m of engineState.meteors) {
     if (!m.alive) continue;
-    // Ground impact reticle at the predicted landing point (pulses faster as it nears)
+    const isMagma = m.kind === 'magma_boulder';
     const landX = m.landX ?? m.targetX;
     const nearFrac = Math.max(0, Math.min(1, m.y / Math.max(1, m.groundY)));
     const pulse = 1 + Math.sin(elapsed * (10 + nearFrac * 16)) * 0.15;
+
     ctx.save();
-    ctx.strokeStyle = `rgba(239, 68, 68, ${0.45 + nearFrac * 0.5})`;
-    ctx.fillStyle = `rgba(192, 132, 252, ${0.12 + nearFrac * 0.22})`;
+    // Ground impact reticle at the predicted landing point
+    ctx.strokeStyle = isMagma
+      ? `rgba(249, 115, 22, ${0.5 + nearFrac * 0.5})`
+      : `rgba(239, 68, 68, ${0.5 + nearFrac * 0.5})`;
+    ctx.fillStyle = isMagma
+      ? `rgba(251, 146, 60, ${0.14 + nearFrac * 0.24})`
+      : `rgba(192, 132, 252, ${0.14 + nearFrac * 0.22})`;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.ellipse(landX, m.groundY - 4, 30 * pulse, 9 * pulse, 0, 0, Math.PI * 2);
@@ -2063,14 +2075,126 @@ export function renderGame() {
     ctx.moveTo(landX - 10, m.groundY - 4);
     ctx.lineTo(landX + 10, m.groundY - 4);
     ctx.stroke();
-    if (meteorSprite) {
-      ctx.drawImage(meteorSprite, m.x - m.size * 0.5, m.y - m.size * 0.5, m.size, m.size);
+
+    // Fiery comic atmospheric reentry tail & leading bow-shock oriented along velocity vector
+    const tailAngle = Math.atan2(-(m.vy || 1), -(m.vx || 0));
+    const tailLen = 74 + nearFrac * 34;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.rotate(tailAngle);
+    ctx.globalCompositeOperation = 'lighter';
+    // Outer streaking flame plume
+    const tGrad = ctx.createLinearGradient(-m.size * 0.25, 0, tailLen, 0);
+    if (isMagma) {
+      tGrad.addColorStop(0, 'rgba(254, 240, 138, 0.96)');
+      tGrad.addColorStop(0.28, 'rgba(249, 115, 22, 0.8)');
+      tGrad.addColorStop(0.7, 'rgba(220, 38, 38, 0.35)');
+      tGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
     } else {
-      ctx.fillStyle = '#c084fc';
+      tGrad.addColorStop(0, 'rgba(250, 232, 255, 0.95)');
+      tGrad.addColorStop(0.28, 'rgba(192, 132, 252, 0.82)');
+      tGrad.addColorStop(0.7, 'rgba(124, 58, 237, 0.38)');
+      tGrad.addColorStop(1, 'rgba(124, 58, 237, 0)');
+    }
+    ctx.fillStyle = tGrad;
+    ctx.beginPath();
+    ctx.moveTo(-m.size * 0.32, 0);
+    ctx.quadraticCurveTo(-m.size * 0.1, -m.size * 0.46, m.size * 0.15, -m.size * 0.36);
+    ctx.quadraticCurveTo(tailLen * 0.55, -m.size * 0.18, tailLen, 0);
+    ctx.quadraticCurveTo(tailLen * 0.55, m.size * 0.18, m.size * 0.15, m.size * 0.36);
+    ctx.quadraticCurveTo(-m.size * 0.1, m.size * 0.46, -m.size * 0.32, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Trailing ember streaks
+    ctx.strokeStyle = isMagma ? 'rgba(253, 224, 71, 0.85)' : 'rgba(240, 171, 252, 0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (let s = -1; s <= 1; s += 2) {
+      const sy = s * m.size * 0.22;
+      const sx = 24 + ((elapsed * 90 + (s > 0 ? 18 : 0)) % 36);
       ctx.beginPath();
-      ctx.arc(m.x, m.y, 18, 0, Math.PI * 2);
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + 16, sy * 0.72);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Meteor body: clean Saga 2 boulder sprite for Magma Boulders, or bespoke AA hand-inked Obsidian Rift Meteor
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.rotate(m.rot || 0);
+    if (isMagma && magmaBoulderSprite) {
+      ctx.shadowColor = '#f97316';
+      ctx.shadowBlur = 18;
+      const ar = magmaBoulderSprite.width / Math.max(1, magmaBoulderSprite.height);
+      const dw = ar >= 1 ? m.size : m.size * ar;
+      const dh = ar >= 1 ? m.size / ar : m.size;
+      ctx.drawImage(magmaBoulderSprite, -dw * 0.5, -dh * 0.5, dw, dh);
+    } else {
+      // Painterly hand-inked chiseled basalt/obsidian meteor matching the comic monolith art (zero box edge)
+      const r = m.size * 0.44;
+      const pts = [
+        [0.0, -1.04], [0.68, -0.78], [1.02, -0.18], [0.84, 0.56],
+        [0.32, 0.98], [-0.46, 0.9], [-0.96, 0.34], [-0.88, -0.44], [-0.44, -0.88]
+      ];
+      // Base faceted rock silhouette
+      const rockGrad = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.1, 0, 0, r * 1.1);
+      if (isMagma) {
+        rockGrad.addColorStop(0, '#78716c');
+        rockGrad.addColorStop(0.55, '#44403c');
+        rockGrad.addColorStop(1, '#1c1917');
+      } else {
+        rockGrad.addColorStop(0, '#581c87');
+        rockGrad.addColorStop(0.45, '#2e1065');
+        rockGrad.addColorStop(1, '#0f172a');
+      }
+      ctx.fillStyle = rockGrad;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3.2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      pts.forEach(([px, py], i) => {
+        if (i === 0) ctx.moveTo(px * r, py * r);
+        else ctx.lineTo(px * r, py * r);
+      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Comic lit top-left bevel highlight facet
+      ctx.fillStyle = isMagma ? 'rgba(251, 146, 60, 0.28)' : 'rgba(216, 180, 254, 0.26)';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.94);
+      ctx.lineTo(r * 0.56, -r * 0.68);
+      ctx.lineTo(r * 0.12, -r * 0.14);
+      ctx.lineTo(-r * 0.72, -r * 0.36);
+      ctx.lineTo(-r * 0.38, -r * 0.78);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glowing molten / amethyst rift fracture veins inside the meteor
+      ctx.shadowColor = isMagma ? '#f97316' : '#e879f9';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = isMagma ? '#facc15' : '#f0abfc';
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.58, -r * 0.22);
+      ctx.lineTo(-r * 0.08, r * 0.08);
+      ctx.lineTo(r * 0.54, -r * 0.28);
+      ctx.moveTo(-r * 0.08, r * 0.08);
+      ctx.lineTo(r * 0.22, r * 0.62);
+      ctx.moveTo(-r * 0.08, r * 0.08);
+      ctx.lineTo(-r * 0.42, r * 0.56);
+      ctx.stroke();
+
+      // Incandescent core crystal node
+      ctx.fillStyle = isMagma ? '#fef08a' : '#fae8ff';
+      ctx.beginPath();
+      ctx.arc(-r * 0.06, r * 0.06, r * 0.16, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
     ctx.restore();
   }
 
@@ -2616,6 +2740,7 @@ function updateBossFight(boss, cfg, groundY, pRect, dt, elapsed) {
             const vx = -80;
             const vy = 350;
             engineState.meteors.push({
+              kind: 'magma_boulder',
               x: startX,
               y: -45 - b * 65,
               targetX: tx,
@@ -2623,7 +2748,8 @@ function updateBossFight(boss, cfg, groundY, pRect, dt, elapsed) {
               groundY,
               vx,
               vy,
-              size: 58,
+              size: 62,
+              rot: b * 1.1,
               alive: true
             });
           }
@@ -2714,6 +2840,7 @@ function updateBossFight(boss, cfg, groundY, pRect, dt, elapsed) {
             const vx = -140;
             const vy = 350;
             engineState.meteors.push({
+              kind: 'void_meteor',
               x: startX,
               y: -50 - m * 60,
               targetX: tx,
@@ -2721,7 +2848,8 @@ function updateBossFight(boss, cfg, groundY, pRect, dt, elapsed) {
               groundY,
               vx,
               vy,
-              size: 62,
+              size: 64,
+              rot: m * 0.9,
               alive: true
             });
           }
