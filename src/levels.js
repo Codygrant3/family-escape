@@ -44,9 +44,9 @@ export function generateLevelEntities(cfg, groundY) {
       tileIdx: segIdx % 4
     });
 
-    // Mid-level elevated platforms (with Saga-specific mechanics)
+    // Mid-level elevated platforms (calibrated headroom & reachable jump clearance for foreground scale)
     if (segIdx > 0 && segIdx % 2 === 1) {
-      const py = groundY - 125 - ((segIdx * 43) % 75);
+      const py = groundY - 134 - ((segIdx * 37) % 48);
       let platKind = 'plat';
       let bobAmp = 0;
       let bobSpeed = 0;
@@ -72,8 +72,8 @@ export function generateLevelEntities(cfg, groundY) {
         x: gx + 90,
         y: py,
         baseY: py,
-        w: 195,
-        h: 32,
+        w: 220,
+        h: 38,
         kind: platKind,
         tileIdx: segIdx % 4,
         conveyorSpeed,
@@ -87,14 +87,14 @@ export function generateLevelEntities(cfg, groundY) {
 
       // Medkit or Energy Cell on elevated platform
       pickups.push({
-        x: gx + 185,
+        x: gx + 200,
         y: py,
         baseY: py,
         bobAmp,
         bobSpeed,
         bobPhase,
-        w: 34,
-        h: 30,
+        w: 44,
+        h: 38,
         kind: segIdx % 4 === 1 ? 'medkit' : 'cell',
         collected: false
       });
@@ -102,7 +102,7 @@ export function generateLevelEntities(cfg, groundY) {
 
     // Orange checkpoint flag halfway through
     if (Math.abs(gx - cfg.length * 0.5) < 350 && !pickups.some(p => p.kind === 'flag')) {
-      pickups.push({ x: gx + 160, y: groundY, w: 36, h: 58, kind: 'flag', collected: false });
+      pickups.push({ x: gx + 160, y: groundY, w: 46, h: 74, kind: 'flag', collected: false });
     }
 
     // Hazards & Enemies
@@ -114,11 +114,11 @@ export function generateLevelEntities(cfg, groundY) {
           if (useCrusher) {
             hazards.push({
               x: gx + 235,
-              y: groundY - 210,
-              baseY: groundY - 210,
-              slamY: groundY - 24,
-              w: 66,
-              h: 90,
+              y: groundY - 228,
+              baseY: groundY - 228,
+              slamY: groundY - 28,
+              w: 80,
+              h: 108,
               kind: 'crusher',
               cyclePeriod: 2.8,
               phase: (segIdx * 0.7) % 2.8,
@@ -128,8 +128,8 @@ export function generateLevelEntities(cfg, groundY) {
             hazards.push({
               x: gx + 225,
               y: groundY,
-              w: 58,
-              h: 118,
+              w: 68,
+              h: 138,
               kind: 'laser_gate',
               cyclePeriod: 3.0,
               activeWindow: 1.45,
@@ -144,8 +144,8 @@ export function generateLevelEntities(cfg, groundY) {
           hazards.push({
             x: gx + 235,
             y: groundY,
-            w: 112,
-            h: 64,
+            w: 138,
+            h: 78,
             kind: 'downed_pole',
             cyclePeriod: 2.6,
             activeWindow: 1.15,
@@ -157,8 +157,8 @@ export function generateLevelEntities(cfg, groundY) {
           hazards.push({
             x: gx + 220,
             y: groundY,
-            w: 54,
-            h: 42,
+            w: cfg.saga === 2 ? 64 : 68,
+            h: cfg.saga === 2 ? 52 : 54,
             kind: cfg.saga === 2 ? 'hydrant' : 'obstacle',
             spriteIdx: segIdx % 4
           });
@@ -167,15 +167,15 @@ export function generateLevelEntities(cfg, groundY) {
 
       // Saga 1: UFO tractor-beam lift zones that float heroes up to elevated platforms
       if (cfg.saga === 1 && cfg.lv >= 2 && segIdx % 4 === 3) {
-        hazards.push({ x: gx + 52, y: groundY, w: 76, h: 260, kind: 'lift_beam' });
+        hazards.push({ x: gx + 52, y: groundY, w: 92, h: 275, kind: 'lift_beam' });
       }
       // Saga 2: superstorm lightning strikes with ground telegraph warnings (Lv 5, 6 & 10)
       if (cfg.saga === 2 && (cfg.lv === 5 || cfg.lv === 6 || cfg.lv === 10) && segIdx % 2 === 0) {
         hazards.push({
           x: gx + 365,
           y: groundY,
-          w: 64,
-          h: 40,
+          w: 76,
+          h: 48,
           kind: 'lightning',
           cyclePeriod: 3.4,
           phase: (segIdx * 0.9) % 3.4,
@@ -185,19 +185,19 @@ export function generateLevelEntities(cfg, groundY) {
       }
       // Saga 3: destructible Tesla coil turrets (all AI Uprising levels except the conveyor-heavy Lv 13)
       if (cfg.saga === 3 && cfg.lv !== 13 && segIdx % 4 === 1) {
-        hazards.push({ x: gx + 365, y: groundY, w: 44, h: 96, kind: 'tesla', hp: 90, fireCd: 1.2 + (segIdx % 3) * 0.6 });
+        hazards.push({ x: gx + 365, y: groundY, w: 56, h: 118, kind: 'tesla', hp: 90, fireCd: 1.2 + (segIdx % 3) * 0.6 });
       }
       // Saga 4: floating dimensional portal hazards (Lv 16, 18 & 20)
       if (cfg.saga === 4 && cfg.lv !== 17 && cfg.lv !== 19 && segIdx % 4 === 2) {
-        hazards.push({ x: gx + 120, y: groundY - 118, w: 70, h: 70, r: 32, kind: 'portal' });
+        hazards.push({ x: gx + 120, y: groundY - 132, w: 84, h: 84, r: 38, kind: 'portal' });
       }
 
       const isFlyer = segIdx % 3 === 0;
       const isBoulder = cfg.saga === 2 && !isFlyer && segIdx % 3 === 2;
       const isCrashAlien = cfg.saga === 2 && !isBoulder;
-      const enemyScale = cfg.saga === 1 || isCrashAlien ? 1.4 : 1.0;
-      const eSize = Math.round(56 * enemyScale);
-      const flyBaseY = cfg.saga === 1 || isCrashAlien ? groundY - 165 : groundY - 150;
+      // Perspective-calibrated adversary sizes (~19 px/ft at 720p): aliens 92px (~106px sprite), robots/brutes 86px (~99px), boulders 72px
+      const eSize = cfg.saga === 1 || isCrashAlien ? 92 : isBoulder ? 72 : 86;
+      const flyBaseY = groundY - 185;
       const spriteIdx = isBoulder ? 2 : cfg.saga === 2 && !isFlyer ? segIdx % 2 : segIdx % 6;
       enemies.push({
         x: gx + 310,
@@ -225,14 +225,14 @@ export function generateLevelEntities(cfg, groundY) {
     segIdx++;
   }
 
-  // End-of-stage Boss if applicable
+  // End-of-stage Boss if applicable (imposing foreground perspective scale)
   if (cfg.boss) {
-    const bossScale = cfg.saga === 1 || cfg.saga === 2 ? 1.4 : 1.0;
+    const bossScale = cfg.saga === 1 || cfg.saga === 2 ? 1.54 : 1.3;
     boss = {
       name: cfg.bossName,
       saga: cfg.saga,
       x: cfg.length - 180,
-      y: cfg.saga === 1 || cfg.saga === 2 ? groundY - 210 : groundY - 190,
+      y: cfg.saga === 1 || cfg.saga === 2 ? groundY - 225 : groundY - 210,
       w: Math.round(150 * bossScale),
       h: Math.round(95 * bossScale),
       hp: 260 + cfg.saga * 90,

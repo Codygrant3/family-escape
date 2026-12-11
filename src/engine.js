@@ -42,8 +42,8 @@ export const player = {
   y: 300,
   vx: 0,
   vy: 0,
-  w: 46,
-  h: 68,
+  w: 56,
+  h: 84,
   facing: 1,
   hp: 100,
   maxHp: 100,
@@ -733,10 +733,10 @@ export function triggerAttack() {
 
   // Close-range melee cleave
   const reach = {
-    x: player.facing > 0 ? player.x : player.x - 90,
-    y: player.y - 72,
-    w: 90,
-    h: 68
+    x: player.facing > 0 ? player.x : player.x - 108,
+    y: player.y - 88,
+    w: 108,
+    h: 84
   };
   engineState.enemies.forEach(e => {
     if (e.hp > 0 && rectsOverlap(reach, { x: e.x - e.w * 0.5, y: e.y - e.h, w: e.w, h: e.h })) {
@@ -750,8 +750,8 @@ export function triggerAttack() {
 
   // Emit fast hero comic projectile on every attack (twin volley in Overdrive!)
   const spec = getHeroProjectileSpec(id);
-  const muzzleX = player.x + player.facing * 32;
-  const muzzleY = player.y - (id === 'charlie' || id === 'brigitte' || id === 'scooby' ? 28 : 42);
+  const muzzleX = player.x + player.facing * 38;
+  const muzzleY = player.y - (id === 'charlie' || id === 'brigitte' || id === 'scooby' ? 35 : 54);
   const angles = player.odActive ? [-0.1, 0.1] : [0];
   angles.forEach(ang => {
     engineState.projectiles.push({
@@ -903,8 +903,8 @@ export function triggerSpecial() {
   // High-volume 3-shot signature barrage on Special (projectile heroes)
   if (id !== 'scooby' && id !== 'brigitte') {
     const spec = getHeroProjectileSpec(id);
-    const muzzleX = player.x + player.facing * 32;
-    const muzzleY = player.y - (id === 'charlie' ? 24 : 38);
+    const muzzleX = player.x + player.facing * 38;
+    const muzzleY = player.y - (id === 'charlie' ? 32 : 50);
     const spread =
       id === 'shep'
         ? [
@@ -1068,7 +1068,7 @@ export function update(dt) {
 
   // Gravity, Megan's Aero Glide, Scooby's slam & variable jump height
   const wasGrounded = player.grounded;
-  let grav = 1650;
+  let grav = 1520;
   player.gliding = hero.id === 'megan' && !player.grounded && player.vy > 0 && (keys.up || player.aeroTimer > 0);
   if (player.gliding) grav = player.aeroTimer > 0 ? 300 : 420;
   if (player.poundPending && player.vy > 0) grav = 3400;
@@ -1539,11 +1539,11 @@ export function update(dt) {
           engineState.enemies.push({
             x: boss.x + dx,
             y: boss.y + 40,
-            w: 76,
-            h: 76,
+            w: 88,
+            h: 88,
             vx: -115,
             flying: true,
-            baseY: groundY - 175 - i * 28,
+            baseY: groundY - 190 - i * 30,
             hp: 45,
             maxHp: 45,
             spriteIdx: 2 + i,
@@ -2010,26 +2010,26 @@ export function renderGame() {
       ctx.restore();
       const medSprite = getMappedSprite(sagaMap.medkit);
       if (medSprite) {
-        ctx.drawImage(medSprite, item.x - 20, item.y - 34 + bob, 40, 32);
+        ctx.drawImage(medSprite, item.x - 26, item.y - 44 + bob, 52, 42);
       } else {
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(item.x - 16, item.y - 28 + bob, 32, 24);
+        ctx.fillRect(item.x - 20, item.y - 36 + bob, 40, 30);
         ctx.fillStyle = '#ef4444';
-        ctx.fillRect(item.x - 3, item.y - 23 + bob, 6, 14);
-        ctx.fillRect(item.x - 7, item.y - 19 + bob, 14, 6);
+        ctx.fillRect(item.x - 4, item.y - 30 + bob, 8, 18);
+        ctx.fillRect(item.x - 9, item.y - 25 + bob, 18, 8);
       }
     } else if (item.kind === 'cell') {
       ctx.save();
       ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
       ctx.beginPath();
-      ctx.arc(item.x, item.y - 18 + bob, 20, 0, Math.PI * 2);
+      ctx.arc(item.x, item.y - 24 + bob, 26, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       const cellSprite = getMappedSprite(sagaMap.cell);
       if (cellSprite) {
         const cw = cellSprite.naturalWidth || cellSprite.width || 40;
         const ch = cellSprite.naturalHeight || cellSprite.height || 40;
-        const targetH = 42;
+        const targetH = 54;
         const targetW = targetH * (cw / Math.max(1, ch));
         ctx.drawImage(cellSprite, item.x - targetW * 0.5, item.y - targetH - 2 + bob, targetW, targetH);
       } else {
@@ -2401,7 +2401,7 @@ export function renderGame() {
       ctx.save();
       ctx.fillStyle = `rgba(5, 8, 17, ${shadowAlpha})`;
       ctx.beginPath();
-      ctx.ellipse(0, player.grounded ? 1 : Math.min(26, distOffGround), (isDog ? 29 : 21) * shadowScale, 6.2 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, player.grounded ? 1 : Math.min(26, distOffGround), (isDog ? 35 : 26) * shadowScale, 7.5 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -2423,11 +2423,17 @@ export function renderGame() {
       const sh = sheetFrame.naturalHeight || sheetFrame.height;
       const aspect = sw / Math.max(1, sh);
       const isLowPose = player.specTimer > 0 && engineState.selectedHeroId === 'charlie';
-      const targetH = isDog
-        ? isLowPose
-          ? player.h * 0.72
-          : player.h * 0.94
-        : player.h * 1.3;
+      // Perspective-calibrated foreground heights (~19 px/ft at 720p): Cody/Megan ~114px, Shep ~104px, Scooby/Charlie ~80px, Brigitte ~69px
+      const targetH =
+        engineState.selectedHeroId === 'brigitte'
+          ? player.h * 0.82
+          : isDog
+          ? isLowPose
+            ? player.h * 0.72
+            : player.h * 0.96
+          : engineState.selectedHeroId === 'shep'
+          ? player.h * 1.24
+          : player.h * 1.36;
       const drawW = targetH * aspect;
       const runBob =
         player.grounded && Math.abs(player.vx) > 28
@@ -2663,7 +2669,7 @@ function drawDownedPowerLine(ctx, hz, sagaMap, elapsed) {
   if (poleSprite) {
     const pw = poleSprite.naturalWidth || poleSprite.width || 160;
     const ph = poleSprite.naturalHeight || poleSprite.height || 120;
-    const targetH = 108;
+    const targetH = 136;
     const targetW = targetH * (pw / Math.max(1, ph));
     ctx.drawImage(poleSprite, x - targetW * 0.48 + vibX, y - targetH + 8, targetW, targetH);
     // Align transformer spark origin right onto the mounted steel cylinder on the painterly sprite
@@ -2771,7 +2777,7 @@ function drawWavingFlag(ctx, item, sagaId, elapsed) {
   const nearHero = Math.abs(player.x - x) < 110 ? Math.min(1, Math.abs(player.vx) / 300) * 0.55 : 0;
   const wind = (highWind ? 1.25 : 0.9) * gust + nearHero;
 
-  const poleH = 58;
+  const poleH = 74;
   const poleBend = Math.min(6.5, wind * 3.1 + Math.sin(elapsed * baseSpeed * 0.5) * 0.8);
   const topX = x + poleBend;
   const topY = y - poleH;
@@ -2815,8 +2821,8 @@ function drawWavingFlag(ctx, item, sagaId, elapsed) {
 
   // 3. Multi-segment cloth wave simulation (10 cloth nodes from hoist to fly tip)
   const segs = 10;
-  const flagLen = 36 + Math.min(5, wind * 2.5);
-  const hoistH = 22;
+  const flagLen = 46 + Math.min(6, wind * 3);
+  const hoistH = 27;
   const hoistTopY = topY + 3;
   const topPts = [];
   const botPts = [];
@@ -3264,7 +3270,7 @@ function drawAnimatedHydrant(ctx, hz, sagaMap, elapsed) {
   if (bodySprite) {
     const bw = bodySprite.naturalWidth || bodySprite.width || 44;
     const bh = bodySprite.naturalHeight || bodySprite.height || 54;
-    const targetH = 54;
+    const targetH = 66;
     const targetW = targetH * (bw / Math.max(1, bh));
     ctx.drawImage(bodySprite, x - targetW * 0.5 + vibX, y - targetH + 3, targetW, targetH);
   } else {
@@ -3276,10 +3282,10 @@ function drawAnimatedHydrant(ctx, hz, sagaMap, elapsed) {
   }
 
   // 3. Animated Pressurized Water Jet arcing from the right nozzle into the puddle
-  const nozX = x + 10 + vibX;
-  const nozY = y - 28;
-  const ctrlX = x + 36 + Math.sin(phase) * 2.5;
-  const ctrlY = y - 41 + Math.cos(phase * 1.2) * 2.2;
+  const nozX = x + 13 + vibX;
+  const nozY = y - 35;
+  const ctrlX = x + 44 + Math.sin(phase) * 2.8;
+  const ctrlY = y - 50 + Math.cos(phase * 1.2) * 2.5;
   const endX = hitX + Math.sin(phase * 0.9) * 3;
   const endY = y + 1;
 
@@ -3370,8 +3376,8 @@ function drawOverpassPlatform(ctx, p, groundY, sagaId, elapsed) {
   const x = p.x + jx;
   const y = p.y + jy;
   const w = p.w;
-  const deckH = 22;
-  const girderH = 12;
+  const deckH = 26;
+  const girderH = 14;
 
   ctx.save();
 
@@ -3592,7 +3598,7 @@ function drawSagaHazard(ctx, hz, sagaMap, elapsed, viewH) {
     const baseY = hz.y;
     const charge = hz.charging ? 0.65 + 0.35 * Math.abs(Math.sin(elapsed * 38)) : 0.28 + 0.12 * Math.sin(elapsed * 6);
     const teslaSprite = getMappedSprite(sagaMap?.tesla);
-    const targetH = 114;
+    const targetH = 138;
     const sphereY = baseY - targetH * 0.72;
 
     // 1. Additive cyan plasma reflection lighting up the cyber floor & surrounding air
