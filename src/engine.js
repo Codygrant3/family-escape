@@ -2054,10 +2054,10 @@ export function renderGame() {
     // Flip sprite horizontally so it ALWAYS faces the hero when advancing & shooting!
     ctx.scale(facing, 1);
 
-    // Apply lively movement animation (stride bounce + tilt + squash, rolling boulder, or banking hover)
+    // Apply lively movement animation (stride bounce + tilt + squash, limping crash-alien, rolling boulder, or sputtering UFO)
     const hitJitter = e.hitFlash > 0 ? (Math.random() - 0.5) * 6 : 0;
-    if (cfg.saga === 2 && !e.flying && (e.spriteIdx || 0) % 2 === 0) {
-      // Saga 2 rolling boulder spins continuously as it charges
+    if (e.isBoulder) {
+      // Saga 2 rolling quake boulder spins continuously as it charges
       ctx.translate(hitJitter, -e.h * 0.55);
       ctx.rotate(-phase * 0.7);
       if (sl) {
@@ -2069,9 +2069,10 @@ export function renderGame() {
         ctx.fill();
       }
     } else if (e.flying) {
-      const bank = Math.sin(phase * 0.7) * 0.12 - recoil * 0.16;
+      const sputter = e.isCrashAlien ? Math.sin(elapsed * 18 + phase) * 0.16 + 0.14 : 0;
+      const bank = Math.sin(phase * 0.7) * 0.12 + sputter - recoil * 0.16;
       const wingSquash = 1 + Math.sin(phase * 1.9) * 0.06;
-      ctx.translate(hitJitter - recoil * 6, 0);
+      ctx.translate(hitJitter - recoil * 6, e.isCrashAlien ? Math.sin(elapsed * 14 + phase) * 3 : 0);
       ctx.rotate(bank);
       ctx.scale(1 / wingSquash, wingSquash);
       if (sl) {
@@ -2083,13 +2084,13 @@ export function renderGame() {
         ctx.fill();
       }
     } else {
-      // Ground enemy lively running stride: bounce, lean, footstep squash-and-stretch, shoot recoil!
-      const stride = Math.sin(phase);
-      const lift = -Math.abs(stride) * 6.5;
-      const tilt = stride * 0.1 - recoil * 0.18;
+      // Ground enemy running stride (or asymmetric limping hobble for Saga 2 crash-injured aliens!)
+      const stride = Math.sin(phase * (e.isCrashAlien ? 0.78 : 1.0));
+      const limpDip = e.isCrashAlien ? (stride > 0 ? -stride * 9 : -stride * 2.5) : -Math.abs(stride) * 6.5;
+      const tilt = (e.isCrashAlien ? 0.14 + stride * 0.14 : stride * 0.1) - recoil * 0.18;
       const sqX = 1 + Math.abs(stride) * 0.06;
       const sqY = 1 - Math.abs(stride) * 0.05;
-      ctx.translate(hitJitter - recoil * 7, lift);
+      ctx.translate(hitJitter - recoil * 7, limpDip);
       ctx.rotate(tilt);
       ctx.scale(sqX, sqY);
       if (sl) {
@@ -2145,6 +2146,11 @@ export function renderGame() {
       }
     }
 
+    // Saga 2 Crash-Survivor Distress FX (bandages & panic alerts on injured troopers; smoke & sparks on damaged UFOs!)
+    if (e.isCrashAlien) {
+      drawCrashAlienDistress(ctx, e, elapsed);
+    }
+
     ctx.restore();
   }
 
@@ -2181,6 +2187,32 @@ export function renderGame() {
         ctx.beginPath();
         ctx.moveTo(boss.x, bossHoverY + 14);
         ctx.lineTo(boss.x, bossHoverY + beamH);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Lv 10 Wrecked Mothership Core billowing crash smoke & crackling hull sparks
+    if (cfg.lv === 10) {
+      ctx.save();
+      ctx.translate(boss.x, bossHoverY);
+      for (let i = 0; i < 4; i++) {
+        const sf = (elapsed * 0.9 + i * 0.25) % 1;
+        const sx = (i % 2 === 0 ? -38 : 34) + Math.sin(elapsed * 2 + i) * 14;
+        const sy = -24 - sf * 74;
+        ctx.fillStyle = `rgba(30, 41, 59, ${(1 - sf) * 0.65})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 12 + sf * 20, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (Math.floor(elapsed * 14) % 2 === 0) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-26, -10);
+        ctx.lineTo(-10, -24);
+        ctx.lineTo(6, -12);
+        ctx.lineTo(24, -26);
         ctx.stroke();
       }
       ctx.restore();
@@ -2527,6 +2559,105 @@ export function renderGame() {
     ctx.restore();
   }
 
+  ctx.restore();
+}
+
+/* =========================================================================
+   SAGA 2 CRASH-INJURED ALIEN & DAMAGED UFO DISTRESS OVERLAYS
+   ========================================================================= */
+function drawCrashAlienDistress(ctx, e, elapsed) {
+  ctx.save();
+  if (e.flying) {
+    // Rising dark crash smoke puffs billowing from the damaged saucer hull
+    for (let i = 0; i < 3; i++) {
+      const sf = (elapsed * 1.2 + i * 0.33 + (e.spriteIdx || 0) * 0.2) % 1;
+      const sx = -10 - sf * 18 + Math.sin(elapsed * 3 + i) * 5;
+      const sy = -e.h * 0.78 - sf * 44;
+      ctx.fillStyle = `rgba(30, 41, 59, ${(1 - sf) * 0.68})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6 + sf * 13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Crackling orange-yellow electrical short-circuit spark on hull
+    if (Math.floor(elapsed * 12 + (e.spriteIdx || 0) * 3) % 3 !== 0) {
+      const spX = 12;
+      const spY = -e.h * 0.66;
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(spX - 8, spY);
+      ctx.lineTo(spX - 1, spY - 8);
+      ctx.lineTo(spX + 5, spY - 2);
+      ctx.lineTo(spX + 11, spY - 11);
+      ctx.stroke();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    // Blinking red distress beacon above dome
+    if (Math.floor(elapsed * 6) % 2 === 0) {
+      ctx.fillStyle = '#ef4444';
+      ctx.shadowColor = '#ef4444';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(0, -e.h * 1.02, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  } else {
+    // Ground crash-injured alien: white comic bandage wrap + red cross on head/shoulder
+    const headY = -e.h * 0.88;
+    ctx.save();
+    ctx.translate(2, headY);
+    ctx.rotate(-0.18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-13, -5, 26, 9, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Little bandage patch red cross
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-1.5, -3.5, 3, 6);
+    ctx.fillRect(-3, -2, 6, 3);
+    ctx.restore();
+
+    // Animated blue comic sweat drop flying off panicked alien
+    const dropF = (elapsed * 2.1 + (e.spriteIdx || 0) * 0.4) % 1;
+    const dx = -16 - dropF * 10;
+    const dy = -e.h * 0.94 - Math.sin(dropF * Math.PI) * 10 + dropF * 8;
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 3.2 * (1 - dropF * 0.4), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle rising wisp of crash smoke from singed armor
+    const smF = (elapsed * 1.05 + (e.spriteIdx || 0) * 0.3) % 1;
+    ctx.fillStyle = `rgba(51, 65, 85, ${(1 - smF) * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(-6 - smF * 10, -e.h * 0.55 - smF * 28, 4 + smF * 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pulsing comic distress "!" alert badge above head
+    const bob = Math.sin(elapsed * 8) * 3;
+    const badgeY = -e.h * 1.22 + bob;
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, badgeY, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#dc2626';
+    ctx.font = '900 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', 0, badgeY + 0.5);
+  }
   ctx.restore();
 }
 

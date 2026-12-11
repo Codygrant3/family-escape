@@ -645,14 +645,16 @@ export const SPRITE_MAP = {
       { sheet: 'saga2_props', idx: 2 }    // Abandoned car
     ],
     groundEnemies: [
-      { sheet: 'saga2_hazards', idx: 2 }, // Rolling boulder
-      { sheet: 'saga2_hazards', idx: 7 }  // Rogue warning beacon
+      { sheet: 'saga1_enemies', idx: 0 }, // Crash-injured green alien trooper
+      { sheet: 'saga1_enemies', idx: 1 }, // Crash-injured purple alien trooper
+      { sheet: 'saga2_hazards', idx: 2 }  // Tumbling quake boulder (occasional)
     ],
     flyingEnemies: [
-      { sheet: 'saga2_hazards', idx: 2 }, // Tumbling debris boulder
-      { sheet: 'saga2_props', idx: 6 }    // Pyroclastic ash cloud
+      { sheet: 'saga1_enemies', idx: 2 }, // Smoking damaged green scout UFO
+      { sheet: 'saga1_enemies', idx: 3 }, // Smoking damaged purple scout UFO
+      { sheet: 'saga1_enemies', idx: 5 }  // Malfunctioning alien escape drone
     ],
-    boss: { sheet: 'saga2_hazards', idx: 2 }, // Cataclysm Mega-Tremor boulder
+    boss: { sheet: 'saga1_enemies', idx: 4 }, // Wrecked Mothership Core (Cataclysm Mega-Tremor)
     explosion: { sheet: 'saga2_props', idx: 6 }, // Pyroclastic dust burst
     medkit: { sheet: 'saga2_props', idx: 4 },
     cell: { sheet: 'saga3_props1', idx: 6 },       // Glowing blue energy battery canister

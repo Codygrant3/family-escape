@@ -178,21 +178,26 @@ export function generateLevelEntities(cfg, groundY) {
         hazards.push({ x: gx + 120, y: groundY - 118, w: 70, h: 70, r: 32, kind: 'portal' });
       }
 
-      const enemyScale = cfg.saga === 1 ? 1.4 : 1.0;
-      const eSize = Math.round(56 * enemyScale);
       const isFlyer = segIdx % 3 === 0;
-      const flyBaseY = cfg.saga === 1 ? groundY - 165 : groundY - 150;
+      const isBoulder = cfg.saga === 2 && !isFlyer && segIdx % 3 === 2;
+      const isCrashAlien = cfg.saga === 2 && !isBoulder;
+      const enemyScale = cfg.saga === 1 || isCrashAlien ? 1.4 : 1.0;
+      const eSize = Math.round(56 * enemyScale);
+      const flyBaseY = cfg.saga === 1 || isCrashAlien ? groundY - 165 : groundY - 150;
+      const spriteIdx = isBoulder ? 2 : cfg.saga === 2 && !isFlyer ? segIdx % 2 : segIdx % 6;
       enemies.push({
         x: gx + 310,
         y: isFlyer ? flyBaseY + 10 : groundY,
         w: eSize,
         h: eSize,
-        vx: -95 - cfg.saga * 18,
+        vx: (isCrashAlien && !isFlyer ? -78 : -95) - cfg.saga * 16,
         flying: isFlyer,
+        isBoulder,
+        isCrashAlien,
         baseY: flyBaseY,
         hp: 30 + cfg.saga * 15,
         maxHp: 30 + cfg.saga * 15,
-        spriteIdx: segIdx % 6,
+        spriteIdx,
         shootCd: 1.6 + (segIdx % 3) * 0.5
       });
     }
@@ -208,12 +213,12 @@ export function generateLevelEntities(cfg, groundY) {
 
   // End-of-stage Boss if applicable
   if (cfg.boss) {
-    const bossScale = cfg.saga === 1 ? 1.4 : 1.0;
+    const bossScale = cfg.saga === 1 || cfg.saga === 2 ? 1.4 : 1.0;
     boss = {
       name: cfg.bossName,
       saga: cfg.saga,
       x: cfg.length - 180,
-      y: cfg.saga === 1 ? groundY - 210 : groundY - 190,
+      y: cfg.saga === 1 || cfg.saga === 2 ? groundY - 210 : groundY - 190,
       w: Math.round(150 * bossScale),
       h: Math.round(95 * bossScale),
       hp: 260 + cfg.saga * 90,
