@@ -3,13 +3,11 @@
    Standard Xbox Layout:
      LS / D-Pad : Move / Navigate Heroes
      A (0)      : Jump / Confirm / Next Comic Panel
-     B (1)      : Special / Back / Close Modal / Prev Comic Panel
-     X (2)      : Attack (Hold Rapid-Fire) / Open Comics on Menu
-     Y (3)      : Special / Open Mission Map on Menu / Restart on Pause
+     B (1)      : Special Ability / Overdrive / Back / Close Modal
+     X (2)      : Projectile Attack (Hold Rapid-Fire) / Open Comics on Menu
+     Y (3)      : Open Mission Map on Menu / Restart on Pause
      LB (4)     : Tag-Team Swap Previous Hero / Prev Saga / Prev Comic Panel
      RB (5)     : Tag-Team Swap Next Hero / Next Saga / Next Comic Panel
-     LT (6)     : Special / Overdrive
-     RT (7)     : Attack (Hold Rapid-Fire)
      View (8)   : Main Menu (when Paused)
      Menu (9)   : Pause / Resume / Launch Level
    ========================================================================= */
@@ -206,24 +204,24 @@ export function initGamepad(handlers = {}) {
           padHeld.right = rightHeld;
           keys.right = rightHeld;
         }
-        const jumpHeld = cur[0]; // A
+        const jumpHeld = cur[0]; // A: Jump
         if (jumpHeld !== padHeld.up) {
           padHeld.up = jumpHeld;
           keys.up = jumpHeld;
         }
-        const atkHeld = cur[2] || cur[7]; // X or RT
+        const atkHeld = cur[2]; // X: Projectile Attack
         if (atkHeld !== padHeld.atk) {
           padHeld.atk = atkHeld;
           keys.atk = atkHeld;
         }
       }
 
-      if (justPressed[0]) handlers.onJump?.();                         // A
-      if (justPressed[2] || justPressed[7]) handlers.onAttack?.();     // X or RT
-      if (justPressed[1] || justPressed[3] || justPressed[6]) handlers.onSpecial?.(); // B, Y, or LT
-      if (justPressed[4]) handlers.onSwap?.(-1);                       // LB: previous family hero
-      if (justPressed[5]) handlers.onSwap?.(1);                        // RB: next family hero
-      if (justPressed[9]) handlers.onPause?.();                        // Start / Menu
+      if (justPressed[0]) handlers.onJump?.();    // A: Jump
+      if (justPressed[2]) handlers.onAttack?.();  // X: Projectile Attack
+      if (justPressed[1]) handlers.onSpecial?.(); // B: Special Ability / Overdrive
+      if (justPressed[4]) handlers.onSwap?.(-1);  // LB: previous family hero
+      if (justPressed[5]) handlers.onSwap?.(1);   // RB: next family hero
+      if (justPressed[9]) handlers.onPause?.();   // Start / Menu
     }
 
     requestAnimationFrame(poll);
