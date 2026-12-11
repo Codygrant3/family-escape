@@ -1941,15 +1941,7 @@ export function renderGame() {
     }
 
     if (hz.kind === 'fissure') {
-      const fisSprite = getMappedSprite(sagaMap.fissure);
-      if (fisSprite) {
-        ctx.drawImage(fisSprite, hz.x - 14, hz.y - 30, hz.w + 28, hz.h + 32);
-      } else {
-        const pitColor =
-          cfg.saga === 1 ? '#22c55e' : cfg.saga === 3 ? '#38bdf8' : cfg.saga === 4 ? '#9333ea' : '#ea580c';
-        ctx.fillStyle = pitColor;
-        ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
-      }
+      drawRoadFissure(ctx, hz, groundY, cfg.saga, elapsed, h);
     } else if (hz.kind === 'hydrant') {
       drawAnimatedHydrant(ctx, hz, sagaMap, elapsed);
     } else {
@@ -2533,6 +2525,191 @@ export function renderGame() {
     ctx.fillStyle = '#facc15';
     ctx.fillText(label, cx, cy);
     ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/* =========================================================================
+   ROAD-ALIGNED HAND-INKED CREVASSE / FISSURE (FLUSH WITH ROAD GEOMETRY)
+   ========================================================================= */
+function drawRoadFissure(ctx, hz, groundY, sagaId, elapsed, viewH) {
+  // Align top lip flush with the asphalt deck (groundY - 2) and extend chasm all the way to bottom of viewport
+  const topY = groundY - 2;
+  const botY = Math.max(groundY + 124, viewH + 8);
+  const lx = hz.x - 10;
+  const rx = hz.x + hz.w + 10;
+  const cx = (lx + rx) * 0.5;
+  const span = rx - lx;
+
+  // Palette per Saga: 1=Toxic Slime, 2=Molten Magma, 3=Cyber Electric Trench, 4=Violet Void Rift
+  const themes = {
+    1: {
+      deep: '#052e16',
+      mid: '#15803d',
+      glow: '#4ade80',
+      hot: '#dcfce7',
+      rock: '#334155',
+      rockDark: '#1e293b',
+      asphalt: '#475569'
+    },
+    2: {
+      deep: '#1c0a00',
+      mid: '#c2410c',
+      glow: '#f97316',
+      hot: '#fde047',
+      rock: '#44403c',
+      rockDark: '#292524',
+      asphalt: '#57534e'
+    },
+    3: {
+      deep: '#082f49',
+      mid: '#0284c7',
+      glow: '#22d3ee',
+      hot: '#ecfeff',
+      rock: '#334155',
+      rockDark: '#0f172a',
+      asphalt: '#475569'
+    },
+    4: {
+      deep: '#1e0836',
+      mid: '#7e22ce',
+      glow: '#c084fc',
+      hot: '#f5d0fe',
+      rock: '#3b0764',
+      rockDark: '#18181b',
+      asphalt: '#3f3f46'
+    }
+  };
+  const pal = themes[sagaId] || themes[2];
+  const pulse = 0.78 + Math.sin(elapsed * 4.5 + hz.x * 0.02) * 0.22;
+
+  ctx.save();
+
+  // 1. Recessed chasm cavity extending cleanly from road surface to the bottom edge
+  const cavGrad = ctx.createLinearGradient(0, topY, 0, botY);
+  cavGrad.addColorStop(0, pal.deep);
+  cavGrad.addColorStop(0.45, pal.mid);
+  cavGrad.addColorStop(0.82, pal.glow);
+  cavGrad.addColorStop(1, pal.hot);
+  ctx.fillStyle = cavGrad;
+  ctx.beginPath();
+  ctx.moveTo(lx + 4, topY);
+  ctx.lineTo(rx - 4, topY);
+  ctx.lineTo(rx + 6, botY);
+  ctx.lineTo(lx - 6, botY);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2. Pulsing upward glow from deep inside the crevasse
+  const glowGrad = ctx.createRadialGradient(cx, topY + 62, 6, cx, topY + 52, span * 0.65);
+  glowGrad.addColorStop(0, pal.hot);
+  glowGrad.addColorStop(0.42, pal.glow);
+  glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.globalAlpha = 0.55 * pulse;
+  ctx.fillStyle = glowGrad;
+  ctx.fillRect(lx, topY - 14, span, botY - topY + 14);
+  ctx.globalAlpha = 1;
+
+  // 3. Left & Right jagged fractured basalt/asphalt cliff walls matching the road's perspective slant
+  const drawWall = side => {
+    const isLeft = side < 0;
+    const edgeX = isLeft ? lx : rx;
+    const inDir = isLeft ? 1 : -1;
+
+    // Dark fractured cliff wall face descending down the chasm
+    ctx.fillStyle = pal.rockDark;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(edgeX - inDir * 14, topY);
+    ctx.lineTo(edgeX + inDir * 16, topY + 2);
+    ctx.lineTo(edgeX + inDir * 24, topY + 22);
+    ctx.lineTo(edgeX + inDir * 15, topY + 46);
+    ctx.lineTo(edgeX + inDir * 28, topY + 74);
+    ctx.lineTo(edgeX + inDir * 20, botY);
+    ctx.lineTo(edgeX - inDir * 14, botY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner rock facet highlight catching the magma/energy light
+    ctx.fillStyle = pal.rock;
+    ctx.beginPath();
+    ctx.moveTo(edgeX + inDir * 8, topY + 6);
+    ctx.lineTo(edgeX + inDir * 16, topY + 2);
+    ctx.lineTo(edgeX + inDir * 24, topY + 22);
+    ctx.lineTo(edgeX + inDir * 15, topY + 46);
+    ctx.lineTo(edgeX + inDir * 22, topY + 72);
+    ctx.lineTo(edgeX + inDir * 10, topY + 68);
+    ctx.closePath();
+    ctx.fill();
+
+    // Broken asphalt overhang lip flush with the top road deck
+    ctx.fillStyle = pal.asphalt;
+    ctx.beginPath();
+    ctx.moveTo(edgeX - inDir * 16, topY);
+    ctx.lineTo(edgeX + inDir * 18, topY);
+    ctx.lineTo(edgeX + inDir * 12, topY + 11);
+    ctx.lineTo(edgeX - inDir * 12, topY + 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawWall(-1);
+  drawWall(1);
+
+  // 4. Saga-specific animated hazard detail inside the crevasse
+  if (sagaId === 3) {
+    // Crackling horizontal cyan electric arcs jumping across the cyber trench
+    ctx.strokeStyle = pal.glow;
+    ctx.lineWidth = 3.5;
+    ctx.shadowColor = pal.glow;
+    ctx.shadowBlur = 12;
+    for (let row = 0; row < 2; row++) {
+      const ay = topY + 24 + row * 28;
+      ctx.beginPath();
+      ctx.moveTo(lx + 16, ay);
+      for (let s = 1; s < 6; s++) {
+        const ax = lx + 16 + ((span - 32) * s) / 6;
+        const j = Math.sin(elapsed * 32 + s * 2.1 + row * 4) * 7;
+        ctx.lineTo(ax, ay + j);
+      }
+      ctx.lineTo(rx - 16, ay);
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+  } else if (sagaId === 1) {
+    // Bubbling toxic green alien slime surface recessed cleanly inside the pit
+    const slimeY = topY + 22;
+    ctx.fillStyle = pal.glow;
+    ctx.beginPath();
+    ctx.ellipse(cx, slimeY + 8, span * 0.34, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let b = 0; b < 4; b++) {
+      const bf = (elapsed * 1.1 + b * 0.27) % 1;
+      const bx = cx + (b - 1.5) * 16;
+      const by = slimeY + 6 - bf * 14;
+      ctx.fillStyle = pal.hot;
+      ctx.globalAlpha = 1 - bf;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.5 + bf * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    // Rising molten magma embers (Saga 2) or violet void wisps (Saga 4)
+    for (let i = 0; i < 6; i++) {
+      const f = (elapsed * 0.85 + i * 0.19) % 1;
+      const ex = cx + Math.sin(elapsed * 2.4 + i * 2.1) * (span * 0.22);
+      const ey = topY + 68 - f * 78;
+      ctx.globalAlpha = Math.sin(f * Math.PI) * 0.95;
+      ctx.fillStyle = i % 2 === 0 ? pal.hot : pal.glow;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 2.2 + (1 - f) * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   ctx.restore();
