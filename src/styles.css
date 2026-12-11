@@ -1593,6 +1593,14 @@ input[type="file"] {
   letter-spacing: 0.4px;
 }
 
+/* Crisp gold focus highlight for Xbox D-Pad / Stick menu & modal navigation */
+.gp-focus {
+  outline: 3px solid #facc15 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #090d16, 0 0 18px rgba(250, 204, 21, 0.72) !important;
+  transform: scale(1.02);
+}
+
 /* Responsive: tablets & mobile landscape */
 @media (max-width: 900px) {
   .hero-roster-dock {

@@ -25,10 +25,30 @@ export const gamepadState = {
 
 const prevButtons = new Array(18).fill(false);
 const padHeld = { left: false, right: false, up: false, atk: false };
-let prevMenuDir = 0;
-let menuRepeatTimer = 0;
+const repeatX = { prev: 0, timer: 0 };
+const repeatY = { prev: 0, timer: 0 };
 let lastPollTs = 0;
 let pollingStarted = false;
+
+function pollAxisStep(dir, dt, tracker) {
+  let step = 0;
+  if (dir !== 0) {
+    if (dir !== tracker.prev) {
+      step = dir;
+      tracker.timer = MENU_REPEAT_DELAY;
+    } else {
+      tracker.timer -= dt;
+      if (tracker.timer <= 0) {
+        step = dir;
+        tracker.timer = 0.16;
+      }
+    }
+  } else {
+    tracker.timer = 0;
+  }
+  tracker.prev = dir;
+  return step;
+}
 
 function getActiveGamepad() {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
@@ -132,13 +152,24 @@ export function initGamepad(handlers = {}) {
     }
 
     const axX = pad.axes?.[0] || 0;
+    const axY = pad.axes?.[1] || 0;
     const leftHeld = cur[14] || axX < -DEADZONE;
     const rightHeld = cur[15] || axX > DEADZONE;
+    const upHeld = cur[12] || axY < -DEADZONE;
+    const downHeld = cur[13] || axY > DEADZONE;
+    const dirX = rightHeld ? 1 : leftHeld ? -1 : 0;
+    const dirY = downHeld ? 1 : upHeld ? -1 : 0;
     const state = handlers.getGameState ? handlers.getGameState() : 'menu';
     const modalOpen = handlers.isModalOpen ? handlers.isModalOpen() : false;
 
-    // 1. Open Modals (Mission Map / Settings / Assets): B or View closes cleanly
+    // 1. Open Modals (Mission Map / Settings / Assets): D-Pad/LS navigates, A activates, B closes
     if (modalOpen) {
+      const stepX = pollAxisStep(dirX, dt, repeatX);
+      const stepY = pollAxisStep(dirY, dt, repeatY);
+      if (stepX !== 0 || stepY !== 0) {
+        handlers.onModalNav?.(stepX, stepY);
+      }
+      if (justPressed[0]) handlers.onModalSelect?.();
       if (justPressed[1] || justPressed[8]) {
         handlers.onCloseModal?.();
       }
@@ -148,22 +179,9 @@ export function initGamepad(handlers = {}) {
 
     // 2. Main Menu Navigation (Heroes, Sagas, Missions, Comics, Start)
     if (state === 'menu') {
-      const dir = rightHeld ? 1 : leftHeld ? -1 : 0;
-      if (dir !== 0) {
-        if (dir !== prevMenuDir) {
-          handlers.onMenuHeroStep?.(dir);
-          menuRepeatTimer = MENU_REPEAT_DELAY;
-        } else {
-          menuRepeatTimer -= dt;
-          if (menuRepeatTimer <= 0) {
-            handlers.onMenuHeroStep?.(dir);
-            menuRepeatTimer = 0.16;
-          }
-        }
-      } else {
-        menuRepeatTimer = 0;
-      }
-      prevMenuDir = dir;
+      const stepX = pollAxisStep(dirX, dt, repeatX);
+      pollAxisStep(0, dt, repeatY);
+      if (stepX !== 0) handlers.onMenuHeroStep?.(stepX);
 
       if (justPressed[4]) handlers.onMenuSagaStep?.(-1); // LB
       if (justPressed[5]) handlers.onMenuSagaStep?.(1);  // RB
@@ -176,6 +194,8 @@ export function initGamepad(handlers = {}) {
 
     // 3. Comic Reader Navigation
     if (state === 'comic') {
+      pollAxisStep(0, dt, repeatX);
+      pollAxisStep(0, dt, repeatY);
       if (justPressed[0] || justPressed[5] || justPressed[15]) handlers.onComicNext?.();
       if (justPressed[1] || justPressed[4] || justPressed[14]) handlers.onComicPrev?.();
       if (justPressed[9]) handlers.onComicLaunch?.();
@@ -183,9 +203,13 @@ export function initGamepad(handlers = {}) {
       return;
     }
 
-    // 4. Pause Menu
+    // 4. Pause Menu (D-Pad / LS Up & Down highlights options, A activates, B / Start resumes)
     if (state === 'paused') {
-      if (justPressed[0] || justPressed[1] || justPressed[9]) handlers.onResume?.();
+      pollAxisStep(0, dt, repeatX);
+      const stepY = pollAxisStep(dirY, dt, repeatY);
+      if (stepY !== 0) handlers.onPauseStep?.(stepY);
+      if (justPressed[0]) handlers.onPauseSelect?.();
+      if (justPressed[1] || justPressed[9]) handlers.onResume?.();
       if (justPressed[3]) handlers.onRestart?.();
       if (justPressed[8]) handlers.onQuitMenu?.();
       requestAnimationFrame(poll);

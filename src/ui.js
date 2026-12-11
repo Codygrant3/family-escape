@@ -725,7 +725,10 @@ function bindUI() {
 
   document.getElementById('btn-export-standalone').addEventListener('click', exportStandaloneHtml);
 
-  document.getElementById('btn-pause').addEventListener('click', pauseGame);
+  document.getElementById('btn-pause').addEventListener('click', () => {
+    pauseGame();
+    resetPauseFocus();
+  });
   document.getElementById('btn-resume').addEventListener('click', resumeGame);
   document.getElementById('btn-restart-lv').addEventListener('click', restartCurrentLevel);
   document.getElementById('btn-quit-menu').addEventListener('click', returnToMenu);
@@ -795,6 +798,24 @@ function bindUI() {
       return;
     }
 
+    if (engineState.gameState === 'paused') {
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        stepPauseFocus(1);
+        return;
+      }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        stepPauseFocus(-1);
+        return;
+      }
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        activatePauseFocus();
+        return;
+      }
+    }
+
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
     if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
@@ -823,8 +844,12 @@ function bindUI() {
       }
     }
     if (e.code === 'Escape') {
-      if (engineState.gameState === 'playing') pauseGame();
-      else if (engineState.gameState === 'paused') resumeGame();
+      if (engineState.gameState === 'playing') {
+        pauseGame();
+        resetPauseFocus();
+      } else if (engineState.gameState === 'paused') {
+        resumeGame();
+      }
     }
   });
 
@@ -914,6 +939,110 @@ window.__FAMILY_ESCAPE__ = {
   rumbleGamepad
 };
 
+// Gamepad & Keyboard focus helpers for Pause Menu, Mission Map, and Settings
+let pauseFocusIdx = 0;
+let missionFocusIdx = 0;
+let settingsFocusIdx = 0;
+
+function clearGamepadFocus(selector) {
+  document.querySelectorAll(`${selector} .gp-focus`).forEach(el => el.classList.remove('gp-focus'));
+}
+
+function getPauseButtons() {
+  return Array.from(document.querySelectorAll('#pause-overlay .btn')).filter(b => !b.classList.contains('hidden'));
+}
+
+function applyPauseFocus() {
+  const btns = getPauseButtons();
+  clearGamepadFocus('#pause-overlay');
+  if (!btns.length) return;
+  pauseFocusIdx = ((pauseFocusIdx % btns.length) + btns.length) % btns.length;
+  btns[pauseFocusIdx].classList.add('gp-focus');
+}
+
+function resetPauseFocus() {
+  pauseFocusIdx = 0;
+  applyPauseFocus();
+}
+
+function stepPauseFocus(dir) {
+  const btns = getPauseButtons();
+  if (!btns.length) return;
+  pauseFocusIdx = (pauseFocusIdx + dir + btns.length) % btns.length;
+  applyPauseFocus();
+  audio.sfx('page');
+}
+
+function activatePauseFocus() {
+  const btns = getPauseButtons();
+  if (!btns.length) return;
+  const target = btns[Math.max(0, Math.min(btns.length - 1, pauseFocusIdx))];
+  if (target) target.click();
+}
+
+function stepModalNav(dx, dy) {
+  const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
+  const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (missionsOpen) {
+    const tiles = Array.from(document.querySelectorAll('#missions-grid .mission-tile:not(.locked)'));
+    if (!tiles.length) return;
+    const step = dx !== 0 ? dx : dy * 4;
+    missionFocusIdx = ((missionFocusIdx + step) % tiles.length + tiles.length) % tiles.length;
+    clearGamepadFocus('#missions-overlay');
+    const el = tiles[missionFocusIdx];
+    el.classList.add('gp-focus');
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    audio.sfx('page');
+    return;
+  }
+
+  if (settingsOpen) {
+    const rows = Array.from(document.querySelectorAll('#settings-overlay .setting-row, #settings-overlay #btn-reset-save:not(.hidden)'));
+    if (!rows.length) return;
+    if (dy !== 0) {
+      settingsFocusIdx = ((settingsFocusIdx + dy) % rows.length + rows.length) % rows.length;
+      clearGamepadFocus('#settings-overlay');
+      rows[settingsFocusIdx].classList.add('gp-focus');
+      audio.sfx('page');
+    } else if (dx !== 0) {
+      const row = rows[Math.max(0, Math.min(rows.length - 1, settingsFocusIdx))];
+      const range = row?.querySelector?.('input[type="range"]');
+      if (range) {
+        const nextVal = Math.max(0, Math.min(100, Number(range.value) + dx * 5));
+        range.value = String(nextVal);
+        range.dispatchEvent(new Event('input', { bubbles: true }));
+        audio.sfx('page');
+      }
+    }
+  }
+}
+
+function activateModalFocus() {
+  const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
+  const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (missionsOpen) {
+    const tiles = Array.from(document.querySelectorAll('#missions-grid .mission-tile:not(.locked)'));
+    const el = tiles[Math.max(0, Math.min(tiles.length - 1, missionFocusIdx))];
+    if (el) el.click();
+    return;
+  }
+
+  if (settingsOpen) {
+    const rows = Array.from(document.querySelectorAll('#settings-overlay .setting-row, #settings-overlay #btn-reset-save:not(.hidden)'));
+    const row = rows[Math.max(0, Math.min(rows.length - 1, settingsFocusIdx))];
+    if (!row) return;
+    const cb = row.querySelector?.('input[type="checkbox"]');
+    if (cb) {
+      cb.checked = !cb.checked;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (row.tagName === 'BUTTON') {
+      row.click();
+    }
+  }
+}
+
 // Boot synchronously (apply saved audio/accessibility settings first)
 applySettings(loadProgress().settings);
 bindUI();
@@ -924,10 +1053,13 @@ initGamepad({
     !document.getElementById('missions-overlay')?.classList.contains('hidden') ||
     !document.getElementById('settings-overlay')?.classList.contains('hidden') ||
     !document.getElementById('asset-overlay')?.classList.contains('hidden'),
+  onModalNav: stepModalNav,
+  onModalSelect: activateModalFocus,
   onCloseModal: () => {
     closeSettings();
     closeMissionsModal();
     document.getElementById('asset-overlay')?.classList.add('hidden');
+    if (engineState.gameState === 'paused') applyPauseFocus();
   },
   onConnectionChange: (connected, label) => {
     const pill = document.getElementById('gamepad-status-pill');
@@ -959,7 +1091,10 @@ initGamepad({
     buildMenuUI();
   },
   onMenuStart: startSelectedMission,
-  onOpenMissions: openMissionsModal,
+  onOpenMissions: () => {
+    openMissionsModal();
+    missionFocusIdx = 0;
+  },
   onOpenComics: openComicGallery,
   onComicNext: advanceComicPanel,
   onComicPrev: prevComicPanel,
@@ -968,7 +1103,12 @@ initGamepad({
   onAttack: triggerAttack,
   onSpecial: triggerSpecial,
   onSwap: dir => swapHero(dir),
-  onPause: pauseGame,
+  onPause: () => {
+    pauseGame();
+    resetPauseFocus();
+  },
+  onPauseStep: stepPauseFocus,
+  onPauseSelect: activatePauseFocus,
   onResume: resumeGame,
   onRestart: restartCurrentLevel,
   onQuitMenu: returnToMenu
