@@ -121,6 +121,7 @@ export const engineState = {
   rings: [],
   meteors: [],
   boss: null,
+  groundY: 540,
   settings: { screenShake: true, haptics: true }
 };
 
@@ -169,6 +170,40 @@ export function resizeCanvas() {
   canvas.width = Math.floor(window.innerWidth * dpr);
   canvas.height = Math.floor(window.innerHeight * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Re-anchor groundY and all active level entities smoothly when the viewport height changes
+  const newGroundY = Math.max(420, window.innerHeight - 96);
+  if (engineState.platforms.length > 0 && engineState.groundY && Math.abs(newGroundY - engineState.groundY) > 1) {
+    const dy = newGroundY - engineState.groundY;
+    engineState.groundY = newGroundY;
+    player.y += dy;
+    player.checkpointY += dy;
+    for (const p of engineState.platforms) {
+      p.y += dy;
+      if (p.baseY !== undefined) p.baseY += dy;
+      if (p.prevY !== undefined) p.prevY += dy;
+    }
+    for (const h of engineState.hazards) {
+      h.y += dy;
+      if (h.baseY !== undefined) h.baseY += dy;
+      if (h.slamY !== undefined) h.slamY += dy;
+    }
+    for (const item of engineState.pickups) {
+      item.y += dy;
+      if (item.baseY !== undefined) item.baseY += dy;
+    }
+    for (const e of engineState.enemies) {
+      e.y += dy;
+      if (e.baseY !== undefined) e.baseY += dy;
+    }
+    if (engineState.boss) engineState.boss.y += dy;
+    for (const m of engineState.meteors) {
+      m.y += dy;
+      m.groundY = newGroundY;
+    }
+  } else {
+    engineState.groundY = newGroundY;
+  }
 }
 
 export function setSelectedHero(id) {
@@ -327,6 +362,7 @@ export function buildLevel(lvNum) {
   const cfg = getLevelConfig(lvNum);
   const hero = getHeroById(engineState.selectedHeroId);
   const groundY = Math.max(420, window.innerHeight - 96);
+  engineState.groundY = groundY;
 
   engineState.currentLevelIdx = cfg.lv - 1;
 
@@ -1785,10 +1821,17 @@ export function renderGame() {
 
   const sagaMap = SPRITE_MAP[cfg.saga] || SPRITE_MAP[1];
   const elapsed = engineState.levelElapsed;
+  const groundY = engineState.groundY || Math.max(420, h - 96);
 
-  // 2. Terrain Platforms (Exact 4x2 semantic sprite mapping + Conveyor & Monolith visuals)
+  // 2. Terrain Platforms (Architectural Highway Overpass for Sagas 1–2 elevated decks + Semantic Sprites)
   for (const p of engineState.platforms) {
     if (p.fallen || p.x + p.w < cameraX - 80 || p.x > cameraX + w + 80) continue;
+
+    // Render believable hand-inked Concrete & Steel Highway Overpass for elevated decks in Sagas 1 & 2
+    if ((p.kind === 'plat' || p.kind === 'crumble') && (cfg.saga === 1 || cfg.saga === 2)) {
+      drawOverpassPlatform(ctx, p, groundY, cfg.saga, elapsed);
+      continue;
+    }
 
     let sprite = null;
     if (p.kind === 'crumble' && sagaMap.crumble) {
@@ -2491,6 +2534,136 @@ export function renderGame() {
     ctx.fillStyle = '#facc15';
     ctx.fillText(label, cx, cy);
     ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/* =========================================================================
+   HAND-INKED ARCHITECTURAL HIGHWAY OVERPASS (CONCRETE DECK, STEEL I-BEAM & PIERS)
+   ========================================================================= */
+function drawOverpassPlatform(ctx, p, groundY, sagaId, elapsed) {
+  const isCrumble = p.kind === 'crumble';
+  const shaking = isCrumble && p.crumbleTimer > 0;
+  const jx = shaking ? (Math.random() - 0.5) * 6 : 0;
+  const jy = shaking ? (Math.random() - 0.5) * 3 : 0;
+  const x = p.x + jx;
+  const y = p.y + jy;
+  const w = p.w;
+  const deckH = 22;
+  const girderH = 12;
+
+  ctx.save();
+
+  // 1. Concrete support piers extending cleanly down to the street (subtle depth so they anchor the overpass)
+  const pierTop = y + deckH + girderH - 2;
+  const pierH = Math.max(0, groundY - pierTop + 8);
+  if (pierH > 6) {
+    const pierW = 22;
+    const pierXs = [x + 22, x + w - 22 - pierW];
+    pierXs.forEach(px => {
+      // Pier column body
+      const pGrad = ctx.createLinearGradient(px, 0, px + pierW, 0);
+      pGrad.addColorStop(0, sagaId === 2 ? '#57534e' : '#475569');
+      pGrad.addColorStop(0.5, sagaId === 2 ? '#78716c' : '#64748b');
+      pGrad.addColorStop(1, sagaId === 2 ? '#292524' : '#334155');
+      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = pGrad;
+      ctx.fillRect(px, pierTop, pierW, pierH);
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, pierTop, pierW, pierH);
+
+      // Pier cap / corbel bracket under girder
+      ctx.fillStyle = sagaId === 2 ? '#44403c' : '#334155';
+      ctx.fillRect(px - 6, pierTop, pierW + 12, 10);
+      ctx.strokeRect(px - 6, pierTop, pierW + 12, 10);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // 2. Back steel highway guardrail (posts + galvanized horizontal rail)
+  const railY = y - 13;
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 2;
+  const postStep = Math.max(36, Math.floor((w - 20) / 4));
+  for (let px = x + 12; px <= x + w - 12; px += postStep) {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(px - 2.5, railY - 2, 5, 16);
+    ctx.strokeRect(px - 2.5, railY - 2, 5, 16);
+  }
+  const railGrad = ctx.createLinearGradient(0, railY, 0, railY + 7);
+  railGrad.addColorStop(0, '#cbd5e1');
+  railGrad.addColorStop(0.5, '#94a3b8');
+  railGrad.addColorStop(1, '#64748b');
+  ctx.fillStyle = railGrad;
+  ctx.fillRect(x + 4, railY, w - 8, 7);
+  ctx.strokeRect(x + 4, railY, w - 8, 7);
+
+  // 3. Riveted steel I-beam girder underneath the concrete deck (no grass or dirt!)
+  const gY = y + deckH - 2;
+  ctx.fillStyle = sagaId === 2 ? '#451a03' : '#1e293b';
+  ctx.fillRect(x + 6, gY, w - 12, girderH);
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(x + 6, gY, w - 12, girderH);
+
+  // Steel I-beam bottom flange highlight + rivets
+  ctx.fillStyle = sagaId === 2 ? '#78350f' : '#334155';
+  ctx.fillRect(x + 6, gY + girderH - 4, w - 12, 4);
+  ctx.fillStyle = '#94a3b8';
+  for (let rx = x + 18; rx < x + w - 14; rx += 22) {
+    ctx.beginPath();
+    ctx.arc(rx, gY + 5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Concrete & asphalt highway deck top slab
+  const deckGrad = ctx.createLinearGradient(0, y, 0, y + deckH);
+  deckGrad.addColorStop(0, '#475569');
+  deckGrad.addColorStop(0.38, '#334155');
+  deckGrad.addColorStop(0.4, '#94a3b8');
+  deckGrad.addColorStop(1, '#64748b');
+  ctx.fillStyle = deckGrad;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, deckH, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 2.8;
+  ctx.stroke();
+
+  // Yellow dashed road lane markings along the asphalt top strip
+  ctx.fillStyle = isCrumble ? '#fb923c' : '#facc15';
+  for (let dx = x + 14; dx < x + w - 22; dx += 32) {
+    ctx.fillRect(dx, y + 3.5, 16, 3);
+  }
+
+  // Concrete expansion joints on the side fascia
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+  ctx.lineWidth = 1.6;
+  for (let jxPos = x + 48; jxPos < x + w - 20; jxPos += 56) {
+    ctx.beginPath();
+    ctx.moveTo(jxPos, y + 9);
+    ctx.lineTo(jxPos, y + deckH - 1);
+    ctx.stroke();
+  }
+
+  // Shattered Overpass (Lv 8 crumble) fracture cracks + warning glow when stepped on
+  if (isCrumble) {
+    ctx.strokeStyle = shaking ? '#fde047' : '#090d16';
+    ctx.lineWidth = 2.2;
+    const mid = x + w * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(mid - 14, y + 1);
+    ctx.lineTo(mid - 4, y + 11);
+    ctx.lineTo(mid + 6, y + 7);
+    ctx.lineTo(mid + 12, y + deckH);
+    ctx.stroke();
+    if (shaking && Math.floor(elapsed * 20) % 2 === 0) {
+      ctx.strokeStyle = 'rgba(249, 115, 22, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x - 1, y - 1, w + 2, deckH + 2);
+    }
   }
 
   ctx.restore();

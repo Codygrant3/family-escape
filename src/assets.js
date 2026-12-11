@@ -597,12 +597,10 @@ export function processSpriteSheet(img) {
 export const SPRITE_MAP = {
   1: {
     ground: [
-      { sheet: 'saga1_props', idx: 0 }, // Asphalt road
-      { sheet: 'saga1_props', idx: 1 }  // Concrete sidewalk
+      { sheet: 'saga1_props', idx: 0 }  // Clean suburban asphalt road (no floating grass/earth slab)
     ],
     plat: [
-      { sheet: 'saga1_props', idx: 1 }, // Sidewalk ledge
-      { sheet: 'saga1_props', idx: 3 }  // Picnic table
+      { sheet: 'saga2_terrain', idx: 4 } // Concrete overpass deck fallback
     ],
     fissure: { sheet: 'saga1_enemies', idx: 6 }, // Glowing toxic green alien slime puddle
     obstacles: [
