@@ -67,40 +67,53 @@
     </div>
   </div>
 
-  <!-- Main Menu Overlay ("SELECT YOUR HERO!" Graphic Novel Screen) -->
+  <!-- Main Menu Overlay: AA "CHOOSE YOUR FAMILY HERO" Selection Screen -->
   <div id="menu-overlay" class="overlay menu-hero-select">
     <div class="hero-select-stage">
-      <!-- Top Utility Bar: Saga Selector Pills + Comics & Assets -->
+      <!-- Top Utility Bar -->
       <div class="menu-topbar">
-        <div class="saga-strip" id="saga-grid"></div>
+        <div class="brand-pill">FAMILY ESCAPE <span>• 4-SAGA GRAPHIC NOVEL</span></div>
         <div class="row" style="gap:8px;">
           <button class="btn menu-util-btn" id="btn-open-missions">🗺️ Missions (★ 0/60)</button>
-          <button class="btn menu-util-btn" id="btn-open-comics">📖 Comics</button>
           <button class="btn btn-amber menu-util-btn" id="btn-open-assets">🎨 Assets</button>
         </div>
       </div>
 
-      <!-- Slanted Comic Banner Title -->
-      <div class="select-hero-banner-wrap">
-        <div class="select-hero-banner">
-          <h1>SELECT YOUR HERO!</h1>
+      <!-- Header -->
+      <header class="choose-hero-header">
+        <h1>CHOOSE YOUR FAMILY HERO</h1>
+        <p>SELECT A GUARDIAN TO ESCAPE THE RIFT</p>
+      </header>
+
+      <!-- Featured Hero Spotlight + Stat & Ability Card -->
+      <section class="hero-spotlight" id="hero-spotlight">
+        <div class="spotlight-art" id="spotlight-art"></div>
+        <div class="spotlight-card" id="spotlight-card"></div>
+      </section>
+
+      <!-- Bottom Hero Roster Dock (6 interactive comic cards) -->
+      <div class="hero-roster-dock" id="hero-grid" role="listbox" aria-label="Family hero roster"></div>
+
+      <!-- Primary Action Bar -->
+      <div class="menu-action-bar">
+        <div class="action-group">
+          <div class="saga-strip" id="saga-grid"></div>
+          <label class="level-select-wrap" for="level-select">
+            <span>LEVEL</span>
+            <select id="level-select" aria-label="Select starting level"></select>
+          </label>
+        </div>
+        <div class="action-group">
+          <button class="btn menu-util-btn" id="btn-open-comics">📖 Comics</button>
+          <button class="btn menu-util-btn" id="btn-open-settings">⚙️ Settings</button>
+          <button class="btn btn-green hidden" id="btn-continue-game">▶ CONTINUE</button>
+          <button class="btn btn-start-mission" id="btn-start-game">▶ START MISSION</button>
         </div>
       </div>
 
-      <!-- 6 Vertical Cream Comic Hero Cards -->
-      <div class="hero-grid" id="hero-grid"></div>
-
-      <!-- Bottom Action & Controls Bar -->
       <div class="menu-footer">
-        <div class="menu-action-row">
-          <button class="btn btn-escape-start" id="btn-start-game">
-            PRESS <kbd>ENTER</kbd> TO START ESCAPE
-          </button>
-          <button class="btn btn-green hidden" id="btn-continue-game" style="padding:10px 16px;font-size:14px;">▶ CONTINUE</button>
-          <button class="btn hidden" id="btn-reset-save" title="Clear saved progress" style="padding:8px 10px;font-size:11px;">↺ Reset Save</button>
-        </div>
         <div class="menu-key-legend">
-          KEYBOARD: <kbd>A</kbd><kbd>D</kbd> MOVE &nbsp;|&nbsp; <kbd>SPACE</kbd> JUMP &nbsp;|&nbsp; <kbd>J</kbd> ATTACK &nbsp;|&nbsp; <kbd>E</kbd> SPECIAL &nbsp;|&nbsp; <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP HERO
+          <kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>SPACE</kbd> JUMP • <kbd>J</kbd> ATTACK • <kbd>E</kbd> SPECIAL • <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP
         </div>
         <div class="menu-status-row">
           <span id="asset-boot-status">Checking ./assets/ folder...</span>
@@ -144,8 +157,50 @@
         <button class="btn btn-primary" id="btn-resume" style="width:100%;">▶ Resume Mission</button>
         <button class="btn" id="btn-restart-lv" style="width:100%;">🔄 Restart Current Level</button>
         <button class="btn" id="btn-pause-missions" style="width:100%;">🗺️ Mission Select Map</button>
+        <button class="btn" id="btn-pause-settings" style="width:100%;">⚙️ Settings</button>
         <button class="btn btn-amber" id="btn-pause-assets" style="width:100%;">🎨 Open Asset Loader</button>
         <button class="btn" id="btn-quit-menu" style="width:100%;">🏠 Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Audio, Screen Shake, Haptics, Family Mode) -->
+  <div id="settings-overlay" class="overlay hidden">
+    <div class="card settings-card" role="dialog" aria-labelledby="settings-title">
+      <div class="missions-header">
+        <h2 id="settings-title" style="font-size:21px;">⚙️ SETTINGS</h2>
+        <button class="btn" id="btn-close-settings">✕ Close</button>
+      </div>
+      <div class="settings-list">
+        <label class="setting-row">
+          <span class="setting-label">🎵 Music Volume</span>
+          <input type="range" id="set-music" min="0" max="100" step="5" />
+          <span class="setting-value" id="set-music-val">80%</span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-label">🔊 SFX Volume</span>
+          <input type="range" id="set-sfx" min="0" max="100" step="5" />
+          <span class="setting-value" id="set-sfx-val">90%</span>
+        </label>
+        <label class="setting-row toggle-row">
+          <span class="setting-label">📳 Screen Shake</span>
+          <input type="checkbox" id="set-shake" />
+          <span class="toggle-ui" aria-hidden="true"></span>
+        </label>
+        <label class="setting-row toggle-row">
+          <span class="setting-label">📱 Haptics (mobile vibration)</span>
+          <input type="checkbox" id="set-haptics" />
+          <span class="toggle-ui" aria-hidden="true"></span>
+        </label>
+        <label class="setting-row toggle-row">
+          <span class="setting-label">🔓 Family Mode (unlock all 20 levels)</span>
+          <input type="checkbox" id="set-unlock" />
+          <span class="toggle-ui" aria-hidden="true"></span>
+        </label>
+      </div>
+      <div class="settings-footer">
+        <p class="settings-note">Settings save automatically to this device.</p>
+        <button class="btn hidden" id="btn-reset-save" title="Clear campaign progress, stars and best scores">↺ Reset Campaign Progress</button>
       </div>
     </div>
   </div>

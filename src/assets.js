@@ -1,4 +1,5 @@
 import { HEROES } from './levels.js';
+import { drawAnimatedHero } from './heroes.js';
 
 /* =========================================================================
    ASSET MANIFEST, SMART SPRITE SLICER & SILENT PER-SAGA PRELOADER
@@ -241,7 +242,7 @@ function buildSlotsFromManifest(manifest) {
   const charMeta = [
     { match: 'cody', key: 'char_cody', label: 'Cody Character Sheet' },
     { match: 'shep_brigitte_megan', key: 'char_shep_brigitte_megan', label: 'Shep, Brigitte & Megan Sheet' },
-    { match: 'bridget', key: 'char_bridget', label: 'Bridget Alternate Sheet' },
+    { match: 'bridget', key: 'char_bridget', label: 'Brigitte Alternate Sheet' },
     { match: 'charlie', key: 'char_charlie', label: 'Charlie Character Sheet' },
     { match: 'scooby', key: 'char_scooby', label: 'Scooby Character Sheet' }
   ];
@@ -282,6 +283,8 @@ function buildSlotsFromManifest(manifest) {
     });
   }
 
+  // ART LOCK: photorealistic turnaround sheets are identity references ONLY.
+  // They are never auto-loaded, never GPU-warmed, and never feed in-game sprites or UI portraits.
   (manifest.references?.characters || []).forEach(path => {
     const lower = path.toLowerCase();
     const meta = charMeta.find(m => lower.includes(m.match));
@@ -289,10 +292,11 @@ function buildSlotsFromManifest(manifest) {
       slots.push({
         key: meta.key,
         tab: 'Heroes',
-        label: `${meta.label} (Reference)`,
+        label: `${meta.label} (Identity Reference Only)`,
         path,
         type: 'character_sheet',
-        boot: false
+        boot: false,
+        autoLoad: false
       });
     }
   });
@@ -964,20 +968,14 @@ function extractHeroPortraitFromCrop(img, crop) {
 }
 
 function processCharacterReferenceSheet(key, img, isManualOverride = false) {
+  // ART LOCK: produce preview-only slices for the Asset Loader. Photorealistic turnaround
+  // sheets must NEVER overwrite the hand-inked comic hero sprites or portraits.
   const specs = CHARACTER_SHEET_CROPS[key];
   const slices = [];
   if (specs) {
     const sheetBg = sampleSheetBgColor(img);
     specs.forEach(spec => {
-      if (spec.onlyIfMissing && !isManualOverride && heroSprites[spec.heroId]) {
-        // Still produce a preview slice without overwriting primary sprite
-        slices.push(extractHeroSpriteFromCrop(img, spec.sprite, sheetBg));
-        return;
-      }
-      const sprite = extractHeroSpriteFromCrop(img, spec.sprite, sheetBg);
-      const portrait = extractHeroPortraitFromCrop(img, spec.portrait);
-      heroSprites[spec.heroId] = { sprite, portrait };
-      slices.push(sprite);
+      slices.push(extractHeroSpriteFromCrop(img, spec.sprite, sheetBg));
     });
   }
   return slices;
@@ -1289,7 +1287,7 @@ function processHeroSelectSheet(img) {
 }
 
 export function getHeroCardArt(heroId) {
-  return heroCardArt[heroId] || null;
+  return heroCardArt[heroId] || buildProceduralHeroArt(heroId, 'card');
 }
 
 export function getHeroAnimFrame(heroId, state) {
@@ -1333,7 +1331,55 @@ export function getHeroSprite(heroId, heroIdx) {
 }
 
 export function getHeroPortrait(heroId) {
-  return heroSprites[heroId]?.portrait || null;
+  return heroSprites[heroId]?.portrait || buildProceduralHeroArt(heroId, 'portrait');
+}
+
+// Hand-inked procedural comic art fallback (used only when heroes.png / hero_select.jpg are missing)
+const proceduralArtCache = {};
+function buildProceduralHeroArt(heroId, kind = 'portrait') {
+  const cacheKey = `${heroId}:${kind}`;
+  if (proceduralArtCache[cacheKey]) return proceduralArtCache[cacheKey];
+  const hero = HEROES.find(h => h.id === heroId);
+  if (!hero || typeof document === 'undefined') return null;
+  try {
+    const isDog = heroId === 'scooby' || heroId === 'brigitte' || heroId === 'charlie';
+    const W = kind === 'card' ? 200 : 128;
+    const H = kind === 'card' ? 300 : 128;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d');
+    const bg = g.createRadialGradient(W * 0.5, H * 0.42, 6, W * 0.5, H * 0.5, Math.max(W, H) * 0.7);
+    bg.addColorStop(0, '#fef3c7');
+    bg.addColorStop(0.55, hero.color);
+    bg.addColorStop(1, '#0f172a');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+    g.save();
+    if (kind === 'card') {
+      g.translate(W * 0.5, H * 0.93);
+      g.scale(isDog ? 3.1 : 3.0, isDog ? 3.1 : 3.0);
+    } else {
+      g.translate(W * 0.5, isDog ? H * 1.02 : H * 1.55);
+      g.scale(isDog ? 2.5 : 2.4, isDog ? 2.5 : 2.4);
+    }
+    drawAnimatedHero(g, heroId, {
+      vx: 0, vy: 0, grounded: true, walkPhase: 0, landSquash: 0,
+      atkTimer: 0, specTimer: 0, odActive: false, gliding: false, elapsed: 0
+    });
+    g.restore();
+    g.strokeStyle = '#090d16';
+    g.lineWidth = 6;
+    g.strokeRect(0, 0, W, H);
+    proceduralArtCache[cacheKey] = c.toDataURL('image/png');
+    return proceduralArtCache[cacheKey];
+  } catch (_) {
+    return null;
+  }
+}
+
+export function hasLoadedHeroArt(heroId) {
+  return Boolean(heroSprites[heroId]?.portrait || heroCardArt[heroId]);
 }
 
 /* =========================================================================
@@ -1417,7 +1463,7 @@ export function warmUpSagaGPU(sagaId) {
   const prefix = `saga${sagaId}_`;
 
   Object.keys(assets).forEach(k => {
-    if (k.startsWith(prefix) || k === 'heroes' || k.startsWith('char_')) {
+    if (k.startsWith(prefix) || k === 'heroes') {
       const entry = assets[k];
       if (entry.img) octx.drawImage(entry.img, 0, 0, 256, 144);
       entry.slices.forEach(s => octx.drawImage(s, 0, 0, 64, 64));

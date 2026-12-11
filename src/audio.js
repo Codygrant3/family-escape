@@ -8,6 +8,9 @@ export class MidiAudioEngine {
     this.ctx = null;
     this.master = null;
     this.musicGain = null;
+    this.sfxGain = null;
+    this.musicVolume = 0.8;
+    this.sfxVolume = 0.9;
     this.filter = null;
     this.muted = false;
     this.playing = false;
@@ -42,8 +45,27 @@ export class MidiAudioEngine {
     this.filter.connect(this.master);
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0.24;
+    this.musicGain.gain.value = this.muted ? 0 : 0.3 * this.musicVolume;
     this.musicGain.connect(this.filter);
+
+    // Dedicated SFX bus (bypasses the pause low-pass so menus stay crisp)
+    this.sfxGain = this.ctx.createGain();
+    this.sfxGain.gain.value = this.sfxVolume;
+    this.sfxGain.connect(this.master);
+  }
+
+  setMusicVolume(v) {
+    this.musicVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(this.muted ? 0 : 0.3 * this.musicVolume, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  setSfxVolume(v) {
+    this.sfxVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (this.sfxGain && this.ctx) {
+      this.sfxGain.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.03);
+    }
   }
 
   midiToFreq(m) {
@@ -61,7 +83,7 @@ export class MidiAudioEngine {
   toggleMute() {
     this.muted = !this.muted;
     if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(this.muted ? 0 : 0.24, this.ctx.currentTime, 0.05);
+      this.musicGain.gain.setTargetAtTime(this.muted ? 0 : 0.3 * this.musicVolume, this.ctx.currentTime, 0.05);
     }
     return this.muted;
   }
@@ -194,14 +216,14 @@ export class MidiAudioEngine {
   }
 
   sfx(kind) {
-    if (this.muted) return;
+    if (this.muted || this.sfxVolume <= 0) return;
     this.init();
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(this.sfxGain || this.master);
 
     if (kind === 'jump') {
       osc.type = 'sine';
@@ -364,7 +386,7 @@ export class MidiAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(flt);
     flt.connect(g);
-    g.connect(this.master);
+    g.connect(this.sfxGain || this.master);
     src.start(t);
   }
 }

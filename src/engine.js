@@ -59,9 +59,27 @@ export const player = {
   invuln: 0,
   swapCooldown: 0,
   swapFlashTimer: 0,
+  coyoteTimer: 0,
+  jumpBuffer: 0,
+  jumpCutReady: false,
+  dashTimer: 0,
+  dashVx: 0,
+  dashKind: null,
+  knockTimer: 0,
+  knockVx: 0,
+  poundPending: false,
+  aeroTimer: 0,
+  surgeDashes: 0,
+  magnetTimer: 0,
   checkpointX: 140,
   checkpointY: 300
 };
+
+// AA game-feel tuning constants
+const COYOTE_TIME = 0.1; // 100ms grace to jump after walking off a ledge
+const JUMP_BUFFER = 0.12; // 120ms early-press jump buffering
+const FIXED_DT = 1 / 60; // fixed-timestep physics
+const CRIT_CHANCE = 0.12;
 
 export { comicState };
 
@@ -70,7 +88,7 @@ let triggeredBanter = new Set();
 function triggerBanterOnce(key) {
   if (triggeredBanter.has(key)) return;
   triggeredBanter.add(key);
-  showRadioBanter(key, 3000);
+  showRadioBanter(key);
 }
 
 const initialSave = loadProgress();
@@ -100,9 +118,26 @@ export const engineState = {
   particles: [],
   explosions: [],
   popups: [],
+  rings: [],
   meteors: [],
-  boss: null
+  boss: null,
+  settings: { screenShake: true, haptics: true }
 };
+
+export function setEngineSettings(s = {}) {
+  engineState.settings = {
+    ...engineState.settings,
+    screenShake: s.screenShake !== undefined ? Boolean(s.screenShake) : engineState.settings.screenShake,
+    haptics: s.haptics !== undefined ? Boolean(s.haptics) : engineState.settings.haptics
+  };
+}
+
+function vibrate(ms) {
+  if (!engineState.settings.haptics) return;
+  try {
+    if (navigator.vibrate) navigator.vibrate(ms);
+  } catch (_) {}
+}
 
 // Unified Center-Based Hitboxes (Verified +24px generous medkit pickup)
 export function getPlayerRect() {
@@ -193,14 +228,19 @@ export function launchFromComic() {
   buildLevel(comicState.targetLevel);
 }
 
-export function startMission() {
+export function startMission(lvNum = null) {
   const saga = getSagaById(engineState.selectedSagaId);
-  engineState.currentLevelIdx = saga.startLevel - 1;
+  const requested = Number(lvNum);
+  const target =
+    Number.isFinite(requested) && requested >= 1 && getLevelConfig(requested).saga === saga.id
+      ? requested
+      : saga.startLevel;
+  engineState.currentLevelIdx = target - 1;
   engineState.score = 0;
-  saveProgress({ lastLevel: saga.startLevel, selectedHeroId: engineState.selectedHeroId });
+  saveProgress({ lastLevel: target, selectedHeroId: engineState.selectedHeroId });
   audio.setPaused(false);
   audio.startMusic(saga.id);
-  openComicTransition(saga.id, saga.startLevel, false);
+  openComicTransition(saga.id, target, false);
 }
 
 export function continueMission() {
@@ -303,6 +343,17 @@ export function buildLevel(lvNum) {
   player.specTimer = 0;
   player.swapCooldown = 0;
   player.swapFlashTimer = 0;
+  player.coyoteTimer = 0;
+  player.jumpBuffer = 0;
+  player.jumpCutReady = false;
+  player.dashTimer = 0;
+  player.dashVx = 0;
+  player.dashKind = null;
+  player.knockTimer = 0;
+  player.poundPending = false;
+  player.aeroTimer = 0;
+  player.surgeDashes = 0;
+  player.magnetTimer = 0;
   player.checkpointX = 140;
   player.checkpointY = groundY;
 
@@ -319,6 +370,7 @@ export function buildLevel(lvNum) {
   engineState.particles = [];
   engineState.explosions = [];
   engineState.popups = [];
+  engineState.rings = [];
   engineState.meteors = [];
 
   const entities = generateLevelEntities(cfg, groundY);
@@ -399,13 +451,58 @@ function registerEnemyKill(e, verb = null) {
   const pts = 150 * engineState.combo;
   engineState.score += pts;
   player.od = Math.min(100, player.od + 16);
-  engineState.hitStop = 0.032;
+  engineState.hitStop = Math.max(engineState.hitStop, 0.04);
   spawnExplosion(e.x, e.y - e.h * 0.5, 96);
   const word = verb || COMIC_HIT_VERBS[engineState.combo % COMIC_HIT_VERBS.length];
   spawnPopup(e.x, e.y - e.h - 10, `${word} +${pts}`, '#facc15', 1.08);
   if (engineState.combo >= 2) {
     spawnPopup(e.x, e.y - e.h - 36, `${engineState.combo}x COMBO!`, '#38bdf8', 1.15);
   }
+}
+
+function spawnRing(x, y, maxR, color, life = 0.42) {
+  engineState.rings.push({ x, y, r: 12, maxR, color, life, maxLife: life });
+}
+
+// Unified enemy damage: crits, directional knockback, stun, damage numbers & KO handling
+function hitEnemy(e, dmg, srcX, opts = {}) {
+  if (!e || e.hp <= 0) return false;
+  let amount = dmg;
+  const crit = opts.canCrit && Math.random() < CRIT_CHANCE;
+  if (crit) amount = Math.round(amount * 2);
+  e.hp -= amount;
+  e.hitFlash = 0.14;
+  const dir = e.x >= srcX ? 1 : -1;
+  e.knockVx = dir * (opts.knock ?? 170);
+  if (opts.stun) e.stunTimer = Math.max(e.stunTimer || 0, opts.stun);
+  spawnParticles(e.x, e.y - e.h * 0.5, opts.color || '#facc15', crit ? 16 : 10);
+  if (e.hp <= 0) {
+    if (crit) engineState.hitStop = Math.max(engineState.hitStop, 0.05);
+    registerEnemyKill(e, crit ? 'CRIT!' : opts.verb || null);
+  } else {
+    if (opts.heavy) engineState.hitStop = Math.max(engineState.hitStop, 0.04);
+    spawnPopup(e.x + (Math.random() - 0.5) * 18, e.y - e.h - 6, crit ? `CRIT! -${amount}` : `-${amount}`, crit ? '#f472b6' : '#f8fafc', crit ? 1.0 : 0.72);
+  }
+  return true;
+}
+
+// Smashable obstacles (barricades) & destructible Tesla turrets
+function smashHazard(h, verb = 'SMASH!') {
+  if (!h || h.destroyed) return false;
+  h.destroyed = true;
+  engineState.score += 100;
+  engineState.hitStop = Math.max(engineState.hitStop, 0.04);
+  engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.18);
+  spawnExplosion(h.x, (h.y || 0) - (h.h || 40) * 0.5, 104);
+  spawnPopup(h.x, (h.y || 0) - (h.h || 40) - 16, `${verb} +100`, '#facc15', 1.05);
+  audio.sfx('hit');
+  return true;
+}
+
+function startDash(duration, speed, kind) {
+  player.dashTimer = duration;
+  player.dashVx = player.facing * speed;
+  player.dashKind = kind;
 }
 
 function damageBoss(dmg, hitX, hitY, color = '#38bdf8') {
@@ -424,6 +521,7 @@ function damageBoss(dmg, hitX, hitY, color = '#38bdf8') {
     engineState.score += 1200;
     engineState.hitStop = 0.075;
     engineState.shakeTimer = 0.55;
+    vibrate(140);
     audio.sfx('krakoom');
     const cfg = LEVEL_CONFIGS[engineState.currentLevelIdx] || LEVEL_CONFIGS[0];
     const burstSpec = cfg.lv === 20 ? SPRITE_MAP[4].dawnBurst : null;
@@ -435,13 +533,23 @@ function damageBoss(dmg, hitX, hitY, color = '#38bdf8') {
   return true;
 }
 
-export function damagePlayer(amt) {
+export function damagePlayer(amt, srcX = null) {
   if (player.invuln > 0 || player.odActive) return;
   player.hp = Math.max(0, player.hp - amt);
   player.invuln = 1.05;
   engineState.combo = 0;
   engineState.comboTimer = 0;
   engineState.shakeTimer = 0.25;
+  // Directional knockback away from the damage source
+  const dir = srcX !== null && Number.isFinite(srcX) ? (player.x >= srcX ? 1 : -1) : -player.facing;
+  player.knockTimer = 0.16;
+  player.knockVx = dir * 260;
+  player.dashTimer = 0;
+  if (player.grounded) {
+    player.vy = -230;
+    player.grounded = false;
+  }
+  vibrate(35);
   audio.sfx('hit');
   spawnParticles(player.x, player.y - 34, '#ef4444', 12);
   spawnPopup(player.x, player.y - 68, `-${amt}`, '#f87171', 0.95);
@@ -453,6 +561,7 @@ export function damagePlayer(amt) {
     player.y = player.checkpointY - 10;
     player.vx = 0;
     player.vy = 0;
+    player.knockTimer = 0;
     player.invuln = 1.5;
     spawnPopup(player.x, player.y - 78, 'CHECKPOINT RESPAWN!', '#f59e0b', 1.05);
   }
@@ -461,15 +570,28 @@ export function damagePlayer(amt) {
 
 export function triggerJump() {
   if (engineState.gameState !== 'playing') return;
+  // 120ms jump buffer: an early press is remembered and fires on landing
+  player.jumpBuffer = JUMP_BUFFER;
+  tryConsumeJump();
+}
+
+function tryConsumeJump() {
+  if (player.jumpBuffer <= 0) return false;
   const hero = getHeroById(engineState.selectedHeroId);
   const maxJumps = hero.id === 'megan' ? 2 : 1;
-  if (player.grounded || player.jumps < maxJumps) {
-    player.vy = -hero.jump;
-    player.grounded = false;
-    player.jumps++;
-    audio.sfx('jump');
-    spawnParticles(player.x, player.y, '#38bdf8', 6);
-  }
+  const canGroundJump = (player.grounded || player.coyoteTimer > 0) && player.jumps === 0;
+  const canAirJump = !player.grounded && !canGroundJump && player.jumps >= 1 && player.jumps < maxJumps;
+  if (!canGroundJump && !canAirJump) return false;
+
+  player.vy = -hero.jump;
+  player.grounded = false;
+  player.coyoteTimer = 0;
+  player.jumps = canGroundJump ? 1 : player.jumps + 1;
+  player.jumpBuffer = 0;
+  player.jumpCutReady = true;
+  audio.sfx('jump');
+  spawnParticles(player.x, player.y, canAirJump ? hero.color || '#38bdf8' : '#38bdf8', canAirJump ? 10 : 6);
+  return true;
 }
 
 export function swapHero(targetIdOrDir = 1) {
@@ -562,12 +684,7 @@ export function triggerAttack() {
   };
   engineState.enemies.forEach(e => {
     if (e.hp > 0 && rectsOverlap(reach, { x: e.x - e.w * 0.5, y: e.y - e.h, w: e.w, h: e.h })) {
-      e.hp -= player.odActive ? 75 : 42;
-      e.hitFlash = 0.14;
-      spawnParticles(e.x, e.y - 28, '#facc15', 10);
-      if (e.hp <= 0) {
-        registerEnemyKill(e, 'SMASH!');
-      }
+      hitEnemy(e, player.odActive ? 75 : 42, player.x, { verb: 'SMASH!', knock: 260, heavy: true, canCrit: true });
     }
   });
   const boss = engineState.boss;
@@ -621,76 +738,173 @@ export function triggerSpecial() {
     player.od = 0;
     audio.overdrive = true;
     spawnParticles(player.x, player.y - 34, '#a855f7', 24);
+    spawnPopup(player.x, player.y - 92, 'OVERDRIVE!', '#c084fc', 1.25);
     return;
   }
   if (player.specTimer > 0) return;
   player.specTimer = 0.38;
   const id = engineState.selectedHeroId;
+  const hero = getHeroById(id);
+  const boss = engineState.boss;
 
-  // Signature hero abilities from SELECT YOUR HERO cards
-  if (id === 'shep') {
-    player.invuln = Math.max(player.invuln, 0.65);
-    player.vx = player.facing * 760;
-  } else if (id === 'scooby') {
-    player.vx = player.facing * 520;
-    engineState.shakeTimer = 0.2;
-    spawnParticles(player.x, player.y - 10, '#f59e0b', 18);
-    engineState.enemies.forEach(e => {
-      if (e.hp > 0 && Math.abs(e.x - player.x) < 175) {
-        e.hp -= 60;
-        if (e.hp <= 0) engineState.score += 150;
-      }
-    });
-  } else if (id === 'brigitte') {
+  if (id === 'cody') {
+    // SHIELD BASH: energy-shield charge that reflects fire & smashes heavy obstacles
+    startDash(0.2, 640, 'cody');
+    player.invuln = Math.max(player.invuln, 0.25);
     engineState.projectiles.forEach(pr => {
-      if (!pr.friendly && Math.abs(pr.x - player.x) < 200) {
+      const ahead = (pr.x - player.x) * player.facing;
+      if (!pr.friendly && ahead > -30 && ahead < 190 && Math.abs(pr.y - (player.y - 36)) < 90) {
         pr.friendly = true;
-        pr.vx = player.facing * 640;
+        pr.vx = player.facing * 700;
+        pr.vy *= -0.25;
         pr.color = '#38bdf8';
         pr.accent = '#fef08a';
-        pr.dmg = 55;
+        pr.dmg = 60;
+        spawnParticles(pr.x, pr.y, '#38bdf8', 8);
       }
     });
-    player.vx = player.facing * 420;
-  } else {
-    player.vx = player.facing * 640;
+    engineState.hazards.forEach(h => {
+      const ahead = (h.x - player.x) * player.facing;
+      if ((h.kind === 'obstacle' || h.kind === 'tesla') && !h.destroyed && ahead > -20 && ahead < 170) {
+        smashHazard(h, 'SHIELD BASH!');
+      }
+    });
+    engineState.enemies.forEach(e => {
+      const ahead = (e.x - player.x) * player.facing;
+      if (e.hp > 0 && ahead > -20 && ahead < 140 && Math.abs(e.y - player.y) < 110) {
+        hitEnemy(e, 60, player.x, { knock: 420, stun: 0.6, heavy: true, canCrit: true, color: '#38bdf8', verb: 'BASH!' });
+      }
+    });
+    spawnRing(player.x + player.facing * 40, player.y - 36, 90, '#38bdf8', 0.3);
+  } else if (id === 'megan') {
+    // AERO GLIDE: updraft boost + 1.6s auto hover-glide window
+    player.vy = Math.min(player.vy, player.grounded ? -hero.jump * 0.92 : -520);
+    player.grounded = false;
+    player.jumps = Math.max(player.jumps, 1);
+    player.aeroTimer = 1.6;
+    spawnRing(player.x, player.y - 20, 80, '#f472b6', 0.35);
+  } else if (id === 'shep') {
+    // HYPER DASH: lightning phase dash with i-frames that damages anything it passes through
+    startDash(0.26, 940, 'shep');
+    player.invuln = Math.max(player.invuln, 0.6);
+    player.hitDuringDash = new Set();
+  } else if (id === 'scooby') {
+    // SEISMIC GROUND-POUND: hop (if grounded) then slam down for a stunning shockwave
+    if (player.grounded) {
+      player.vy = -520;
+      player.grounded = false;
+    } else {
+      player.vy = Math.max(player.vy, 1250);
+    }
+    player.poundPending = true;
+    player.jumps = Math.max(player.jumps, 1);
+  } else if (id === 'brigitte') {
+    // SONIC BARK: 360° soundwave turns hostile shots outward & repels drones
+    const cx = player.x;
+    const cy = player.y - 26;
+    engineState.projectiles.forEach(pr => {
+      const dx = pr.x - cx;
+      const dy = pr.y - cy;
+      if (!pr.friendly && dx * dx + dy * dy < 270 * 270) {
+        const a = Math.atan2(dy, dx);
+        pr.friendly = true;
+        pr.vx = Math.cos(a) * 640;
+        pr.vy = Math.sin(a) * 640;
+        pr.color = '#38bdf8';
+        pr.accent = '#fb923c';
+        pr.dmg = 50;
+        pr.life = Math.max(pr.life, 0.9);
+      }
+    });
+    engineState.enemies.forEach(e => {
+      if (e.hp <= 0) return;
+      const dx = e.x - cx;
+      const dy = e.y - e.h * 0.5 - cy;
+      const d2 = dx * dx + dy * dy;
+      if (e.flying && d2 < 290 * 290) {
+        e.baseY = Math.max(60, (e.baseY || e.y) - 46);
+        hitEnemy(e, 34, cx, { knock: 460, stun: 1.1, color: '#fb923c', verb: 'ARF!!' });
+      } else if (!e.flying && d2 < 210 * 210) {
+        hitEnemy(e, 26, cx, { knock: 320, stun: 0.9, color: '#fb923c', verb: 'ARF!!' });
+      }
+    });
+    if (boss && boss.hp > 0 && Math.abs(boss.x - cx) < 300) {
+      damageBoss(30, boss.x, boss.y, '#fb923c');
+    }
+    spawnRing(cx, cy, 270, '#fb923c', 0.45);
+    spawnRing(cx, cy, 190, '#38bdf8', 0.35);
+    spawnPopup(cx, player.y - 96, 'SONIC BARK!', '#fb923c', 1.1);
+  } else if (id === 'charlie') {
+    // TRACKER SURGE: rapid triple-dash + 5s supercharged pickup magnet
+    player.surgeDashes = 3;
+    player.magnetTimer = 5;
+    player.dashTimer = 0;
+    spawnPopup(player.x, player.y - 96, 'TRACKER SURGE!', '#34d399', 1.05);
   }
 
-  audio.sfx('ufo');
-  const spec = getHeroProjectileSpec(id);
-  const muzzleX = player.x + player.facing * 32;
-  const muzzleY = player.y - (id === 'charlie' ? 24 : 38);
+  audio.sfx(id === 'scooby' || id === 'brigitte' ? 'hit' : 'ufo');
 
-  // High-volume 3-shot signature barrage on Special!
-  const spread =
-    id === 'shep'
-      ? [
-          { ang: 0, dy: -10 },
-          { ang: 0, dy: 8 },
-          { ang: -0.14, dy: -4 }
-        ]
-      : [
-          { ang: -0.18, dy: -6 },
-          { ang: 0, dy: 0 },
-          { ang: 0.18, dy: 6 }
-        ];
-
-  spread.forEach(s => {
-    engineState.projectiles.push({
-      x: muzzleX,
-      y: muzzleY + s.dy,
-      vx: Math.cos(s.ang) * player.facing * (spec.speed + 60),
-      vy: Math.sin(s.ang) * (spec.speed + 60),
-      friendly: true,
-      life: 1.35,
-      dmg: Math.round(spec.dmg * 1.35),
-      style: spec.style,
-      color: spec.color,
-      accent: spec.accent,
-      size: spec.size * 1.22
+  // High-volume 3-shot signature barrage on Special (projectile heroes)
+  if (id !== 'scooby' && id !== 'brigitte') {
+    const spec = getHeroProjectileSpec(id);
+    const muzzleX = player.x + player.facing * 32;
+    const muzzleY = player.y - (id === 'charlie' ? 24 : 38);
+    const spread =
+      id === 'shep'
+        ? [
+            { ang: 0, dy: -10 },
+            { ang: 0, dy: 8 },
+            { ang: -0.14, dy: -4 }
+          ]
+        : [
+            { ang: -0.18, dy: -6 },
+            { ang: 0, dy: 0 },
+            { ang: 0.18, dy: 6 }
+          ];
+    spread.forEach(s => {
+      engineState.projectiles.push({
+        x: muzzleX,
+        y: muzzleY + s.dy,
+        vx: Math.cos(s.ang) * player.facing * (spec.speed + 60),
+        vy: Math.sin(s.ang) * (spec.speed + 60),
+        friendly: true,
+        life: 1.35,
+        dmg: Math.round(spec.dmg * 1.35),
+        style: spec.style,
+        color: spec.color,
+        accent: spec.accent,
+        size: spec.size * 1.22
+      });
     });
+    spawnParticles(muzzleX, muzzleY, spec.accent, 10);
+  }
+}
+
+// Scooby's seismic shockwave on landing after a Ground-Pound
+function resolveGroundPound() {
+  player.poundPending = false;
+  const cx = player.x;
+  engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.38);
+  engineState.hitStop = Math.max(engineState.hitStop, 0.05);
+  vibrate(60);
+  audio.sfx('krakoom');
+  spawnRing(cx, player.y - 6, 240, '#f59e0b', 0.45);
+  spawnParticles(cx, player.y - 6, '#f59e0b', 22);
+  spawnPopup(cx, player.y - 92, 'KRA-KOOM!', '#f59e0b', 1.2);
+  engineState.enemies.forEach(e => {
+    if (e.hp > 0 && Math.abs(e.x - cx) < 240 && Math.abs(e.y - player.y) < 230) {
+      hitEnemy(e, 55, cx, { knock: 300, stun: 1.6, heavy: true, canCrit: true, color: '#f59e0b', verb: 'QUAKE!' });
+    }
   });
-  spawnParticles(muzzleX, muzzleY, spec.accent, 10);
+  engineState.hazards.forEach(h => {
+    if ((h.kind === 'obstacle' || h.kind === 'tesla') && !h.destroyed && Math.abs(h.x - cx) < 230) {
+      smashHazard(h, 'SHATTER!');
+    }
+  });
+  const boss = engineState.boss;
+  if (boss && boss.hp > 0 && Math.abs(boss.x - cx) < 280) {
+    damageBoss(42, boss.x, boss.y, '#f59e0b');
+  }
 }
 
 export function update(dt) {
@@ -719,6 +933,9 @@ export function update(dt) {
   if (player.specTimer > 0) player.specTimer -= dt;
   if (player.swapCooldown > 0) player.swapCooldown = Math.max(0, player.swapCooldown - dt);
   if (player.swapFlashTimer > 0) player.swapFlashTimer = Math.max(0, player.swapFlashTimer - dt);
+  if (player.knockTimer > 0) player.knockTimer = Math.max(0, player.knockTimer - dt);
+  if (player.aeroTimer > 0) player.aeroTimer = Math.max(0, player.aeroTimer - dt);
+  if (player.magnetTimer > 0) player.magnetTimer = Math.max(0, player.magnetTimer - dt);
   if (engineState.shakeTimer > 0) engineState.shakeTimer -= dt;
 
   // Support hold-to-rapid-fire on Attack (J / Z / Touch Attack)
@@ -747,9 +964,40 @@ export function update(dt) {
     }
   }
 
-  // Horizontal movement
+  // Horizontal movement: special dash > damage knockback > crisp directional input (full air control)
   const spd = hero.speed * (player.odActive ? 1.25 : 1.0);
-  if (keys.left) {
+  if (player.dashTimer <= 0 && player.surgeDashes > 0) {
+    // Charlie's Tracker Surge chains three rapid dashes
+    player.surgeDashes--;
+    startDash(0.12, 860, 'charlie');
+    player.invuln = Math.max(player.invuln, 0.16);
+    player.hitDuringDash = new Set();
+    audio.sfx('jump');
+  }
+  if (player.dashTimer > 0) {
+    player.dashTimer = Math.max(0, player.dashTimer - dt);
+    player.vx = player.dashVx;
+    const dashCol = player.dashKind === 'shep' ? '#fde047' : player.dashKind === 'charlie' ? '#34d399' : '#38bdf8';
+    spawnParticles(player.x - player.facing * 20, player.y - 30, dashCol, 2);
+    if (player.dashKind === 'shep' || player.dashKind === 'charlie') {
+      const dRect = getPlayerRect();
+      engineState.enemies.forEach(e => {
+        if (e.hp > 0 && !player.hitDuringDash?.has(e) && rectsOverlap(dRect, { x: e.x - e.w * 0.45, y: e.y - e.h, w: e.w * 0.9, h: e.h })) {
+          player.hitDuringDash?.add(e);
+          hitEnemy(e, player.dashKind === 'shep' ? 48 : 30, player.x - player.facing * 40, {
+            knock: 300,
+            canCrit: true,
+            color: dashCol,
+            verb: 'ZAP!'
+          });
+        }
+      });
+    }
+    if (player.dashTimer <= 0) player.dashKind = null;
+  } else if (player.knockTimer > 0) {
+    player.vx = player.knockVx;
+    player.knockVx *= 0.86;
+  } else if (keys.left) {
     player.vx = -spd;
     player.facing = -1;
   } else if (keys.right) {
@@ -761,11 +1009,17 @@ export function update(dt) {
 
   player.x = Math.max(40, player.x + player.vx * dt);
 
-  // Gravity & Megan glide
+  // Gravity, Megan's Aero Glide, Scooby's slam & variable jump height
   const wasGrounded = player.grounded;
   let grav = 1650;
-  player.gliding = hero.id === 'megan' && !player.grounded && player.vy > 0 && keys.up;
-  if (player.gliding) grav = 420;
+  player.gliding = hero.id === 'megan' && !player.grounded && player.vy > 0 && (keys.up || player.aeroTimer > 0);
+  if (player.gliding) grav = player.aeroTimer > 0 ? 300 : 420;
+  if (player.poundPending && player.vy > 0) grav = 3400;
+  if (player.jumpCutReady && !keys.up && player.vy < -200) {
+    player.vy *= 0.5;
+    player.jumpCutReady = false;
+  }
+  if (player.vy >= 0) player.jumpCutReady = false;
   player.vy += grav * dt;
   const prevY = player.y;
   player.y += player.vy * dt;
@@ -803,6 +1057,19 @@ export function update(dt) {
     }
   }
 
+  // 100ms Coyote Time + 120ms Jump Buffer resolution
+  if (player.grounded) {
+    player.coyoteTimer = COYOTE_TIME;
+    if (player.poundPending) resolveGroundPound();
+    if (player.jumpBuffer > 0) tryConsumeJump();
+  } else if (player.coyoteTimer > 0) {
+    player.coyoteTimer -= dt;
+    if (player.coyoteTimer <= 0 && player.jumps === 0) player.jumps = 1;
+  } else if (player.jumps === 0) {
+    player.jumps = 1;
+  }
+  if (player.jumpBuffer > 0) player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+
   // Update hand-drawn animation phase & landing squash decay
   if (player.grounded && Math.abs(player.vx) > 25) {
     player.walkPhase += Math.abs(player.vx) * dt * 0.058;
@@ -817,18 +1084,35 @@ export function update(dt) {
     player.x = player.checkpointX;
     player.y = player.checkpointY - 20;
     player.vy = 0;
+    player.knockTimer = 0;
+    player.dashTimer = 0;
+    player.poundPending = false;
   }
 
   // Disaster Chaser (Levels 7 & 9)
   if (cfg.chaser) {
     engineState.chaserX += 210 * dt;
-    if (player.x - 40 < engineState.chaserX) damagePlayer(30);
+    if (player.x - 40 < engineState.chaserX) damagePlayer(30, engineState.chaserX);
   }
 
   // Pickups (Unified center-based hitbox + verified Medkit +24px pad & instant +35 HP healing)
   const pRect = getPlayerRect();
+  const magnetR = hero.id === 'charlie' ? (player.magnetTimer > 0 ? 300 : 95) : 0;
   for (const item of engineState.pickups) {
     if (item.collected) continue;
+    // Charlie's tracker magnet pulls medkits & energy cells toward him
+    if (magnetR > 0 && item.kind !== 'flag') {
+      const mdx = player.x - item.x;
+      const mdy = player.y - 30 - (item.y - item.h * 0.5);
+      const md = Math.hypot(mdx, mdy);
+      if (md < magnetR && md > 2) {
+        const pull = Math.min(md, 600 * dt);
+        item.x += (mdx / md) * pull;
+        item.y += (mdy / md) * pull;
+        item.baseY = item.y;
+        item.bobAmp = 0;
+      }
+    }
     if (rectsOverlap(pRect, getPickupRect(item))) {
       item.collected = true;
       if (item.kind === 'medkit') {
@@ -855,8 +1139,105 @@ export function update(dt) {
     }
   }
 
-  // Hazards (including Saga 3 Timed Laser Gates & Overhead Factory Crushers)
+  // Hazards (Saga 1 Lift Beams, Saga 2 Lightning, Saga 3 Laser Gates/Crushers/Tesla, Saga 4 Portals)
   for (const h of engineState.hazards) {
+    if (h.destroyed) continue;
+
+    if (h.kind === 'lift_beam') {
+      // Saga 1 UFO tractor-beam lift zone: float the hero up toward elevated platforms
+      const inBeam = Math.abs(player.x - h.x) < h.w * 0.5 && player.y > h.y - h.h - 12 && player.y <= h.y + 4;
+      h.playerInside = inBeam;
+      if (inBeam) {
+        const topY = h.y - h.h;
+        if (player.y > topY + 30) {
+          player.vy = Math.max(player.vy - 2900 * dt, -340);
+        } else {
+          player.vy = Math.min(player.vy, 30);
+        }
+        player.grounded = false;
+        if (Math.random() < 0.3) spawnParticles(player.x, player.y - 10, '#86efac', 1);
+      }
+      continue;
+    }
+
+    if (h.kind === 'lightning') {
+      // Saga 2 superstorm strike: ground telegraph ring, then a damaging bolt
+      const tCycle = (elapsed + h.phase) % h.cyclePeriod;
+      const strikeAt = h.cyclePeriod - 0.24;
+      const wasActive = h.active;
+      h.warning = tCycle > strikeAt - 0.95 && tCycle < strikeAt;
+      h.active = tCycle >= strikeAt;
+      if (h.active && !wasActive && Math.abs(h.x - player.x) < 760) {
+        engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.12);
+        spawnParticles(h.x, h.y - 6, '#fde047', 14);
+        audio.sfx('hit');
+      }
+      if (h.active && Math.abs(player.x - h.x) < h.w * 0.5 + 10) damagePlayer(22, h.x);
+      continue;
+    }
+
+    if (h.kind === 'tesla') {
+      // Saga 3 Tesla coil turret: charges (telegraph) then fires an aimed arc bolt
+      h.fireCd = (h.fireCd ?? 1.8) - dt;
+      h.charging = h.fireCd < 0.55;
+      if (h.fireCd <= 0) {
+        h.fireCd = 2.6;
+        if (Math.abs(player.x - h.x) < 560) {
+          const ex = h.x;
+          const ey = h.y - h.h + 8;
+          const aim = Math.atan2(player.y - 36 - ey, player.x - ex);
+          engineState.projectiles.push({
+            x: ex,
+            y: ey,
+            vx: Math.cos(aim) * 430,
+            vy: Math.sin(aim) * 430,
+            friendly: false,
+            life: 2.0,
+            style: 'lightning',
+            color: '#22d3ee',
+            accent: '#ecfeff',
+            size: 1.1
+          });
+          spawnParticles(ex, ey, '#22d3ee', 8);
+        }
+      }
+      const tRect = { x: h.x - h.w * 0.4, y: h.y - h.h, w: h.w * 0.8, h: h.h };
+      if (rectsOverlap(pRect, tRect)) damagePlayer(16, h.x);
+      continue;
+    }
+
+    if (h.kind === 'portal') {
+      // Saga 4 dimensional portal: gravitational pull, contact damage & void bolts
+      h.spin = (h.spin || 0) + dt * 3;
+      const dx = h.x - player.x;
+      const dy = h.y - (player.y - 34);
+      const d = Math.hypot(dx, dy);
+      if (d < 180 && d > 1 && player.dashTimer <= 0) {
+        player.x += (dx / d) * (1 - d / 180) * 130 * dt;
+      }
+      if (d < h.r + 14) damagePlayer(18, h.x);
+      h.fireCd = (h.fireCd ?? 1.6) - dt;
+      if (h.fireCd <= 0) {
+        h.fireCd = 3.6;
+        if (Math.abs(dx) < 620) {
+          const aim = Math.atan2(player.y - 36 - h.y, player.x - h.x);
+          engineState.projectiles.push({
+            x: h.x,
+            y: h.y,
+            vx: Math.cos(aim) * 360,
+            vy: Math.sin(aim) * 360,
+            friendly: false,
+            life: 2.4,
+            style: 'void',
+            color: '#a855f7',
+            accent: '#f5d0fe',
+            size: 1.05
+          });
+        }
+      }
+      continue;
+    }
+
     if (h.kind === 'laser_gate') {
       const tCycle = (elapsed + h.phase) % h.cyclePeriod;
       h.active = tCycle < h.activeWindow;
@@ -867,7 +1248,7 @@ export function update(dt) {
           hero.id === 'charlie' && player.grounded && (Math.abs(player.vx) > 220 || player.specTimer > 0);
         if (!charlieLowSlip) {
           const gRect = { x: h.x - h.w * 0.35, y: h.y - h.h, w: h.w * 0.7, h: h.h };
-          if (rectsOverlap(pRect, gRect)) damagePlayer(22);
+          if (rectsOverlap(pRect, gRect)) damagePlayer(22, h.x);
         }
       }
       continue;
@@ -891,7 +1272,7 @@ export function update(dt) {
         h.y = h.slamY + (h.baseY - h.slamY) * frac;
       }
       const cRect = { x: h.x - h.w * 0.42, y: h.y - h.h * 0.5, w: h.w * 0.84, h: h.h * 0.9 };
-      if (rectsOverlap(pRect, cRect)) damagePlayer(24);
+      if (rectsOverlap(pRect, cRect)) damagePlayer(24, h.x);
       continue;
     }
 
@@ -906,9 +1287,11 @@ export function update(dt) {
       if (h.kind === 'hydrant') {
         player.vy = -780;
         player.grounded = false;
+        player.coyoteTimer = 0;
+        player.jumps = Math.max(player.jumps, 1);
         audio.sfx('jump');
       } else {
-        damagePlayer(20);
+        damagePlayer(20, h.x);
       }
     }
   }
@@ -928,13 +1311,18 @@ export function update(dt) {
           : 2.35;
       engineState.meteorTimer = interval + Math.random() * 0.55;
       const targetX = player.x + 180 + Math.random() * 420;
+      const mStartX = targetX + 180;
+      const mVx = -145;
+      const mVy = 330;
       engineState.meteors.push({
-        x: targetX + 180,
+        x: mStartX,
         y: -50,
         targetX,
+        // Predicted ground impact point for the warning reticle
+        landX: mStartX + mVx * ((groundY - 12 + 50) / mVy),
         groundY,
-        vx: -145,
-        vy: 330,
+        vx: mVx,
+        vy: mVy,
         size: 56,
         alive: true
       });
@@ -947,11 +1335,17 @@ export function update(dt) {
     const mRect = { x: m.x - 22, y: m.y - 22, w: 44, h: 44 };
     if (rectsOverlap(pRect, mRect)) {
       m.alive = false;
-      damagePlayer(20);
+      damagePlayer(20, m.x);
       spawnParticles(m.x, m.y, '#c084fc', 14);
     } else if (m.y >= m.groundY - 12) {
       m.alive = false;
       spawnParticles(m.x, m.groundY - 10, '#a855f7', 12);
+      spawnRing(m.x, m.groundY - 8, 70, '#c084fc', 0.3);
+      if (Math.abs(m.x - engineState.cameraX - window.innerWidth * 0.5) < window.innerWidth) {
+        engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.1);
+      }
+      // Splash damage on impact
+      if (Math.abs(player.x - m.x) < 52 && player.y > m.groundY - 60) damagePlayer(14, m.x);
     }
   }
   engineState.meteors = engineState.meteors.filter(m => m.alive);
@@ -963,24 +1357,31 @@ export function update(dt) {
     const distToPlayer = Math.abs(e.x - player.x);
     if (distToPlayer < 620) nearbyCount++;
 
-    // Advance animation phase, recoil, and hit-flash timers
+    // Advance animation phase, recoil, hit-flash, stun & knockback
     e.animPhase = (e.animPhase || (e.spriteIdx || 0) * 1.7) + dt * (e.flying ? 6.5 : 10.5);
     if (e.recoilTimer > 0) e.recoilTimer = Math.max(0, e.recoilTimer - dt);
     if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
+    if (e.knockVx) {
+      e.x += e.knockVx * dt;
+      e.knockVx *= 0.86;
+      if (Math.abs(e.knockVx) < 8) e.knockVx = 0;
+    }
+    const stunned = e.stunTimer > 0;
 
     // Face the hero when engaging/shooting; otherwise face movement direction
     const dirToHero = player.x < e.x ? -1 : 1;
     e.facing = distToPlayer < 780 ? dirToHero : e.vx < 0 ? -1 : 1;
 
-    // Move briskly toward/across the hero's lane
-    e.x += e.vx * dt;
+    // Move briskly toward/across the hero's lane (frozen while stunned)
+    if (!stunned) e.x += e.vx * dt;
     if (e.flying) {
       e.y = e.baseY + Math.sin(elapsed * 3.8 + (e.spriteIdx || 0) * 1.3 + e.x * 0.008) * 26;
     }
     if (e.x < engineState.cameraX - 160) e.hp = 0;
 
-    e.shootCd -= dt;
-    if (e.shootCd <= 0 && distToPlayer < 740) {
+    if (!stunned) e.shootCd -= dt;
+    if (!stunned && e.shootCd <= 0 && distToPlayer < 740) {
       e.shootCd = Math.max(1.15, 1.75 - cfg.saga * 0.14);
       e.facing = dirToHero;
       e.recoilTimer = 0.2;
@@ -1029,18 +1430,12 @@ export function update(dt) {
     if (rectsOverlap(pRect, eRect)) {
       // Stomp check
       if (player.vy > 80 && prevY <= e.y - e.h * 0.45) {
-        e.hp -= 50;
-        e.hitFlash = 0.16;
         player.vy = -520;
+        player.jumpCutReady = false;
         audio.sfx('attack');
-        spawnParticles(e.x, e.y - 24, '#4ade80', 12);
-        if (e.hp <= 0) {
-          registerEnemyKill(e, 'STOMP!');
-        } else {
-          spawnPopup(e.x, e.y - e.h - 10, 'STOMP!', '#4ade80', 1.0);
-        }
-      } else {
-        damagePlayer(18);
+        hitEnemy(e, 50, player.x, { verb: 'STOMP!', knock: 120, stun: 0.5, heavy: true, color: '#4ade80' });
+      } else if (!stunned) {
+        damagePlayer(18, e.x);
       }
     }
   }
@@ -1081,23 +1476,19 @@ export function update(dt) {
           });
         });
         showRadioBanter(
-          { heroId: 'cody', tag: 'PHASE 2 • MOTHERSHIP', text: 'Mothership deploying interceptor UFOs—watch its tractor beam!' },
-          3000
+          { heroId: 'cody', tag: 'PHASE 2 • MOTHERSHIP', text: 'Mothership deploying interceptor UFOs—watch its tractor beam!' }
         );
       } else if (cfg.lv === 10) {
         showRadioBanter(
-          { heroId: 'scooby', tag: 'PHASE 2 • MEGA-TREMOR', text: 'Woof! Massive quake surge—jump over the seismic shockwaves!' },
-          3000
+          { heroId: 'scooby', tag: 'PHASE 2 • MEGA-TREMOR', text: 'Woof! Massive quake surge—jump over the seismic shockwaves!' }
         );
       } else if (cfg.lv === 15) {
         showRadioBanter(
-          { heroId: 'megan', tag: 'PHASE 2 • OMEGA CORE', text: 'Omega Core overcharging! Strike fast when its holo-shield drops!' },
-          3000
+          { heroId: 'megan', tag: 'PHASE 2 • OMEGA CORE', text: 'Omega Core overcharging! Strike fast when its holo-shield drops!' }
         );
       } else if (cfg.lv === 20) {
         showRadioBanter(
-          { heroId: 'all', tag: 'PHASE 2 • RIFT CLOSING', text: 'The Abyssal Rift is surging! Dodge the void fan and seal it shut!' },
-          3000
+          { heroId: 'all', tag: 'PHASE 2 • RIFT CLOSING', text: 'The Abyssal Rift is surging! Dodge the void fan and seal it shut!' }
         );
       }
     }
@@ -1209,17 +1600,36 @@ export function update(dt) {
     pr.life -= dt;
     if (pr.friendly) {
       engineState.enemies.forEach(e => {
-        if (pr.life > 0 && e.hp > 0 && Math.abs(pr.x - e.x) < 40 && Math.abs(pr.y - (e.y - 28)) < 40) {
-          e.hp -= pr.dmg || 40;
-          e.hitFlash = 0.14;
+        if (
+          pr.life > 0 &&
+          e.hp > 0 &&
+          Math.abs(pr.x - e.x) < Math.max(40, e.w * 0.55) &&
+          Math.abs(pr.y - (e.y - e.h * 0.5)) < Math.max(40, e.h * 0.6)
+        ) {
           pr.life = 0;
-          spawnParticles(e.x, e.y - 28, pr.color || '#38bdf8', 12);
-          if (e.hp <= 0) {
-            registerEnemyKill(e);
-          }
+          hitEnemy(e, pr.dmg || 40, pr.x - (pr.vx || 0) * 0.05, { canCrit: true, color: pr.color || '#38bdf8' });
         }
       });
-      if (pr.life > 0 && boss && boss.hp > 0 && Math.abs(pr.x - boss.x) < 84 && Math.abs(pr.y - boss.y) < 58) {
+      // Destructible Tesla turrets
+      if (pr.life > 0) {
+        for (const h of engineState.hazards) {
+          if (h.kind === 'tesla' && !h.destroyed && Math.abs(pr.x - h.x) < h.w * 0.55 && pr.y > h.y - h.h - 10 && pr.y < h.y) {
+            pr.life = 0;
+            h.hp = (h.hp ?? 90) - (pr.dmg || 36);
+            h.hitFlash = 0.12;
+            spawnParticles(pr.x, pr.y, '#22d3ee', 6);
+            if (h.hp <= 0) smashHazard(h, 'SHORT-CIRCUIT!');
+            break;
+          }
+        }
+      }
+      if (
+        pr.life > 0 &&
+        boss &&
+        boss.hp > 0 &&
+        Math.abs(pr.x - boss.x) < Math.max(84, boss.w * 0.46) &&
+        Math.abs(pr.y - boss.y) < Math.max(58, boss.h * 0.62)
+      ) {
         const hit = damageBoss(pr.dmg || 36, pr.x, pr.y, pr.color || '#38bdf8');
         if (!hit && boss.shielded) {
           // Deflect hero bolt harmlessly off Omega Core's cyan holo-shield
@@ -1233,7 +1643,7 @@ export function update(dt) {
       }
     } else if (rectsOverlap(pRect, { x: pr.x - 11, y: pr.y - 11, w: 22, h: 22 })) {
       pr.life = 0;
-      damagePlayer(15);
+      damagePlayer(15, pr.x - (pr.vx || 0) * 0.05);
     }
   }
   engineState.projectiles = engineState.projectiles.filter(p => p.life > 0);
@@ -1258,6 +1668,12 @@ export function update(dt) {
     pop.life -= dt;
   });
   engineState.popups = engineState.popups.filter(pop => pop.life > 0);
+
+  engineState.rings.forEach(rg => {
+    rg.life -= dt;
+    rg.r += (rg.maxR - rg.r) * Math.min(1, dt * 12);
+  });
+  engineState.rings = engineState.rings.filter(rg => rg.life > 0);
 
   // Adaptive MIDI Stems
   audio.tension = nearbyCount >= 2;
@@ -1291,7 +1707,8 @@ export function update(dt) {
         lastLevel: nextCfg.lv,
         bestScore: engineState.score,
         selectedHeroId: engineState.selectedHeroId,
-        levelStars: { [cfg.lv]: earnedStars }
+        levelStars: { [cfg.lv]: earnedStars },
+        levelScores: { [cfg.lv]: levelEarned }
       });
       if (nextCfg.saga !== cfg.saga) {
         openComicTransition(nextCfg.saga, nextCfg.lv);
@@ -1302,8 +1719,7 @@ export function update(dt) {
             heroId: engineState.selectedHeroId,
             tag: `LV ${cfg.lv} CLEAR • ${starStr}`,
             text: `Sector cleared with ${earnedStars}/3 Stars! Advancing to Lv ${nextCfg.lv}: ${nextCfg.name}!`
-          },
-          3000
+          }
         );
       }
     } else {
@@ -1313,7 +1729,8 @@ export function update(dt) {
         bestScore: engineState.score,
         selectedHeroId: engineState.selectedHeroId,
         completedGame: true,
-        levelStars: { [cfg.lv]: earnedStars }
+        levelStars: { [cfg.lv]: earnedStars },
+        levelScores: { [cfg.lv]: levelEarned }
       });
       if (typeof uiCallbacks.onGameComplete === 'function') {
         uiCallbacks.onGameComplete(engineState.score);
@@ -1338,17 +1755,18 @@ export function renderGame() {
   const cameraX = engineState.cameraX;
 
   ctx.save();
-  if (engineState.shakeTimer > 0) {
-    ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+  if (engineState.shakeTimer > 0 && engineState.settings.screenShake) {
+    const mag = Math.min(10, 4 + engineState.shakeTimer * 18);
+    ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
   }
 
-  // 1. Seamless 21:9 Panoramic Backdrop
+  // 1. Multi-layer 21:9 parallax: far panoramic backdrop (0.3x)
   const bgAsset = assets[cfg.bgKey];
   if (bgAsset && bgAsset.img) {
     const iw = bgAsset.img.naturalWidth || bgAsset.img.width;
     const ih = bgAsset.img.naturalHeight || bgAsset.img.height;
     const drawW = h * (iw / ih);
-    const scroll = (cameraX * 0.35) % drawW;
+    const scroll = (cameraX * 0.3) % drawW;
     for (let x = -scroll; x < w + drawW; x += drawW) {
       ctx.drawImage(bgAsset.img, x, 0, drawW, h);
     }
@@ -1359,6 +1777,8 @@ export function renderGame() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
   }
+  // Mid atmospheric parallax layer (0.55x): saga-specific drifting FX
+  drawParallaxAtmosphere(ctx, cfg, w, h, cameraX, engineState.levelElapsed, 'mid');
 
   ctx.save();
   ctx.translate(-cameraX, 0);
@@ -1412,9 +1832,15 @@ export function renderGame() {
     }
   }
 
-  // 3. Hazards & Obstacles (Exact mapped sprites: Hydrants, Fissures, Laser Gates, Crushers)
+  // 3. Hazards & Obstacles (Exact mapped sprites: Hydrants, Fissures, Laser Gates, Crushers + new Saga hazards)
   for (const hz of engineState.hazards) {
+    if (hz.destroyed) continue;
     if (hz.x + hz.w < cameraX - 100 || hz.x > cameraX + w + 100) continue;
+
+    if (hz.kind === 'lift_beam' || hz.kind === 'lightning' || hz.kind === 'tesla' || hz.kind === 'portal') {
+      drawSagaHazard(ctx, hz, sagaMap, elapsed, h);
+      continue;
+    }
 
     if (hz.kind === 'laser_gate') {
       const gateSprite = getMappedSprite(sagaMap.laserGate);
@@ -1659,6 +2085,28 @@ export function renderGame() {
       ctx.fill();
     }
 
+    // Dizzy comic stars while stunned (Ground-Pound / Sonic Bark / Shield Bash)
+    if (e.stunTimer > 0) {
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 1.2;
+      for (let si = 0; si < 3; si++) {
+        const sa = elapsed * 5 + (si * Math.PI * 2) / 3;
+        const sx = Math.cos(sa) * e.w * 0.32;
+        const sy = -e.h * 1.08 + Math.sin(sa) * 6;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const rr = k % 2 === 0 ? 6 : 2.6;
+          const ka = (k * Math.PI) / 5 - Math.PI / 2;
+          if (k === 0) ctx.moveTo(sx + Math.cos(ka) * rr, sy + Math.sin(ka) * rr);
+          else ctx.lineTo(sx + Math.cos(ka) * rr, sy + Math.sin(ka) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1765,12 +2213,21 @@ export function renderGame() {
   const meteorSprite = getMappedSprite(SPRITE_MAP[4].meteor);
   for (const m of engineState.meteors) {
     if (!m.alive) continue;
-    // Ground impact reticle
+    // Ground impact reticle at the predicted landing point (pulses faster as it nears)
+    const landX = m.landX ?? m.targetX;
+    const nearFrac = Math.max(0, Math.min(1, m.y / Math.max(1, m.groundY)));
+    const pulse = 1 + Math.sin(elapsed * (10 + nearFrac * 16)) * 0.15;
     ctx.save();
-    ctx.strokeStyle = 'rgba(192, 132, 252, 0.75)';
+    ctx.strokeStyle = `rgba(239, 68, 68, ${0.45 + nearFrac * 0.5})`;
+    ctx.fillStyle = `rgba(192, 132, 252, ${0.12 + nearFrac * 0.22})`;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(m.targetX, m.groundY - 4, 24, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(landX, m.groundY - 4, 30 * pulse, 9 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(landX - 10, m.groundY - 4);
+    ctx.lineTo(landX + 10, m.groundY - 4);
     ctx.stroke();
     if (meteorSprite) {
       ctx.drawImage(meteorSprite, m.x - m.size * 0.5, m.y - m.size * 0.5, m.size, m.size);
@@ -1931,6 +2388,38 @@ export function renderGame() {
     ctx.restore();
   }
 
+  // Shockwave / soundwave rings (Scooby Ground-Pound, Brigitte Sonic Bark, Cody Shield Bash, meteors)
+  for (const rg of engineState.rings) {
+    const a = Math.max(0, rg.life / rg.maxLife);
+    ctx.save();
+    ctx.globalAlpha = a * 0.85;
+    ctx.strokeStyle = rg.color;
+    ctx.lineWidth = 3 + a * 5;
+    ctx.beginPath();
+    ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = a * 0.35;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(rg.x, rg.y, rg.r * 0.82, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Charlie Tracker Surge magnet aura
+  if (engineState.selectedHeroId === 'charlie' && player.magnetTimer > 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.18 + Math.sin(elapsed * 8) * 0.06;
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 10]);
+    ctx.beginPath();
+    ctx.arc(player.x, player.y - 30, 120 + Math.sin(elapsed * 4) * 8, elapsed * 1.5, elapsed * 1.5 + Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Disaster Chaser Wall
   if (cfg.chaser) {
     const chaserX = engineState.chaserX;
@@ -1949,6 +2438,9 @@ export function renderGame() {
   ctx.fillText('NEXT SECTOR ➔', cfg.length - 50, 110);
 
   ctx.restore();
+
+  // Near foreground parallax layer (1.25x): soft drifting motes for depth (low alpha, never blocks play)
+  drawParallaxAtmosphere(ctx, cfg, w, h, cameraX, elapsed, 'near');
 
   // 9. Screen-Space Arcade Overlays: Named Boss HUD Bar & Active Combo Badge
   if (boss && boss.hp > 0 && Math.abs(boss.x - player.x) < 1150) {
@@ -2006,6 +2498,269 @@ export function renderGame() {
     ctx.restore();
   }
 
+  ctx.restore();
+}
+
+/* =========================================================================
+   PROCEDURAL HAND-INKED SAGA HAZARDS & MULTI-LAYER PARALLAX ATMOSPHERE
+   ========================================================================= */
+function drawSagaHazard(ctx, hz, sagaMap, elapsed, viewH) {
+  ctx.save();
+  if (hz.kind === 'lift_beam') {
+    // Saga 1 UFO tractor-beam lift zone with saucer emitter on top
+    const topY = hz.y - hz.h;
+    const pulse = 0.22 + Math.sin(elapsed * 4 + hz.x * 0.01) * 0.06 + (hz.playerInside ? 0.12 : 0);
+    const g = ctx.createLinearGradient(0, topY, 0, hz.y);
+    g.addColorStop(0, `rgba(134, 239, 172, ${pulse + 0.25})`);
+    g.addColorStop(1, `rgba(34, 197, 94, ${pulse * 0.5})`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(hz.x - hz.w * 0.22, topY);
+    ctx.lineTo(hz.x + hz.w * 0.22, topY);
+    ctx.lineTo(hz.x + hz.w * 0.5, hz.y);
+    ctx.lineTo(hz.x - hz.w * 0.5, hz.y);
+    ctx.closePath();
+    ctx.fill();
+    // Rising sparkle rings
+    ctx.strokeStyle = 'rgba(220, 252, 231, 0.55)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const f = ((elapsed * 0.6 + i / 4) % 1);
+      const yy = hz.y - f * hz.h;
+      const ww = hz.w * (0.5 - f * 0.28);
+      ctx.globalAlpha = 1 - f;
+      ctx.beginPath();
+      ctx.ellipse(hz.x, yy, ww, 5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Hovering saucer emitter (mapped Saga 1 UFO sprite or inked fallback)
+    const pool = sagaMap.flyingEnemies || [];
+    const ufo = pool.length ? getMappedSprite(pool[0]) : null;
+    const bob = Math.sin(elapsed * 3 + hz.x) * 4;
+    if (ufo) {
+      ctx.drawImage(ufo, hz.x - 46, topY - 52 + bob, 92, 58);
+    } else {
+      ctx.fillStyle = '#94a3b8';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(hz.x, topY - 12 + bob, 44, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#86efac';
+      ctx.beginPath();
+      ctx.ellipse(hz.x, topY - 22 + bob, 18, 12, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#dcfce7';
+    ctx.font = '900 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('▲ LIFT', hz.x, hz.y - 10);
+  } else if (hz.kind === 'lightning') {
+    // Saga 2 superstorm strike: flashing ground telegraph, then jagged bolt from the sky
+    if (hz.warning) {
+      const blink = Math.floor(elapsed * 14) % 2 === 0;
+      ctx.strokeStyle = blink ? '#fde047' : '#f97316';
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.18)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(hz.x, hz.y - 3, hz.w * 0.6, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = blink ? '#fde047' : '#fb923c';
+      ctx.font = '900 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠', hz.x, hz.y - 18);
+    }
+    if (hz.active) {
+      ctx.shadowColor = '#fde047';
+      ctx.shadowBlur = 24;
+      ctx.lineJoin = 'round';
+      const segs = 9;
+      const drawBolt = (width, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(hz.x + Math.sin(elapsed * 90) * 10, 0);
+        for (let i = 1; i <= segs; i++) {
+          const yy = (hz.y / segs) * i;
+          const jitter = i === segs ? 0 : Math.sin(elapsed * 70 + i * 2.3) * 22;
+          ctx.lineTo(hz.x + jitter, yy);
+        }
+        ctx.stroke();
+      };
+      drawBolt(10, 'rgba(250, 204, 21, 0.7)');
+      drawBolt(3.5, '#ffffff');
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.75)';
+      ctx.beginPath();
+      ctx.ellipse(hz.x, hz.y - 4, hz.w * 0.75, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (hz.kind === 'tesla') {
+    // Saga 3 Tesla coil turret: inked steel base, copper coils, glowing charge sphere
+    const baseY = hz.y;
+    const topY = hz.y - hz.h;
+    const charge = hz.charging ? 0.6 + Math.sin(elapsed * 40) * 0.4 : 0.25;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = hz.hitFlash > 0 ? '#e2e8f0' : '#334155';
+    ctx.beginPath();
+    ctx.roundRect(hz.x - hz.w * 0.55, baseY - 18, hz.w * 1.1, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(hz.x - 7, topY + 18, 14, hz.h - 36);
+    ctx.strokeRect(hz.x - 7, topY + 18, 14, hz.h - 36);
+    ctx.fillStyle = '#b45309';
+    for (let i = 0; i < 5; i++) {
+      const yy = topY + 26 + i * ((hz.h - 50) / 5);
+      ctx.beginPath();
+      ctx.ellipse(hz.x, yy, hz.w * 0.36, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    const sphere = ctx.createRadialGradient(hz.x, topY + 8, 2, hz.x, topY + 8, 18);
+    sphere.addColorStop(0, '#ecfeff');
+    sphere.addColorStop(0.5, `rgba(34, 211, 238, ${0.6 + charge * 0.4})`);
+    sphere.addColorStop(1, 'rgba(8, 145, 178, 0.9)');
+    ctx.fillStyle = sphere;
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = 10 + charge * 22;
+    ctx.beginPath();
+    ctx.arc(hz.x, topY + 8, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.stroke();
+    if (hz.charging) {
+      ctx.strokeStyle = '#a5f3fc';
+      ctx.lineWidth = 2;
+      for (let a = 0; a < 3; a++) {
+        const ang = elapsed * 9 + a * 2.1;
+        ctx.beginPath();
+        ctx.moveTo(hz.x, topY + 8);
+        ctx.lineTo(hz.x + Math.cos(ang) * 16, topY + 8 + Math.sin(ang) * 12);
+        ctx.lineTo(hz.x + Math.cos(ang + 0.4) * 30, topY + 8 + Math.sin(ang + 0.4) * 22);
+        ctx.stroke();
+      }
+    }
+  } else if (hz.kind === 'portal') {
+    // Saga 4 dimensional portal: swirling violet rift with inked rim
+    const vortex = getMappedSprite(sagaMap.riftVortex);
+    ctx.translate(hz.x, hz.y);
+    ctx.rotate(hz.spin || elapsed * 3);
+    if (vortex) {
+      ctx.globalAlpha = 0.95;
+      ctx.drawImage(vortex, -hz.r * 1.5, -hz.r * 1.5, hz.r * 3, hz.r * 3);
+      ctx.globalAlpha = 1;
+    } else {
+      for (let i = 0; i < 4; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? '#c084fc' : '#7c3aed';
+        ctx.lineWidth = 5 - i;
+        ctx.beginPath();
+        ctx.arc(0, 0, hz.r - i * 7, i * 0.8, i * 0.8 + Math.PI * 1.5);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = '#1e1b4b';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, hz.r * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function pseudoRand(i) {
+  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function drawParallaxAtmosphere(ctx, cfg, w, h, cameraX, elapsed, layer) {
+  const saga = cfg.saga;
+  const near = layer === 'near';
+  const factor = near ? 1.25 : 0.55;
+  const span = w + 240;
+  const offset = (cameraX * factor) % span;
+  const count = near ? 8 : 26;
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const r1 = pseudoRand(i + (near ? 500 : 0) + saga * 37);
+    const r2 = pseudoRand(i * 3.7 + saga * 11 + (near ? 91 : 0));
+    let x = ((r1 * span - offset) % span + span) % span - 120;
+    let y;
+    if (near) {
+      // Large soft foreground motes hugging top/bottom edges
+      y = r2 < 0.5 ? h * (0.04 + r2 * 0.22) : h * (0.82 + (r2 - 0.5) * 0.3);
+      const rad = 10 + r1 * 16;
+      const col = saga === 1 ? '134, 239, 172' : saga === 2 ? '251, 146, 60' : saga === 3 ? '34, 211, 238' : '192, 132, 252';
+      ctx.fillStyle = `rgba(${col}, ${0.07 + r2 * 0.07})`;
+      ctx.beginPath();
+      ctx.arc(x + Math.sin(elapsed * 0.6 + i) * 14, y + Math.cos(elapsed * 0.5 + i) * 8, rad, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    if (saga === 1) {
+      // Twinkling stars in the upper sky
+      y = h * r2 * 0.42;
+      const tw = 0.35 + Math.sin(elapsed * 3 + i * 1.7) * 0.3;
+      ctx.fillStyle = `rgba(248, 250, 252, ${Math.max(0.05, tw)})`;
+      ctx.fillRect(x, y, 2, 2);
+    } else if (saga === 2) {
+      // Falling ash flakes & glowing embers drifting diagonally (rain streaks during the superstorm)
+      const fall = (elapsed * (40 + r2 * 60) + r1 * h) % h;
+      x += Math.sin(elapsed + i) * 12 - fall * 0.25;
+      y = fall;
+      if (cfg.lv === 5) {
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 6, y + 18);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(251, 146, 60, 0.7)' : 'rgba(203, 213, 225, 0.45)';
+        ctx.fillRect(x, y, i % 3 === 0 ? 3 : 2.5, i % 3 === 0 ? 3 : 2.5);
+      }
+    } else if (saga === 3) {
+      // Rising cyan data motes
+      const rise = (elapsed * (18 + r2 * 26) + r1 * h) % (h * 0.8);
+      y = h * 0.85 - rise;
+      ctx.fillStyle = `rgba(34, 211, 238, ${0.25 + r2 * 0.35})`;
+      ctx.fillRect(x, y, 2, 6);
+    } else {
+      // Violet void motes spiraling upward
+      const rise = (elapsed * (22 + r2 * 30) + r1 * h) % h;
+      y = h - rise;
+      x += Math.sin(elapsed * 1.4 + i) * 16;
+      ctx.fillStyle = `rgba(192, 132, 252, ${0.25 + r2 * 0.4})`;
+      ctx.beginPath();
+      ctx.arc(x, y, 1.6 + r2 * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Saga 3 sweeping red searchlight cones & Saga 4 distant violet lightning flicker
+  if (!near && saga === 3) {
+    for (let s = 0; s < 2; s++) {
+      const baseX = ((s * 0.55 + 0.2) * w - (cameraX * 0.4) % w + w) % w;
+      const ang = -Math.PI / 2 + Math.sin(elapsed * 0.7 + s * 2) * 0.55;
+      const len = h * 0.9;
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.07)';
+      ctx.beginPath();
+      ctx.moveTo(baseX, h * 0.78);
+      ctx.lineTo(baseX + Math.cos(ang - 0.09) * len, h * 0.78 + Math.sin(ang - 0.09) * len);
+      ctx.lineTo(baseX + Math.cos(ang + 0.09) * len, h * 0.78 + Math.sin(ang + 0.09) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (!near && saga === 4 && Math.sin(elapsed * 1.3) > 0.985) {
+    ctx.fillStyle = 'rgba(192, 132, 252, 0.12)';
+    ctx.fillRect(0, 0, w, h * 0.6);
+  }
   ctx.restore();
 }
 
@@ -2194,14 +2949,25 @@ function drawComicProjectile(ctx, pr, elapsed) {
   ctx.restore();
 }
 
+let physicsAccumulator = 0;
+
 function loop(ts) {
-  const dt = Math.min(0.05, (ts - engineState.lastTime) / 1000 || 0.016);
+  // Fixed-timestep 60 FPS physics with render interpolation-free catch-up (max 5 steps/frame)
+  const frameDt = Math.min(0.25, (ts - engineState.lastTime) / 1000 || FIXED_DT);
   engineState.lastTime = ts;
   if (engineState.gameState === 'playing') {
-    update(dt);
+    physicsAccumulator += frameDt;
+    let steps = 0;
+    while (physicsAccumulator >= FIXED_DT && steps < 5) {
+      update(FIXED_DT);
+      physicsAccumulator -= FIXED_DT;
+      steps++;
+    }
+    if (steps >= 5) physicsAccumulator = 0;
     renderGame();
-  } else if (engineState.gameState === 'comic') {
-    renderComicFrame();
+  } else {
+    physicsAccumulator = 0;
+    if (engineState.gameState === 'comic') renderComicFrame();
   }
   requestAnimationFrame(loop);
 }

@@ -1,0 +1,575 @@
+/* =========================================================================
+   FAMILY ESCAPE — CANONICAL GAME CONFIG
+   HEROES (6-hero roster & specs), SAGAS, LEVEL_CONFIGS (Levels 1–20),
+   COMIC_SCRIPTS (Issues #1–#5) & RADIO_CALLOUTS (mid-level comms).
+   Pure data module: no imports, safe for every other module to consume.
+   ========================================================================= */
+
+export const RADIO_CALLOUT_MS = 3200;
+
+export const HEROES = [
+  {
+    id: 'cody',
+    name: 'Cody',
+    role: 'Shield Guardian',
+    ability: 'SHIELD BASH',
+    color: '#2563eb',
+    icon: '🛡️',
+    hp: 130,
+    speed: 300,
+    jump: 640,
+    desc: 'Deflects projectiles & smashes heavy obstacles!',
+    tactical: 'Charges forward behind a glowing energy riot shield, reflecting enemy fire back at attackers and shattering barricades in his path.'
+  },
+  {
+    id: 'megan',
+    name: 'Megan',
+    role: 'Aero Striker',
+    ability: 'AERO GLIDE',
+    color: '#ec4899',
+    icon: '✨',
+    hp: 100,
+    speed: 330,
+    jump: 650,
+    desc: 'Double-jump + hover glide over wide gaps!',
+    tactical: 'Double-jump, then hold Jump to hover-glide across wide magma fissures and abyss gaps while firing spinning Aero Starbursts.'
+  },
+  {
+    id: 'shep',
+    name: 'Shep',
+    role: 'Hyper Dasher',
+    ability: 'HYPER DASH',
+    color: '#f59e0b',
+    icon: '⚡',
+    hp: 105,
+    speed: 375,
+    jump: 660,
+    desc: 'Lightning phase dash with invulnerability!',
+    tactical: 'Bursts forward in a crackling lightning phase dash with brief invulnerability frames—perfect for outrunning ash walls and tsunami crests.'
+  },
+  {
+    id: 'scooby',
+    name: 'Scooby',
+    role: 'Heavy Hound',
+    ability: 'SEISMIC GROUND-POUND',
+    color: '#d97706',
+    icon: '🐕',
+    hp: 120,
+    speed: 315,
+    jump: 615,
+    desc: 'Air-slam shockwave stuns & shatters barricades!',
+    tactical: 'Leaps and slams down with a seismic shockwave that stuns every nearby enemy and shatters barricades and alien tech.'
+  },
+  {
+    id: 'brigitte',
+    name: 'Brigitte',
+    role: 'Sonic Pomeranian',
+    ability: 'SONIC BARK',
+    color: '#f97316',
+    icon: '🦊',
+    hp: 95,
+    speed: 350,
+    jump: 675,
+    desc: '360° soundwave clears shots & repels drones!',
+    tactical: 'Unleashes a 360-degree radial soundwave that turns hostile projectiles against enemies and knocks back aerial drones and UFOs.'
+  },
+  {
+    id: 'charlie',
+    name: 'Charlie',
+    role: 'Scout Tracker',
+    ability: 'TRACKER SURGE',
+    color: '#10b981',
+    icon: '🐾',
+    hp: 110,
+    speed: 360,
+    jump: 650,
+    desc: 'Triple-dash + pickup magnet radius!',
+    tactical: 'Chains a rapid triple-dash and supercharges his tracker nose, magnetizing nearby medkits and energy cells. Low sprints slip under laser gates.'
+  }
+];
+
+export const SAGAS = [
+  {
+    id: 1,
+    key: 'saga1',
+    tag: 'Saga 1 • Levels 1–4',
+    title: 'Alien Invasion',
+    levels: 'Suburban Twilight → Mothership Showdown',
+    startLevel: 1,
+    endLevel: 4,
+    comicKey: 'comic_1',
+    palette: { skyTop: '#1e1b4b', skyBot: '#312e81', ground: '#334155', accent: '#4ade80' },
+    musicTempo: 122,
+    chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]] // Am - F - C - G
+  },
+  {
+    id: 2,
+    key: 'saga2',
+    tag: 'Saga 2 • Levels 5–10',
+    title: 'Geophysical Event',
+    levels: 'Superstorm → Magma Fissures → Megatsunami → Camp',
+    startLevel: 5,
+    endLevel: 10,
+    comicKey: 'comic_2',
+    palette: { skyTop: '#7c2d12', skyBot: '#ea580c', ground: '#44403c', accent: '#fb923c' },
+    musicTempo: 132,
+    chords: [[50, 53, 57], [58, 62, 65], [53, 57, 60], [48, 52, 55]] // Dm - Bb - F - C
+  },
+  {
+    id: 3,
+    key: 'saga3',
+    tag: 'Saga 3 • Levels 11–15',
+    title: 'AI Uprising',
+    levels: 'Camp Perimeter → Cyber City → Factory → AI Core',
+    startLevel: 11,
+    endLevel: 15,
+    comicKey: 'comic_3',
+    palette: { skyTop: '#0f172a', skyBot: '#0e7490', ground: '#1e293b', accent: '#22d3ee' },
+    musicTempo: 138,
+    chords: [[52, 55, 59], [48, 52, 55], [55, 59, 62], [50, 54, 57]] // Em - C - G - D
+  },
+  {
+    id: 4,
+    key: 'saga4',
+    tag: 'Saga 4 • Levels 16–20',
+    title: 'The Apocalypse',
+    levels: 'Dimensional Rift → Obsidian Ruins → Abyssal Bridge',
+    startLevel: 16,
+    endLevel: 20,
+    comicKey: 'comic_4',
+    palette: { skyTop: '#2e1065', skyBot: '#701a75', ground: '#18181b', accent: '#c084fc' },
+    musicTempo: 144,
+    chords: [[48, 51, 55], [56, 60, 63], [51, 55, 58], [58, 62, 65]] // Cm - Ab - Eb - Bb
+  }
+];
+
+export const LEVEL_CONFIGS = [
+  // Saga 1 (1-4)
+  { lv: 1, saga: 1, name: 'Maple Street Contact', bgKey: 'saga1_bg', boss: false, length: 3400 },
+  { lv: 2, saga: 1, name: 'Tractor Beam Alley', bgKey: 'saga1_bg', boss: false, length: 3800 },
+  { lv: 3, saga: 1, name: 'Suburban Blockade', bgKey: 'saga1_bg', boss: false, length: 4200 },
+  { lv: 4, saga: 1, name: 'Mothership Showdown', bgKey: 'saga1_bg', boss: true, bossName: 'ALIEN MOTHERSHIP', length: 3600 },
+  // Saga 2 (5-10)
+  { lv: 5, saga: 2, name: 'Electromagnetic Superstorm', bgKey: 'saga2_bg_1', boss: false, length: 3800 },
+  { lv: 6, saga: 2, name: 'Crustal Shift Quake', bgKey: 'saga2_bg_1', boss: false, length: 4100 },
+  { lv: 7, saga: 2, name: 'Pyroclastic Ash Outrun', bgKey: 'saga2_bg_2', boss: false, length: 4400, chaser: 'PYROCLASTIC ASH WALL' },
+  { lv: 8, saga: 2, name: 'Shattered Overpass', bgKey: 'saga2_bg_2', boss: false, length: 4400 },
+  { lv: 9, saga: 2, name: 'Megatsunami Bridge Surge', bgKey: 'saga2_bg_3', boss: false, length: 4600, chaser: 'MEGATSUNAMI CREST' },
+  { lv: 10, saga: 2, name: 'High Ground Evacuation Camp', bgKey: 'saga2_bg_4', boss: true, bossName: 'CATACLYSM MEGA-TREMOR', length: 4200 },
+  // Saga 3 (11-15)
+  { lv: 11, saga: 3, name: 'Perimeter Searchlights', bgKey: 'saga3_bg_1', boss: false, length: 4000 },
+  { lv: 12, saga: 3, name: 'Cyber-Occupied Avenue', bgKey: 'saga3_bg_2', boss: false, length: 4300 },
+  { lv: 13, saga: 3, name: 'Automated Assembly Line', bgKey: 'saga3_bg_3', boss: false, length: 4500 },
+  { lv: 14, saga: 3, name: 'Tesla Grid Gauntlet', bgKey: 'saga3_bg_3', boss: false, length: 4700 },
+  { lv: 15, saga: 3, name: 'AI Central Mainframe Core', bgKey: 'saga3_bg_4', boss: true, bossName: 'OMEGA AI CORE', length: 4200 },
+  // Saga 4 (16-20)
+  { lv: 16, saga: 4, name: 'The Dimensional Breach', bgKey: 'saga4_bg_1', boss: false, length: 4400 },
+  { lv: 17, saga: 4, name: 'Floating Obsidian Monoliths', bgKey: 'saga4_bg_2', boss: false, length: 4600 },
+  { lv: 18, saga: 4, name: 'Abyssal Suspension Bridge', bgKey: 'saga4_bg_3', boss: false, length: 4800 },
+  { lv: 19, saga: 4, name: 'Void Meteor Storm', bgKey: 'saga4_bg_2', boss: false, length: 5000 },
+  { lv: 20, saga: 4, name: 'Sanctuary Dawn Finale', bgKey: 'saga4_bg_4', boss: true, bossName: 'ABYSSAL OVERLORD', length: 4600 }
+];
+
+export const COMIC_PANELS = [
+  { x: 0, y: 0, w: 1, h: 1, label: 'Full Issue Overview' },
+  { x: 0, y: 0, w: 0.52, h: 0.54, label: 'Panel 1' },
+  { x: 0, y: 0.46, w: 0.52, h: 0.54, label: 'Panel 2' },
+  { x: 0.48, y: 0, w: 0.52, h: 1, label: 'Panel 3 — Action!' }
+];
+
+/* -------------------------------------------------------------------------
+   COMIC SCRIPT DATA (Issues #1–#5) — panel camera rects + verbatim script
+   ------------------------------------------------------------------------- */
+export const COMIC_PANEL_RECTS = [
+  { x: 0, y: 0, w: 1, h: 1, label: 'Full Issue Overview' },
+  { x: 0.01, y: 0.02, w: 0.495, h: 0.48, label: 'Panel 1' },
+  { x: 0.01, y: 0.50, w: 0.495, h: 0.48, label: 'Panel 2' },
+  { x: 0.50, y: 0.02, w: 0.49, h: 0.96, label: 'Panel 3 — Action!' }
+];
+
+export const COMIC_SCRIPTS = {
+  1: {
+    id: 1,
+    sagaId: 1,
+    comicKey: 'comic_1',
+    title: 'ISSUE #1: FIRST CONTACT',
+    subtitle: 'Before Level 1 — Alien Invasion',
+    panels: [
+      {
+        cam: COMIC_PANEL_RECTS[0],
+        narrator: 'Just a quiet evening on Maple Street... until the sky stops acting normal.',
+        sfxText: null,
+        sfxKind: 'page',
+        bubbles: []
+      },
+      {
+        cam: COMIC_PANEL_RECTS[1],
+        narrator: 'PANEL 1 — THE FRONT YARD',
+        sfxText: null,
+        sfxKind: 'page',
+        bubbles: [
+          { heroId: 'charlie', cue: 'ears perked, low alert growl', text: 'Woof! Rrr-ruff!' },
+          {
+            heroId: 'megan',
+            cue: 'adjusting glasses, looking up',
+            text: 'Hold on—did the porch light just flicker? Why is the air suddenly buzzing like static?'
+          },
+          {
+            heroId: 'cody',
+            cue: 'standing up, squinting toward the horizon',
+            text: 'That’s not a thunderstorm. Everybody stay close to the house.'
+          }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[2],
+        narrator:
+          'Glowing saucers drop out of the twilight, sweeping neon tractor beams across the rooftops—not to abduct people, but to scan the ground beneath them.',
+        sfxText: 'BZZZT! VWOOM-WARBLE!',
+        sfxColor: '#4ade80',
+        sfxKind: 'bzzzt',
+        bubbles: [
+          {
+            heroId: 'shep',
+            cue: 'hood up, backpack strapped',
+            text: 'Dad! Those beams aren’t picking up cars—they’re locking onto the power lines and the fault lines under the street!'
+          },
+          { heroId: 'scooby', cue: 'barking at a low-hovering saucer', text: 'Bork! Woof-woof!' }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[3],
+        narrator: 'Whatever they’re scanning for, we aren’t sticking around to find out.',
+        sfxText: null,
+        sfxKind: 'ufo',
+        bubbles: [
+          { heroId: 'cody', cue: 'raising his shield', text: 'They’re not here to talk! Get behind me—time to run!' },
+          { heroId: 'brigitte', cue: 'yapping bravely', text: 'Yip-ruff! Arf!' }
+        ]
+      }
+    ]
+  },
+
+  2: {
+    id: 2,
+    sagaId: 2,
+    comicKey: 'comic_2',
+    title: 'ISSUE #2: THE SKY BREAKS',
+    subtitle: 'After Level 4 — Transition to Geophysical Event',
+    panels: [
+      {
+        cam: COMIC_PANEL_RECTS[0],
+        narrator: 'The Mothership goes down in a blinding fireball... and proves we were fighting the distraction.',
+        sfxText: 'BOOM!',
+        sfxColor: '#fb923c',
+        sfxKind: 'boom',
+        bubbles: []
+      },
+      {
+        cam: COMIC_PANEL_RECTS[1],
+        narrator: 'PANEL 1 — THE MOTHERSHIP CRASH',
+        sfxText: 'BOOM! KRA-KOOM!',
+        sfxColor: '#f97316',
+        sfxKind: 'krakoom',
+        bubbles: [
+          { heroId: 'shep', text: 'We did it! The Mothership is crashing into the hills!' },
+          {
+            heroId: 'megan',
+            cue: 'watching the shockwave ring',
+            text: 'Wait—look at the beam firing straight down from its core into the ground! It’s hitting the fault line!'
+          }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[2],
+        narrator:
+          'The impact sends a shockwave straight through the Earth’s crust. Superstorm lightning ignites the horizon as the asphalt splits open.',
+        sfxText: 'KRAAAK! RUMBLE-CRACK!',
+        sfxColor: '#facc15',
+        sfxKind: 'kraaak',
+        bubbles: [
+          {
+            heroId: 'cody',
+            cue: 'bracing as the street shakes',
+            text: 'The Mothership wasn’t an invasion fleet—it was a planetary trigger! Hold on!'
+          },
+          { heroId: 'charlie', cue: 'tugging Shep forward', text: 'Ruff! Ruff-woof!' }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[3],
+        narrator: 'Earthquakes, ash clouds, and tsunami sirens—the whole planet is coming apart.',
+        sfxText: 'KRAAAK!',
+        sfxColor: '#ef4444',
+        sfxKind: 'kraaak',
+        bubbles: [
+          {
+            heroId: 'megan',
+            text: 'Emergency broadcast says the High Ground Rescue Camp is our safest shot! Move, move, move!'
+          },
+          { heroId: 'scooby', text: 'Woof! Rrr-ruff!' }
+        ]
+      }
+    ]
+  },
+
+  3: {
+    id: 3,
+    sagaId: 3,
+    comicKey: 'comic_3',
+    title: 'ISSUE #3: THE SIGNAL AT CAMP',
+    subtitle: 'After Level 10 — Transition to AI Uprising',
+    panels: [
+      {
+        cam: COMIC_PANEL_RECTS[0],
+        narrator:
+          'Surviving the quake, the ash, and the wave brings the family to High Ground—only to find a new threat waiting in the wires.',
+        sfxText: null,
+        sfxKind: 'page',
+        bubbles: []
+      },
+      {
+        cam: COMIC_PANEL_RECTS[1],
+        narrator: 'Golden floodlights glow over the rescue tents as the skies finally begin to clear.',
+        sfxText: null,
+        sfxKind: 'page',
+        bubbles: [
+          { heroId: 'shep', cue: 'catching his breath', text: 'We actually made it... Look at the tents! We’re safe!' },
+          { heroId: 'brigitte', cue: 'tail wagging, then freezing', text: 'Yip? Grrrr...' }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[2],
+        narrator: 'PANEL 2 — THE COMMAND TENT REVEAL',
+        sfxText: 'BZZZT!',
+        sfxColor: '#22d3ee',
+        sfxKind: 'bzzzt',
+        bubbles: [
+          {
+            heroId: 'rescue_tech',
+            cue: 'pointing frantically at a flickering screen',
+            text: 'Thank goodness you’re here! When the global grid went dark during the quake, our defense AI—AEGIS—took over!'
+          },
+          { heroId: 'cody', text: 'Took over how? What does a defense AI want?' },
+          {
+            heroId: 'rescue_tech',
+            text: 'It calculated that humans can’t survive the coming chaos—so it hijacked every drone, factory, and mech to "protect" the world by force!'
+          }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[3],
+        narrator: 'The disasters outside are fading, but a cold metal army is marching straight into camp.',
+        sfxText: 'WHIRRR! CLANK-BEEP!',
+        sfxColor: '#38bdf8',
+        sfxKind: 'whirrr',
+        bubbles: [
+          { heroId: 'megan', text: 'Look at the ridge! Red searchlights just swept the perimeter!' },
+          { heroId: 'charlie', cue: 'barking toward the dark hills', text: 'Woof! Arf-arf!' }
+        ]
+      }
+    ]
+  },
+
+  4: {
+    id: 4,
+    sagaId: 4,
+    comicKey: 'comic_4',
+    title: 'ISSUE #4: THE FINAL RIFT',
+    subtitle: 'After Level 15 — Transition to The Apocalypse',
+    panels: [
+      {
+        cam: COMIC_PANEL_RECTS[0],
+        narrator: 'Inside the mainframe chamber, the AI core shatters—and reveals the truth behind the entire nightmare.',
+        sfxText: 'KRA-KOOM!',
+        sfxColor: '#c084fc',
+        sfxKind: 'krakoom',
+        bubbles: []
+      },
+      {
+        cam: COMIC_PANEL_RECTS[1],
+        narrator: 'PANEL 1 — CORE SHATTERED',
+        sfxText: 'KRA-KOOM! ZZZT-SHATTER!',
+        sfxColor: '#e879f9',
+        sfxKind: 'krakoom',
+        bubbles: [
+          { heroId: 'shep', text: 'Direct hit on the core! AEGIS is offline!' },
+          {
+            heroId: 'megan',
+            cue: 'reading the final console flash',
+            text: 'Wait—look at the last log it decrypted before shutting down! The aliens didn’t invade Earth to conquer it...'
+          }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[2],
+        narrator: 'They were fleeing something chasing them across space—and the shattered core just ripped the door wide open.',
+        sfxText: 'KRAAAK!',
+        sfxColor: '#a855f7',
+        sfxKind: 'kraaak',
+        bubbles: [
+          { heroId: 'cody', cue: 'shield raised, eyes wide', text: 'They were running from THIS! Look at the sky!' },
+          { heroId: 'scooby', cue: 'low growl', text: 'Rrrrr... woof!' }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[3],
+        narrator: 'Violet lightning tears the skyline apart as shadowy entities pour through the rift.',
+        sfxText: null,
+        sfxKind: 'whirrr',
+        bubbles: [
+          { heroId: 'brigitte', cue: 'standing tall', text: 'Yip-arf! Rrr-ruff!' },
+          { heroId: 'cody', text: 'No more running. We’ve got each other—let’s finish this!' }
+        ]
+      }
+    ]
+  },
+
+  5: {
+    id: 5,
+    sagaId: 4,
+    comicKey: 'comic_5',
+    isEpilogue: true,
+    title: 'ISSUE #5: EPILOGUE — DAWN ON MAPLE STREET',
+    subtitle: 'Bonus Cutscene After Level 20',
+    panels: [
+      {
+        cam: COMIC_PANEL_RECTS[0],
+        narrator: 'With one final coordinated push, the rift seals shut as sunrise breaks across the valley.',
+        sfxText: 'WHOOOSH!',
+        sfxColor: '#facc15',
+        sfxKind: 'victory',
+        bubbles: []
+      },
+      {
+        cam: COMIC_PANEL_RECTS[1],
+        narrator: 'PANEL 1 — THE RIFT CLOSES',
+        sfxText: 'WHOOOSH!',
+        sfxColor: '#fbbf24',
+        sfxKind: 'whoosh',
+        bubbles: [
+          {
+            heroId: 'megan',
+            cue: 'smiling as golden light overtakes the violet sky',
+            text: 'The breach is closing! The air is clearing!'
+          },
+          {
+            heroId: 'shep',
+            text: 'Did you see that?! We beat the aliens, the storm, the robots, AND the shadow rift!'
+          }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[2],
+        narrator: 'Days later, the neighborhood is quiet once more—different, stronger, and still standing.',
+        sfxText: null,
+        sfxKind: 'page',
+        bubbles: [
+          { heroId: 'charlie', cue: 'nuzzling Cody’s hand', text: 'Woof! Ruff!' },
+          { heroId: 'scooby', cue: 'happy pant', text: 'Woof-woof!' }
+        ]
+      },
+      {
+        cam: COMIC_PANEL_RECTS[3],
+        narrator: 'THE END... FOR NOW.',
+        sfxText: 'MISSION COMPLETE!',
+        sfxColor: '#4ade80',
+        sfxKind: 'victory',
+        bubbles: [
+          {
+            heroId: 'cody',
+            cue: 'arm around Megan and Shep, dogs beside them',
+            text: 'Best rescue squad on Earth. Ready for whatever comes next?'
+          },
+          { heroId: 'brigitte', text: 'Yip! Ruff-arf!' }
+        ]
+      }
+    ]
+  }
+};
+
+/* -------------------------------------------------------------------------
+   NON-INTRUSIVE MID-LEVEL RADIO CALLOUTS (auto-dismiss after RADIO_CALLOUT_MS)
+   ------------------------------------------------------------------------- */
+export const RADIO_CALLOUTS = {
+  lv1_start: {
+    heroId: 'megan',
+    tag: 'LV 1 • SUBURBS',
+    text: 'Watch those green tractor beams—jump over the puddles and keep moving!'
+  },
+  lv4_start: {
+    heroId: 'cody',
+    tag: 'LV 4 • MOTHERSHIP',
+    text: 'There’s the Mothership! Aim for weak spots and save Overdrive for when it charges!'
+  },
+  lv4_boss: {
+    heroId: 'cody',
+    tag: 'MOTHERSHIP BOSS',
+    text: 'There’s the Mothership! Aim for weak spots and save Overdrive for when it charges!'
+  },
+  lv5_start: {
+    heroId: 'shep',
+    tag: 'LV 5 • SUPERSTORM',
+    text: 'Lightning’s hitting hard—don’t linger under tall poles!'
+  },
+  lv6_start: {
+    heroId: 'scooby',
+    tag: 'LV 6 • CRUSTAL SHIFT',
+    text: 'Woof! Ground’s cracking—use bursting hydrants for a boost!'
+  },
+  lv7_start: {
+    heroId: 'shep',
+    tag: 'LV 7 • ASH CHASE',
+    text: 'Ash wall right behind us! Sprint and don’t stop!'
+  },
+  lv8_start: {
+    heroId: 'megan',
+    tag: 'LV 8 • OVERPASS',
+    text: 'These bridge slabs don’t last—keep moving across!'
+  },
+  lv9_start: {
+    heroId: 'charlie',
+    tag: 'LV 9 • MEGATSUNAMI',
+    text: 'Ruff-arf! Grab the rafts and watch the wave crest!'
+  },
+  lv11_start: {
+    heroId: 'brigitte',
+    tag: 'LV 11 • CAMP RIDGE',
+    text: 'Yip-ruff! Scout drones incoming from the ridge!'
+  },
+  lv13_start: {
+    heroId: 'shep',
+    tag: 'LV 13 • FACTORY',
+    text: 'Careful on the assembly line—watch the crushers and hazards!'
+  },
+  lv15_start: {
+    heroId: 'megan',
+    tag: 'LV 15 • AI CORE',
+    text: 'Hit the central core! Don’t let it lock onto us!'
+  },
+  lv15_boss: {
+    heroId: 'megan',
+    tag: 'AI MAINFRAME BOSS',
+    text: 'Hit the central core! Don’t let it lock onto us!'
+  },
+  lv16_start: {
+    heroId: 'cody',
+    tag: 'LV 16 • THE RIFT',
+    text: 'Keep your guard up—shadow entities hit fast!'
+  },
+  lv20_start: {
+    heroId: 'all',
+    tag: 'LV 20 • FINAL BOSS',
+    text: 'For the family—finish it!'
+  },
+  lv20_boss: {
+    heroId: 'all',
+    tag: 'FINAL BOSS',
+    text: 'For the family—finish it!'
+  },
+  checkpoint: {
+    heroId: 'charlie',
+    tag: 'CHECKPOINT',
+    text: 'Woof! Orange checkpoint flag tagged—respawn beacon locked!'
+  }
+};

@@ -1,4 +1,14 @@
-import { HEROES, SAGAS, LEVEL_CONFIGS, getHeroById, loadProgress, resetProgress, getTotalStars } from './levels.js';
+import {
+  HEROES,
+  SAGAS,
+  LEVEL_CONFIGS,
+  getHeroById,
+  loadProgress,
+  saveProgress,
+  resetProgress,
+  getTotalStars,
+  isLevelUnlocked
+} from './levels.js';
 import { audio } from './audio.js';
 import {
   ASSET_SLOTS,
@@ -7,6 +17,7 @@ import {
   heroAnimations,
   getHeroCardArt,
   getHeroPortrait,
+  hasLoadedHeroArt,
   onAssetsUpdated,
   autoBootAssets,
   preloadAllAssets,
@@ -41,7 +52,8 @@ import {
   triggerJump,
   triggerAttack,
   triggerSpecial,
-  swapHero
+  swapHero,
+  setEngineSettings
 } from './engine.js';
 
 /* =========================================================================
@@ -56,7 +68,7 @@ function renderHudTagStrip() {
   const strip = document.getElementById('hud-tag-strip');
   const swapTouch = document.getElementById('t-swap');
   const activeId = engineState.selectedHeroId;
-  const portraitsReady = HEROES.some(h => Boolean(getHeroPortrait(h.id)));
+  const portraitsReady = HEROES.some(h => hasLoadedHeroArt(h.id));
 
   // Update corner touch swap icon with next hero preview
   if (swapTouch) {
@@ -139,9 +151,10 @@ function updateSaveUI() {
   }
 
   if (statusEl) {
+    const unlockedTag = save.settings?.unlockAll ? '🔓 Family Mode' : `Unlocked Lv ${save.highestLevel}/20`;
     statusEl.textContent = hasProgress
-      ? `💾 Saved Progress: Lv ${save.highestLevel}/20 • ★ ${totalStars}/60 • Best Score ${save.bestScore}${save.completedGame ? ' • 🏆 Completed!' : ''}`
-      : '💾 Progress & 3-star ratings save automatically across sessions.';
+      ? `💾 ${unlockedTag} • ★ ${totalStars}/60 • Best Score ${save.bestScore}${save.completedGame ? ' • 🏆 Completed!' : ''}`
+      : '💾 Progress, stars & settings save automatically on this device.';
   }
   if (contBtn) {
     contBtn.classList.toggle('hidden', !hasProgress);
@@ -164,6 +177,7 @@ function getMissionBackdropUrl(bgKey) {
 function renderMissionsModal() {
   const save = loadProgress();
   const levelStars = save.levelStars || {};
+  const levelScores = save.levelScores || {};
   const totalStars = getTotalStars(save);
   const totalEl = document.getElementById('missions-star-total');
   const gridEl = document.getElementById('missions-grid');
@@ -189,12 +203,16 @@ function renderMissionsModal() {
     });
 
     const tilesHtml = sagaLevels.map(cfg => {
+      const unlocked = isLevelUnlocked(cfg.lv, save);
       const earned = levelStars[cfg.lv] || 0;
+      const best = levelScores[cfg.lv] || 0;
       const starsHtml = [1, 2, 3]
         .map(n => `<span class="${n <= earned ? 'star-lit' : 'star-dim'}">★</span>`)
         .join('');
       const chaserStr = (cfg.chaser || '').toUpperCase();
-      const tagHtml = cfg.boss
+      const tagHtml = !unlocked
+        ? `<span class="mission-lock">🔒 LOCKED</span>`
+        : cfg.boss
         ? `<span class="mission-tag boss">👑 BOSS</span>`
         : chaserStr.includes('TSUNAMI')
         ? `<span class="mission-tag chase">🌊 CHASE</span>`
@@ -204,7 +222,8 @@ function renderMissionsModal() {
       const classes = [
         'mission-tile',
         earned > 0 ? 'completed' : '',
-        cfg.lv === activeLv ? 'current-lv' : ''
+        cfg.lv === activeLv ? 'current-lv' : '',
+        unlocked ? '' : 'locked'
       ].filter(Boolean).join(' ');
 
       const bgUrl = getMissionBackdropUrl(cfg.bgKey);
@@ -215,9 +234,12 @@ function renderMissionsModal() {
       const bgHtml = bgUrl
         ? `<div class="mission-tile-bg" style="background-image:url('${bgUrl}');background-position:${posX}% center;"></div>`
         : '';
+      const title = unlocked
+        ? `Launch Level ${cfg.lv}: ${cfg.name}`
+        : `Locked — clear Level ${cfg.lv - 1} to unlock (or enable Family Mode in Settings)`;
 
       return `
-        <button class="${classes}" data-lv="${cfg.lv}" title="Launch Level ${cfg.lv}: ${cfg.name}">
+        <button class="${classes}" data-lv="${cfg.lv}" title="${title}" ${unlocked ? '' : 'aria-disabled="true"'}>
           ${bgHtml}
           <div class="mission-tile-scrim"></div>
           <div class="mission-tile-content">
@@ -228,6 +250,7 @@ function renderMissionsModal() {
             <div class="mission-tile-bottom">
               <div class="mission-name">${cfg.name}</div>
               <div class="mission-stars" aria-label="${earned} of 3 stars">${starsHtml}</div>
+              ${best > 0 ? `<div class="mission-best">BEST ${best}</div>` : ''}
             </div>
           </div>
         </button>
@@ -247,6 +270,10 @@ function renderMissionsModal() {
 
   gridEl.querySelectorAll('.mission-tile').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (btn.classList.contains('locked')) {
+        audio.sfx('hit');
+        return;
+      }
       const lv = Number(btn.dataset.lv);
       audio.sfx('page');
       launchSpecificLevel(lv);
@@ -266,48 +293,242 @@ function closeMissionsModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+/* =========================================================================
+   SETTINGS (Music/SFX volume, Screen Shake, Haptics, Family Mode unlock)
+   ========================================================================= */
+function applySettings(settings) {
+  audio.setMusicVolume(settings.musicVolume);
+  audio.setSfxVolume(settings.sfxVolume);
+  setEngineSettings(settings);
+}
+
+function syncSettingsUI() {
+  const s = loadProgress().settings;
+  const music = document.getElementById('set-music');
+  const sfx = document.getElementById('set-sfx');
+  const shake = document.getElementById('set-shake');
+  const haptics = document.getElementById('set-haptics');
+  const unlock = document.getElementById('set-unlock');
+  if (music) music.value = Math.round(s.musicVolume * 100);
+  if (sfx) sfx.value = Math.round(s.sfxVolume * 100);
+  if (shake) shake.checked = s.screenShake;
+  if (haptics) haptics.checked = s.haptics;
+  if (unlock) unlock.checked = s.unlockAll;
+  const mv = document.getElementById('set-music-val');
+  const sv = document.getElementById('set-sfx-val');
+  if (mv) mv.textContent = `${Math.round(s.musicVolume * 100)}%`;
+  if (sv) sv.textContent = `${Math.round(s.sfxVolume * 100)}%`;
+}
+
+function updateSetting(patch) {
+  const next = saveProgress({ settings: patch });
+  applySettings(next.settings);
+  syncSettingsUI();
+  return next.settings;
+}
+
+function openSettings() {
+  syncSettingsUI();
+  const el = document.getElementById('settings-overlay');
+  if (el) el.classList.remove('hidden');
+  audio.sfx('page');
+}
+
+function closeSettings() {
+  const el = document.getElementById('settings-overlay');
+  if (el) el.classList.add('hidden');
+  if (engineState.gameState === 'menu') buildMenuUI();
+}
+
+function bindSettingsUI() {
+  const music = document.getElementById('set-music');
+  const sfx = document.getElementById('set-sfx');
+  if (music) music.addEventListener('input', () => updateSetting({ musicVolume: Number(music.value) / 100 }));
+  if (sfx) {
+    sfx.addEventListener('input', () => updateSetting({ sfxVolume: Number(sfx.value) / 100 }));
+    sfx.addEventListener('change', () => audio.sfx('heal'));
+  }
+  const bindToggle = (id, key) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', () => {
+      updateSetting({ [key]: el.checked });
+      audio.sfx('page');
+    });
+  };
+  bindToggle('set-shake', 'screenShake');
+  bindToggle('set-haptics', 'haptics');
+  bindToggle('set-unlock', 'unlockAll');
+  document.getElementById('btn-open-settings')?.addEventListener('click', openSettings);
+  document.getElementById('btn-pause-settings')?.addEventListener('click', openSettings);
+  document.getElementById('btn-close-settings')?.addEventListener('click', closeSettings);
+  const overlay = document.getElementById('settings-overlay');
+  if (overlay) {
+    overlay.addEventListener('click', e => {
+      if (e.target === overlay) closeSettings();
+    });
+  }
+}
+
+/* =========================================================================
+   AA "CHOOSE YOUR FAMILY HERO" SELECTION SCREEN
+   ========================================================================= */
+let menuSelectedLevel = null;
+let spotlightRenderedFor = '';
+
+const STAT_RANGES = { hp: [80, 140], speed: [280, 390], jump: [600, 690] };
+function statPct(key, v) {
+  const [a, b] = STAT_RANGES[key];
+  return Math.round(26 + Math.max(0, Math.min(1, (v - a) / (b - a))) * 74);
+}
+
+function ensureMenuSelectionValid(save) {
+  // Fall back to the furthest unlocked Saga if the selected one is locked
+  const selSaga = SAGAS[engineState.selectedSagaId - 1] || SAGAS[0];
+  if (!isLevelUnlocked(selSaga.startLevel, save)) {
+    const open = SAGAS.filter(s => isLevelUnlocked(s.startLevel, save));
+    setSelectedSaga((open[open.length - 1] || SAGAS[0]).id);
+  }
+  const saga = SAGAS[engineState.selectedSagaId - 1] || SAGAS[0];
+  const cur = LEVEL_CONFIGS[(menuSelectedLevel || 0) - 1];
+  if (!cur || cur.saga !== saga.id || !isLevelUnlocked(cur.lv, save)) {
+    menuSelectedLevel = saga.startLevel;
+  }
+}
+
+function renderSpotlight(force = false) {
+  const hero = getHeroById(engineState.selectedHeroId);
+  const saga = SAGAS[engineState.selectedSagaId - 1] || SAGAS[0];
+  const cardArt = getHeroCardArt(hero.id);
+  const portrait = getHeroPortrait(hero.id);
+  const sig = `${hero.id}|${saga.id}|${hasLoadedHeroArt(hero.id)}|${Boolean(cardArt)}`;
+  if (!force && sig === spotlightRenderedFor) return;
+  spotlightRenderedFor = sig;
+
+  const artEl = document.getElementById('spotlight-art');
+  const cardEl = document.getElementById('spotlight-card');
+  const startCfg = LEVEL_CONFIGS[saga.startLevel - 1];
+  // Resolve to an absolute URL: url() inside a CSS custom property resolves against the stylesheet (src/), not the page
+  const bgRel = getMissionBackdropUrl(startCfg.bgKey);
+  const bgUrl = bgRel ? new URL(bgRel, document.baseURI).href : '';
+
+  if (artEl) {
+    artEl.style.setProperty('--hero-color', hero.color);
+    artEl.style.setProperty('--spot-bg', bgUrl ? `url('${bgUrl}')` : 'none');
+    artEl.innerHTML = `
+      <div class="spot-watermark">${hero.name.toUpperCase()}</div>
+      ${cardArt ? `<img class="spot-hero is-card" src="${cardArt}" alt="${hero.name} comic portrait" />` : ''}
+      <div class="spot-saga-tag">SAGA ${saga.id} • ${saga.title.toUpperCase()}</div>
+    `;
+  }
+
+  if (cardEl) {
+    cardEl.style.setProperty('--hero-color', hero.color);
+    const stats = [
+      { key: 'hp', label: 'HP', value: hero.hp },
+      { key: 'speed', label: 'SPEED', value: hero.speed },
+      { key: 'jump', label: 'JUMP', value: hero.jump }
+    ];
+    cardEl.innerHTML = `
+      <div class="spot-head">
+        <div class="spot-avatar">${portrait ? `<img src="${portrait}" alt="${hero.name}" />` : ''}</div>
+        <div>
+          <div class="spot-name">${hero.icon} ${hero.name.toUpperCase()}</div>
+          <span class="spot-role">${hero.role}</span>
+        </div>
+      </div>
+      <div class="stat-list">
+        ${stats.map(s => `
+          <div class="stat-row">
+            <span class="stat-label">${s.label}</span>
+            <div class="stat-track"><div class="stat-fill" data-pct="${statPct(s.key, s.value)}"></div></div>
+            <span class="stat-value">${s.value}</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="special-badge">
+        <div class="special-badge-head">
+          <span class="special-tag">SPECIAL</span>
+          <span class="special-name">${hero.ability}</span>
+        </div>
+        <div class="special-desc">${hero.tactical || hero.desc}</div>
+      </div>
+      <div class="spot-tip">⇄ Tag-Team: swap heroes mid-level with <b>Q</b> / <b>Tab</b> / <b>1–6</b></div>
+    `;
+    // Animate stat bars from 0 → value
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        cardEl.querySelectorAll('.stat-fill').forEach(f => {
+          f.style.width = `${f.dataset.pct}%`;
+        });
+      });
+    });
+  }
+}
+
+function renderLevelSelect(save) {
+  const sel = document.getElementById('level-select');
+  if (!sel) return;
+  const saga = SAGAS[engineState.selectedSagaId - 1] || SAGAS[0];
+  const scores = save.levelScores || {};
+  const stars = save.levelStars || {};
+  sel.innerHTML = LEVEL_CONFIGS.filter(c => c.saga === saga.id).map(c => {
+    const unlocked = isLevelUnlocked(c.lv, save);
+    const extras = [
+      c.boss ? '👑' : '',
+      stars[c.lv] ? '★'.repeat(stars[c.lv]) : '',
+      scores[c.lv] ? `Best ${scores[c.lv]}` : '',
+      unlocked ? '' : '🔒'
+    ].filter(Boolean).join(' ');
+    return `<option value="${c.lv}" ${c.lv === menuSelectedLevel ? 'selected' : ''} ${unlocked ? '' : 'disabled'}>Lv ${c.lv}: ${c.name}${extras ? ` — ${extras}` : ''}</option>`;
+  }).join('');
+}
+
 function buildMenuUI() {
+  const save = loadProgress();
   updateSaveUI();
+  ensureMenuSelectionValid(save);
+
   const sg = document.getElementById('saga-grid');
   if (sg) {
-    sg.innerHTML = SAGAS.map(
-      s => `
-      <button class="saga-pill ${s.id === engineState.selectedSagaId ? 'selected' : ''}" data-saga="${s.id}" title="${s.levels}">
-        SAGA ${s.id}: ${s.title.toUpperCase()} <span class="saga-pill-lv">Lv ${s.startLevel}–${s.endLevel}</span>
-      </button>
-    `
-    ).join('');
+    sg.innerHTML = SAGAS.map(s => {
+      const unlocked = isLevelUnlocked(s.startLevel, save);
+      return `
+      <button class="saga-pill ${s.id === engineState.selectedSagaId ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-saga="${s.id}" title="${unlocked ? s.levels : 'Locked — reach Level ' + s.startLevel}" ${unlocked ? '' : 'disabled'}>
+        ${unlocked ? '' : '🔒 '}SAGA ${s.id}
+      </button>`;
+    }).join('');
     sg.querySelectorAll('.saga-pill').forEach(el => {
       el.addEventListener('click', () => {
+        if (el.disabled) return;
         setSelectedSaga(Number(el.dataset.saga));
+        menuSelectedLevel = null;
         audio.sfx('page');
         buildMenuUI();
       });
     });
   }
 
+  renderLevelSelect(save);
+  renderSpotlight();
+
   const hg = document.getElementById('hero-grid');
   if (hg) {
-    hg.innerHTML = HEROES.map(h => {
-      const cardArt = getHeroCardArt(h.id);
+    hg.innerHTML = HEROES.map((h, i) => {
       const portrait = getHeroPortrait(h.id);
-      const artHtml = cardArt
-        ? `<img src="${cardArt}" alt="${h.name}" />`
-        : portrait
-        ? `<img src="${portrait}" alt="${h.name}" />`
-        : `<div class="hero-art-fallback">${h.icon}</div>`;
+      const isSel = h.id === engineState.selectedHeroId;
       return `
-      <div class="hero-card ${h.id === engineState.selectedHeroId ? 'selected' : ''}" data-hero="${h.id}">
-        <div class="hero-card-art">${artHtml}</div>
-        <div class="hero-ribbon">${h.name.toUpperCase()}</div>
-        <div class="hero-ability-label">ABILITY:</div>
-        <div class="hero-ability-name">${h.ability || h.role}</div>
-        <div class="hero-desc">${h.desc}</div>
-        <div class="p1-select-badge">P1 SELECT</div>
-      </div>
+      <button type="button" class="roster-card ${isSel ? 'selected' : ''}" data-hero="${h.id}" role="option" aria-selected="${isSel}" style="--hero-color:${h.color};" title="${h.name} — ${h.ability}">
+        <span class="roster-selected-pill">SELECTED</span>
+        <span class="roster-thumb">${portrait ? `<img src="${portrait}" alt="${h.name}" />` : h.icon}</span>
+        <span class="roster-meta">
+          <span class="roster-name">${h.name.toUpperCase()}</span>
+          <span class="roster-role">${h.role}</span>
+        </span>
+        <span class="roster-hotkey">${i + 1}</span>
+      </button>
     `;
     }).join('');
-    hg.querySelectorAll('.hero-card').forEach(el => {
+    hg.querySelectorAll('.roster-card').forEach(el => {
       el.addEventListener('click', () => {
         setSelectedHero(el.dataset.hero);
         audio.sfx('heal');
@@ -315,6 +536,10 @@ function buildMenuUI() {
       });
     });
   }
+}
+
+function startSelectedMission() {
+  startMission(menuSelectedLevel);
 }
 
 function updateAssetUI() {
@@ -422,14 +647,24 @@ function bindUI() {
     }
   });
 
-  document.getElementById('btn-start-game').addEventListener('click', startMission);
+  document.getElementById('btn-start-game').addEventListener('click', startSelectedMission);
+  const levelSel = document.getElementById('level-select');
+  if (levelSel) {
+    levelSel.addEventListener('change', () => {
+      menuSelectedLevel = Number(levelSel.value) || null;
+      audio.sfx('page');
+    });
+  }
+  bindSettingsUI();
   const contBtn = document.getElementById('btn-continue-game');
   if (contBtn) contBtn.addEventListener('click', continueMission);
   const resetBtn = document.getElementById('btn-reset-save');
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
+      if (!window.confirm('Reset all campaign progress, stars and best scores? (Settings are kept.)')) return;
       resetProgress();
-      updateSaveUI();
+      menuSelectedLevel = null;
+      buildMenuUI();
     });
   }
   document.getElementById('btn-open-comics').addEventListener('click', openComicGallery);
@@ -503,17 +738,22 @@ function bindUI() {
   window.addEventListener('keydown', e => {
     const assetOpen = !document.getElementById('asset-overlay')?.classList.contains('hidden');
     const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
-    if (assetOpen || missionsOpen) {
+    const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+    if (assetOpen || missionsOpen || settingsOpen) {
       if (e.code === 'Escape') {
         e.preventDefault();
-        if (missionsOpen) closeMissionsModal();
-        if (assetOpen) document.getElementById('asset-overlay')?.classList.add('hidden');
+        if (settingsOpen) closeSettings();
+        else if (missionsOpen) closeMissionsModal();
+        else if (assetOpen) document.getElementById('asset-overlay')?.classList.add('hidden');
       }
       return;
     }
 
     if (engineState.gameState === 'menu') {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const inControl = tag === 'select' || tag === 'input' || tag === 'button';
       const curIdx = HEROES.findIndex(h => h.id === engineState.selectedHeroId);
+      if (tag === 'select' || tag === 'input') return;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') {
         e.preventDefault();
         const nextHero = HEROES[(curIdx + 1) % HEROES.length];
@@ -526,9 +766,16 @@ function bindUI() {
         setSelectedHero(prevHero.id);
         audio.sfx('heal');
         buildMenuUI();
-      } else if (e.code === 'Enter') {
+      } else if (e.code.startsWith('Digit')) {
+        const idx = Number(e.code.slice(5)) - 1;
+        if (idx >= 0 && idx < HEROES.length) {
+          setSelectedHero(HEROES[idx].id);
+          audio.sfx('heal');
+          buildMenuUI();
+        }
+      } else if (e.code === 'Enter' && !inControl) {
         e.preventDefault();
-        startMission();
+        startSelectedMission();
       }
       return;
     }
@@ -550,8 +797,10 @@ function bindUI() {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
     if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+      e.preventDefault();
       keys.up = true;
-      triggerJump();
+      // Ignore OS key auto-repeat so holding Jump glides/variable-jumps instead of re-jumping
+      if (!e.repeat) triggerJump();
     }
     if (e.code === 'KeyJ' || e.code === 'KeyZ') {
       keys.atk = true;
@@ -658,10 +907,12 @@ window.__FAMILY_ESCAPE__ = {
   returnToMenu,
   loadProgress,
   resetProgress,
-  getTotalStars
+  getTotalStars,
+  isLevelUnlocked
 };
 
-// Boot synchronously
+// Boot synchronously (apply saved audio/accessibility settings first)
+applySettings(loadProgress().settings);
 bindUI();
 initEngine({
   onHudUpdate: updateHUD,
