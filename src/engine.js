@@ -1870,7 +1870,10 @@ export function renderGame() {
     }
 
     if (sprite) {
-      ctx.drawImage(sprite, p.x, p.y - 6, p.w, p.h + 6);
+      // Raise 2.5D ground-level road decks by 22px so heroes & props stand squarely IN the asphalt lane (not on the back curb)
+      const isGroundDeck = p.kind === 'ground' || (p.kind === 'conveyor' && Math.abs(p.y - groundY) < 12);
+      const yPad = isGroundDeck ? 22 : 6;
+      ctx.drawImage(sprite, p.x, p.y - yPad, p.w, p.h + yPad);
     } else {
       ctx.fillStyle = p.kind === 'crumble' ? '#f59e0b' : p.kind === 'conveyor' ? '#0284c7' : saga.palette.ground;
       ctx.fillRect(p.x, p.y, p.w, p.h);
@@ -2369,6 +2372,22 @@ export function renderGame() {
     if (player.facing < 0) ctx.scale(-1, 1);
 
     if (sheetFrame) {
+      const isDog =
+        engineState.selectedHeroId === 'scooby' ||
+        engineState.selectedHeroId === 'brigitte' ||
+        engineState.selectedHeroId === 'charlie';
+
+      // Grounded contact shadow directly beneath the hero's paws/feet (scales cleanly when airborne)
+      const distOffGround = Math.max(0, groundY - player.y);
+      const shadowAlpha = player.grounded ? 0.44 : Math.max(0.08, 0.36 - distOffGround * 0.0014);
+      const shadowScale = player.grounded ? 1.0 : Math.max(0.45, 1.0 - distOffGround * 0.0022);
+      ctx.save();
+      ctx.fillStyle = `rgba(5, 8, 17, ${shadowAlpha})`;
+      ctx.beginPath();
+      ctx.ellipse(0, player.grounded ? 1 : Math.min(26, distOffGround), (isDog ? 29 : 21) * shadowScale, 6.2 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
       // Subtle Overdrive energy aura behind hand-drawn sprite
       if (player.odActive) {
         ctx.save();
@@ -2386,10 +2405,6 @@ export function renderGame() {
       const sw = sheetFrame.naturalWidth || sheetFrame.width;
       const sh = sheetFrame.naturalHeight || sheetFrame.height;
       const aspect = sw / Math.max(1, sh);
-      const isDog =
-        engineState.selectedHeroId === 'scooby' ||
-        engineState.selectedHeroId === 'brigitte' ||
-        engineState.selectedHeroId === 'charlie';
       const isLowPose = player.specTimer > 0 && engineState.selectedHeroId === 'charlie';
       const targetH = isDog
         ? isLowPose
@@ -2992,8 +3007,8 @@ function drawCrashAlienDistress(ctx, e, elapsed) {
    ROAD-ALIGNED HAND-INKED CREVASSE / FISSURE (FLUSH WITH ROAD GEOMETRY)
    ========================================================================= */
 function drawRoadFissure(ctx, hz, groundY, sagaId, elapsed, viewH) {
-  // Align top lip flush with the asphalt deck (groundY - 2) and extend chasm all the way to bottom of viewport
-  const topY = groundY - 2;
+  // Align top lip flush with the raised 2.5D asphalt back edge (groundY - 20) and extend chasm to bottom of viewport
+  const topY = groundY - 20;
   const botY = Math.max(groundY + 124, viewH + 8);
   const lx = hz.x - 10;
   const rx = hz.x + hz.w + 10;

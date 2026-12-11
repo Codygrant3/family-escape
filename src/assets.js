@@ -624,10 +624,8 @@ export const SPRITE_MAP = {
   },
   2: {
     ground: [
-      { sheet: 'saga2_terrain', idx: 0 }, // Intact road
-      { sheet: 'saga2_terrain', idx: 1 }, // Cracked quake road
-      { sheet: 'saga2_terrain', idx: 2 }, // Broken left edge
-      { sheet: 'saga2_terrain', idx: 3 }  // Broken right edge
+      { sheet: 'saga2_terrain', idx: 0 }, // Intact full-width road
+      { sheet: 'saga2_terrain', idx: 1 }  // Cracked full-width quake road
     ],
     plat: [
       { sheet: 'saga2_terrain', idx: 4 }, // Concrete overpass block
@@ -663,10 +661,8 @@ export const SPRITE_MAP = {
   },
   3: {
     ground: [
-      { sheet: 'saga3_props1', idx: 0 }, // Cyber road
-      { sheet: 'saga3_props1', idx: 1 }, // Caution steel floor
-      { sheet: 'saga3_props2', idx: 0 }, // Broken catwalk left
-      { sheet: 'saga3_props2', idx: 1 }  // Broken catwalk right
+      { sheet: 'saga3_props1', idx: 0 }, // Full-width cyber road
+      { sheet: 'saga3_props1', idx: 1 }  // Full-width caution steel floor
     ],
     plat: [
       { sheet: 'saga3_props1', idx: 2 }, // Blue hover-jet platform
@@ -698,9 +694,8 @@ export const SPRITE_MAP = {
   },
   4: {
     ground: [
-      { sheet: 'saga4_props1', idx: 0 }, // Violet-veined obsidian ground
-      { sheet: 'saga4_props2', idx: 0 }, // Cracked rift asphalt
-      { sheet: 'saga4_props1', idx: 2 }  // Ruined stone bridge
+      { sheet: 'saga4_props1', idx: 0 }, // Full-width violet-veined obsidian ground
+      { sheet: 'saga4_props2', idx: 0 }  // Full-width cracked rift asphalt
     ],
     plat: [
       { sheet: 'saga4_props1', idx: 1 }, // Floating amethyst crystal platform
