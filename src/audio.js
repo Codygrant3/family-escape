@@ -1,4 +1,13 @@
 import { SAGAS } from './levels.js';
+import { VOICE_PROFILES } from './config.js';
+
+/* Dramatic minor/diminished 4-bar boss chord progressions per Saga (1–4) */
+const BOSS_CHORDS = {
+  1: [[57, 60, 64], [53, 57, 60], [50, 53, 56], [52, 56, 59]], // Am - F  - Ddim  - E
+  2: [[50, 53, 57], [58, 62, 65], [56, 59, 62], [57, 61, 64]], // Dm - Bb - G#dim - A
+  3: [[52, 55, 59], [48, 52, 55], [54, 57, 60], [59, 63, 66]], // Em - C  - F#dim - B
+  4: [[48, 51, 55], [56, 60, 63], [54, 57, 60], [55, 59, 62]]  // Cm - Ab - F#dim - G
+};
 
 /* =========================================================================
    4-BAR CHORD-LOCKED MIDI LOOKAHEAD SEQUENCER & WEB AUDIO SFX
@@ -22,6 +31,8 @@ export class MidiAudioEngine {
     this.overdrive = false;
     this.danger = false;
     this.tension = false;
+    this.bossMode = false;
+    this.bossPhase = 1;
   }
 
   init() {
@@ -50,7 +61,7 @@ export class MidiAudioEngine {
 
     // Dedicated SFX bus (bypasses the pause low-pass so menus stay crisp)
     this.sfxGain = this.ctx.createGain();
-    this.sfxGain.gain.value = this.sfxVolume;
+    this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
     this.sfxGain.connect(this.master);
   }
 
@@ -64,7 +75,7 @@ export class MidiAudioEngine {
   setSfxVolume(v) {
     this.sfxVolume = Math.max(0, Math.min(1, Number(v) || 0));
     if (this.sfxGain && this.ctx) {
-      this.sfxGain.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.03);
+      this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
     }
   }
 
@@ -85,12 +96,39 @@ export class MidiAudioEngine {
     if (this.musicGain && this.ctx) {
       this.musicGain.gain.setTargetAtTime(this.muted ? 0 : 0.3 * this.musicVolume, this.ctx.currentTime, 0.05);
     }
+    if (this.sfxGain && this.ctx) {
+      this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
+    }
     return this.muted;
+  }
+
+  setBossMusicMode(active, phase = 1) {
+    this.bossMode = Boolean(active);
+    this.bossPhase = this.bossMode ? Math.max(1, Number(phase) || 1) : 1;
+  }
+
+  setTrack(sagaId = 1) {
+    this.sagaId = sagaId;
+    this.bossMode = false;
+    this.bossPhase = 1;
+  }
+
+  stopMusic() {
+    this.playing = false;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    this.step = 0;
+    this.bossMode = false;
+    this.bossPhase = 1;
   }
 
   startMusic(sagaId = 1) {
     this.init();
     this.sagaId = sagaId;
+    this.bossMode = false;
+    this.bossPhase = 1;
     if (!this.ctx || this.playing) return;
     this.playing = true;
     this.step = 0;
@@ -103,7 +141,16 @@ export class MidiAudioEngine {
     while (this.nextNoteTime < this.ctx.currentTime + 0.12) {
       this.playStep(this.step, this.nextNoteTime);
       const saga = SAGAS[this.sagaId - 1] || SAGAS[0];
-      const bpm = saga.musicTempo * (this.overdrive ? 1.15 : 1.0);
+      let bpm = saga.musicTempo;
+      if (this.bossMode) {
+        // Dramatic boss battle pacing + Phase 2 tempo surge (+12 BPM / +14%)
+        if (this.bossPhase >= 2) {
+          bpm = Math.max(bpm + 12, bpm * 1.14);
+        }
+      }
+      if (this.overdrive) {
+        bpm *= 1.15;
+      }
       const sixteenth = 60 / bpm / 4;
       this.nextNoteTime += sixteenth;
       this.step = (this.step + 1) % 64;
@@ -115,6 +162,56 @@ export class MidiAudioEngine {
     const bar = (step >> 4) & 3;
     const sub = step & 15;
     const transpose = this.overdrive ? 1 : 0;
+
+    if (this.bossMode) {
+      const bossProg = BOSS_CHORDS[this.sagaId] || BOSS_CHORDS[1];
+      const chord = bossProg[bar].map(n => n + transpose);
+
+      // Driving boss drums: punchy double-kick accents, tight snare + bar-end fill, 16th hats
+      if (sub === 0 || sub === 4 || sub === 8 || sub === 10 || sub === 12 || (this.bossPhase >= 2 && sub === 14)) {
+        this.trigKick(t);
+      }
+      if (sub === 4 || sub === 12 || (bar === 3 && (sub === 14 || sub === 15))) {
+        this.trigSnare(t);
+      }
+      this.trigHat(t, sub % 2 === 1 ? 0.055 : 0.028);
+
+      // Dark dramatic pad underpinning each bar
+      if (sub === 0) {
+        chord.forEach(n => this.trigTone(this.midiToFreq(n + 12), t, 1.1, 'triangle', 0.045));
+      }
+
+      // Driving 16th-note octave bassline (relentless low-high pulse with fifth/tritone bite)
+      const bossBass = [0, 12, 0, 12, 0, 12, 7, 12, 0, 12, 0, 12, 7, 12, 10, 12];
+      const bp = bossBass[sub];
+      this.trigTone(this.midiToFreq(chord[0] - 12 + bp), t, 0.095, 'sawtooth', 0.13);
+
+      // Punchy syncopated synth stabs
+      if (sub === 0 || sub === 3 || sub === 6 || sub === 10 || sub === 12) {
+        const stabDur = sub === 0 || sub === 6 ? 0.14 : 0.1;
+        chord.forEach(n => this.trigTone(this.midiToFreq(n + 12), t, stabDur, 'sawtooth', 0.052));
+      }
+
+      // Phase 2+ high urgent arpeggio lead (16th-note cascade with octave peaks)
+      if (this.bossPhase >= 2) {
+        const arpOrder = [0, 1, 2, 1, 0, 2, 1, 2];
+        const arpNote = chord[arpOrder[sub % arpOrder.length]] + (sub % 4 === 3 ? 36 : 24);
+        this.trigTone(this.midiToFreq(arpNote), t, 0.085, 'square', 0.052);
+        if (sub === 0 || sub === 6 || sub === 12) {
+          this.trigTone(this.midiToFreq(chord[2] + 24), t, 0.16, 'triangle', 0.055);
+        }
+      } else if ((this.tension || this.overdrive) && sub % 2 === 0) {
+        const arpNote = chord[(sub >> 1) % chord.length] + 24;
+        this.trigTone(this.midiToFreq(arpNote), t, 0.1, 'square', 0.04);
+      }
+
+      // Danger siren pulse when player HP < 35%
+      if (this.danger && (sub === 2 || sub === 10)) {
+        this.trigTone(this.midiToFreq(chord[1] + 24), t, 0.18, 'sine', 0.06);
+      }
+      return;
+    }
+
     const chord = saga.chords[bar].map(n => n + transpose);
 
     // Kick on 0, 4, 8, 12
@@ -215,15 +312,228 @@ export class MidiAudioEngine {
     osc.stop(t + dur + 0.02);
   }
 
+  voiceBlip(speakerId = 'narrator', syllables = 2) {
+    if (this.muted || this.sfxVolume <= 0) return;
+    this.init();
+    if (!this.ctx) return;
+
+    const rawKey = String(speakerId || 'narrator').toLowerCase();
+    const key = rawKey === 'rescue_tech' ? 'tech' : rawKey;
+    const profile = VOICE_PROFILES[key] || VOICE_PROFILES.narrator;
+    const count = Math.max(1, Math.min(6, Math.round(Number(syllables) || 1)));
+    const dest = this.sfxGain || this.master;
+    const now = this.ctx.currentTime;
+
+    if (profile.isDog) {
+      // Distinct pitched dog barks / yips with formant filtering
+      const gap = profile.dur + 0.045;
+      for (let i = 0; i < count; i++) {
+        const t = now + i * gap;
+        const jitter = (Math.random() - 0.5) * 0.14;
+        const startHz = profile.baseHz * (0.92 + jitter * 0.4);
+        const peakHz = (profile.baseHz + profile.rangeHz * (0.72 + (i % 2) * 0.28)) * (1 + jitter);
+        const endHz = Math.max(55, peakHz * (profile.pitchDrop || 0.7));
+
+        const osc = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+
+        osc.type = profile.type;
+        osc.frequency.setValueAtTime(startHz, t);
+        osc.frequency.exponentialRampToValueAtTime(peakHz, t + Math.min(0.02, profile.dur * 0.25));
+        osc.frequency.exponentialRampToValueAtTime(endHz, t + profile.dur);
+
+        // Formant filter gives Scooby deep woof, Charlie mid ruff, Brigitte bright yip
+        flt.type = 'lowpass';
+        const formHi = key === 'scooby' ? 760 : key === 'brigitte' ? 2600 : 1400;
+        const formLo = key === 'scooby' ? 280 : key === 'brigitte' ? 1200 : 540;
+        flt.frequency.setValueAtTime(formHi, t);
+        flt.frequency.exponentialRampToValueAtTime(formLo, t + profile.dur);
+        flt.Q.value = key === 'brigitte' ? 2.2 : 1.6;
+
+        const peakVol = key === 'brigitte' ? 0.14 : key === 'scooby' ? 0.13 : 0.12;
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(peakVol, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, t + profile.dur + 0.012);
+
+        osc.connect(flt);
+        flt.connect(g);
+        g.connect(dest);
+        osc.start(t);
+        osc.stop(t + profile.dur + 0.02);
+
+        // Subtle breathy bark transient for hounds
+        if (key === 'scooby' || key === 'charlie') {
+          this.trigNoiseBurst(t, 0.028, key === 'scooby' ? 680 : 1250, 0.045);
+        }
+      }
+      return;
+    }
+
+    // Human / Rescue Tech / All / Narrator musical dialogue blips
+    const melodyContours = [0.0, 0.45, 0.2, 0.78, 0.35, 0.92];
+    const gap = profile.dur + 0.024;
+    for (let i = 0; i < count; i++) {
+      const t = now + i * gap;
+      const contour = melodyContours[(i + Math.floor(Math.random() * 2)) % melodyContours.length];
+      const freq = profile.baseHz + profile.rangeHz * contour + (Math.random() - 0.5) * 8;
+      const tailFreq = freq * (i === count - 1 ? 0.95 : 1.04);
+
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = profile.type;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.linearRampToValueAtTime(tailFreq, t + profile.dur);
+
+      const vol =
+        key === 'narrator' ? 0.05 :
+        profile.type === 'sawtooth' ? 0.075 :
+        profile.type === 'square' ? 0.068 :
+        0.1;
+
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + profile.dur + 0.01);
+
+      if (profile.type === 'sawtooth' || profile.type === 'square') {
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.value = key === 'cody' ? 920 : 1650;
+        osc.connect(flt);
+        flt.connect(g);
+      } else {
+        osc.connect(g);
+      }
+      g.connect(dest);
+      osc.start(t);
+      osc.stop(t + profile.dur + 0.018);
+    }
+  }
+
   sfx(kind) {
     if (this.muted || this.sfxVolume <= 0) return;
     this.init();
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    const dest = this.sfxGain || this.master;
+
+    const trigVoice = (freq, startTime, dur, type, vol, endFreq = null, cutoff = 0) => {
+      const o = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, startTime);
+      if (endFreq !== null) {
+        o.frequency.exponentialRampToValueAtTime(Math.max(18, endFreq), startTime + dur);
+      }
+      gain.gain.setValueAtTime(0.001, startTime);
+      gain.gain.linearRampToValueAtTime(vol, startTime + Math.min(0.014, dur * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+      if (cutoff > 0) {
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.value = cutoff;
+        o.connect(f);
+        f.connect(gain);
+      } else {
+        o.connect(gain);
+      }
+      gain.connect(dest);
+      o.start(startTime);
+      o.stop(startTime + dur + 0.02);
+    };
+
+    if (kind === 'ultimate') {
+      // Heroic 6-note rising fanfare + energy blast
+      const notes = [523.25, 659.25, 783.99, 880.0, 987.77, 1046.5];
+      notes.forEach((hz, idx) => {
+        const nt = t + idx * 0.062;
+        const isLast = idx === notes.length - 1;
+        const dur = isLast ? 0.44 : 0.11;
+        trigVoice(hz, nt, dur, 'sawtooth', isLast ? 0.13 : 0.095, null, 3400);
+        trigVoice(hz * 0.5, nt, dur, 'triangle', isLast ? 0.12 : 0.075);
+      });
+      // Triumphant harmony chord + energy detonation blast
+      const blastT = t + 0.36;
+      trigVoice(783.99, blastT, 0.42, 'triangle', 0.1);
+      trigVoice(195, blastT, 0.48, 'sine', 0.32, 34);
+      this.trigNoiseBurst(blastT, 0.42, 1650, 0.24);
+      return;
+    }
+
+    if (kind === 'collect') {
+      // Sparkling double-chime for golden bones / family photos
+      trigVoice(987.77, t, 0.19, 'sine', 0.16);
+      trigVoice(1975.53, t, 0.13, 'triangle', 0.065);
+      trigVoice(1318.51, t + 0.075, 0.28, 'sine', 0.18);
+      trigVoice(2637.02, t + 0.075, 0.2, 'triangle', 0.075);
+      return;
+    }
+
+    if (kind === 'boss_intro') {
+      // Dramatic low brass horn + heavy cinematic impact
+      const hornDur = 0.85;
+      [65.41, 65.95, 98.0].forEach((hz, idx) => {
+        const o = this.ctx.createOscillator();
+        const f = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(hz, t);
+        f.type = 'lowpass';
+        f.frequency.setValueAtTime(220, t);
+        f.frequency.exponentialRampToValueAtTime(1150, t + 0.18);
+        f.frequency.exponentialRampToValueAtTime(360, t + hornDur);
+        const v = idx === 2 ? 0.09 : 0.13;
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(v, t + 0.05);
+        gain.gain.setValueAtTime(v * 0.85, t + 0.42);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + hornDur);
+        o.connect(f);
+        f.connect(gain);
+        gain.connect(dest);
+        o.start(t);
+        o.stop(t + hornDur + 0.03);
+      });
+      trigVoice(145, t, 0.48, 'sine', 0.34, 28);
+      this.trigNoiseBurst(t, 0.36, 640, 0.25);
+      return;
+    }
+
+    if (kind === 'car_boom') {
+      // Deep fiery car detonation + secondary crackle
+      trigVoice(132, t, 0.56, 'sine', 0.36, 24);
+      trigVoice(96, t, 0.36, 'sawtooth', 0.18, 28, 480);
+      this.trigNoiseBurst(t, 0.52, 520, 0.3);
+      this.trigNoiseBurst(t + 0.055, 0.34, 1700, 0.16);
+      return;
+    }
+
+    if (kind === 'buy') {
+      // Crisp arcade upgrade chime
+      const chord = [659.25, 830.61, 987.77, 1318.51];
+      chord.forEach((hz, idx) => {
+        const nt = t + idx * 0.048;
+        const isLast = idx === chord.length - 1;
+        trigVoice(hz, nt, isLast ? 0.26 : 0.1, 'triangle', isLast ? 0.18 : 0.13);
+        trigVoice(hz, nt, 0.04, 'square', 0.045, null, 2800);
+      });
+      return;
+    }
+
+    if (kind === 'revive') {
+      // Warm rising harp chime
+      const harp = [261.63, 329.63, 392.0, 493.88, 587.33, 659.25, 783.99, 1046.5];
+      harp.forEach((hz, idx) => {
+        const nt = t + idx * 0.046;
+        trigVoice(hz, nt, 0.38, 'triangle', 0.12);
+        trigVoice(hz * 2, nt, 0.22, 'sine', 0.045);
+      });
+      return;
+    }
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.connect(g);
-    g.connect(this.sfxGain || this.master);
+    g.connect(dest);
 
     if (kind === 'jump') {
       osc.type = 'sine';

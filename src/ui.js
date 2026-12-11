@@ -2,12 +2,22 @@ import {
   HEROES,
   SAGAS,
   LEVEL_CONFIGS,
+  DIFFICULTY_MODES,
+  UPGRADES,
+  HERO_SKINS,
   getHeroById,
+  getSagaById,
+  getLevelConfig,
   loadProgress,
   saveProgress,
-  resetProgress,
   getTotalStars,
-  isLevelUnlocked
+  getSpentStars,
+  getAvailableStars,
+  getTotalCollectibles,
+  isSkinUnlocked,
+  getHeroSkin,
+  isLevelUnlocked,
+  resetProgress
 } from './levels.js';
 import { audio } from './audio.js';
 import {
@@ -26,10 +36,17 @@ import {
   exportStandaloneHtml
 } from './assets.js';
 import { COMIC_ISSUES, comicState, openComicIssue, showRadioBanter } from './comic.js';
-import { gamepadState, initGamepad, rumbleGamepad } from './gamepad.js';
+import {
+  gamepadState,
+  initGamepad,
+  rumbleGamepad,
+  getLastInputDevice,
+  setInputDevice
+} from './gamepad.js';
 import {
   engineState,
   player,
+  player2,
   keys,
   getPlayerRect,
   getPickupRect,
@@ -42,6 +59,7 @@ import {
   launchSpecificLevel,
   openComicGallery,
   openComicTransition,
+  openVictoryEpilogue,
   advanceComicPanel,
   prevComicPanel,
   launchFromComic,
@@ -51,19 +69,175 @@ import {
   restartCurrentLevel,
   returnToMenu,
   triggerJump,
+  releaseJump,
   triggerAttack,
   triggerSpecial,
+  triggerUltimate,
+  triggerP2Jump,
+  triggerP2JumpRelease,
+  triggerP2Attack,
+  triggerP2Special,
   swapHero,
-  setEngineSettings
+  setEngineSettings,
+  startBossRush,
+  startEndlessSurvival,
+  getHudSnapshot,
+  applySavedUpgradesAndSettings
 } from './engine.js';
 
 /* =========================================================================
-   SYNCHRONOUS UI BINDINGS, ASSET MODAL & INPUT CONTROLS
+   CONSTANTS, CACHED SAVE STATE & FORMATTERS
    ========================================================================= */
-let activeAssetTab = 'Comics';
+const DEFAULT_KEYBINDS = {
+  jump: 'Space',
+  attack: 'KeyJ',
+  special: 'KeyE',
+  swap: 'KeyQ',
+  ultimate: 'KeyF'
+};
 
+const KEYBIND_ACTIONS = [
+  { id: 'jump', label: 'Jump' },
+  { id: 'attack', label: 'Attack' },
+  { id: 'special', label: 'Special' },
+  { id: 'swap', label: 'Swap' },
+  { id: 'ultimate', label: 'Ultimate' }
+];
+
+const DIFFICULTY_ORDER = ['kid', 'family', 'heroic', 'nightmare'];
+
+let activeAssetTab = 'Comics';
+let cachedSave = loadProgress();
+let activeInputDevice = 'keyboard';
+let rebindingAction = null;
+let currentScorecardSummary = null;
+let deferredInstallPrompt = null;
+
+function refreshCachedSave(nextSave = null) {
+  cachedSave = nextSave || loadProgress();
+  return cachedSave;
+}
+
+function getKeybinds(save = cachedSave) {
+  return { ...DEFAULT_KEYBINDS, ...(save?.settings?.keybinds || {}) };
+}
+
+function formatKeyCode(code) {
+  if (!code) return '?';
+  if (code === 'Space') return 'SPACE';
+  if (code === 'Tab') return 'TAB';
+  if (code === 'Enter') return 'ENTER';
+  if (code === 'Escape') return 'ESC';
+  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'SHIFT';
+  if (code === 'ControlLeft' || code === 'ControlRight') return 'CTRL';
+  if (code === 'AltLeft' || code === 'AltRight') return 'ALT';
+  if (code === 'ArrowUp') return '↑';
+  if (code === 'ArrowDown') return '↓';
+  if (code === 'ArrowLeft') return '←';
+  if (code === 'ArrowRight') return '→';
+  if (code === 'Slash') return '/';
+  if (code === 'Period') return '.';
+  if (code === 'Comma') return ',';
+  return String(code).replace(/^Key|^Digit|^Numpad/, '').toUpperCase();
+}
+
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+/* =========================================================================
+   AUTO-DETECTING INPUT PROMPTS (#20)
+   ========================================================================= */
+function getSwapBadgeText() {
+  if (activeInputDevice === 'xbox') return 'LB·RB ⇄';
+  if (activeInputDevice === 'touch') return '⇄';
+  return `${formatKeyCode(getKeybinds().swap)} ⇄`;
+}
+
+function getUltHintText() {
+  if (activeInputDevice === 'xbox') return 'Y';
+  if (activeInputDevice === 'touch') return 'TAP';
+  return formatKeyCode(getKeybinds().ultimate);
+}
+
+function updateDynamicInputPrompts() {
+  const kb = getKeybinds();
+  const cycleBtn = document.getElementById('btn-hud-tag-next');
+  if (cycleBtn) {
+    cycleBtn.textContent = getSwapBadgeText();
+  }
+  const ultHint = document.getElementById('hud-ult-hint');
+  if (ultHint) {
+    ultHint.textContent = getUltHintText();
+  }
+
+  const legendEl = document.getElementById('menu-key-legend');
+  if (legendEl) {
+    if (activeInputDevice === 'xbox') {
+      legendEl.innerHTML =
+        `<span class="gamepad-legend">🎮 XBOX: <kbd>LS</kbd>/<kbd>D-PAD</kbd> HERO • <kbd>LB</kbd>/<kbd>RB</kbd> SAGA • <kbd>A</kbd> START • <kbd>Y</kbd> MISSIONS • <kbd>X</kbd> COMICS &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK • <kbd>B</kbd> SPECIAL • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
+    } else if (activeInputDevice === 'touch') {
+      legendEl.innerHTML =
+        `📱 TOUCH: TAP HERO CARDS TO SELECT • TAP <kbd>▶ START MISSION</kbd> • IN-GAME: USE ON-SCREEN CONTROLS + <kbd>⇄</kbd> SWAP + <kbd>🔥</kbd> ULTIMATE`;
+    } else {
+      legendEl.innerHTML =
+        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd> ATK • <kbd>${formatKeyCode(kb.special)}</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
+        `<span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK • <kbd>B</kbd> SPEC • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
+    }
+  }
+
+  const pauseHint = document.getElementById('pause-controls-hint');
+  if (pauseHint) {
+    if (activeInputDevice === 'xbox') {
+      pauseHint.textContent = '🎮 D-Pad Navigate • A Select • B / Menu Resume • Y Restart';
+    } else if (activeInputDevice === 'touch') {
+      pauseHint.textContent = 'Tap any option to continue';
+    } else {
+      pauseHint.textContent = '↑↓ Navigate • Enter Select • Esc Resume';
+    }
+  }
+
+  const scHint = document.getElementById('sc-footer-hint');
+  if (scHint) {
+    if (activeInputDevice === 'xbox') {
+      scHint.textContent = '🎮 D-Pad / LS Select • A Confirm • B Main Menu';
+    } else if (activeInputDevice === 'touch') {
+      scHint.textContent = 'Tap a button to continue';
+    } else {
+      scHint.textContent = '← → Select • Enter Confirm • Esc Main Menu';
+    }
+  }
+
+  const spotTip = document.querySelector('#spotlight-card .spot-tip');
+  if (spotTip) {
+    if (activeInputDevice === 'xbox') {
+      spotTip.innerHTML = '⇄ Tag-Team: swap heroes mid-level with <b>LB</b> / <b>RB</b> • <b>Y</b> for Family Ultimate!';
+    } else if (activeInputDevice === 'touch') {
+      spotTip.innerHTML = '⇄ Tag-Team: tap <b>⇄</b> or portraits mid-level to swap • tap <b>🔥</b> at 100% OD!';
+    } else {
+      spotTip.innerHTML = `⇄ Tag-Team: swap mid-level with <b>${formatKeyCode(kb.swap)}</b> / <b>Tab</b> / <b>1–6</b> • <b>${formatKeyCode(kb.ultimate)}</b> for Ultimate!`;
+    }
+  }
+}
+
+function applyInputDeviceUI(device) {
+  const next = device === 'xbox' || device === 'touch' ? device : 'keyboard';
+  activeInputDevice = next;
+  document.body.dataset.input = next;
+  updateDynamicInputPrompts();
+}
+
+/* =========================================================================
+   HUD RENDERING: REACTIVE PORTRAIT (#14), ULTIMATE (#3), COLLECTIBLES (#4),
+   P2 CO-OP PILL (#2), TAG-TEAM SWAP STRIP
+   ========================================================================= */
 let lastTagStripHeroId = null;
 let lastTagStripPortraitsReady = false;
+let lastHudAvatarSig = '';
+let lastHudMood = 'normal';
 
 function renderHudTagStrip() {
   const strip = document.getElementById('hud-tag-strip');
@@ -76,7 +250,7 @@ function renderHudTagStrip() {
     const curIdx = Math.max(0, HEROES.findIndex(h => h.id === activeId));
     const nextHero = HEROES[(curIdx + 1) % HEROES.length];
     const nextPortrait = getHeroPortrait(nextHero.id);
-    swapTouch.title = `Swap to ${nextHero.name} (Q / Tab)`;
+    swapTouch.title = `Swap to ${nextHero.name} (${getSwapBadgeText()})`;
     swapTouch.innerHTML = `${nextPortrait ? `<img class="t-swap-next-img" src="${nextPortrait}" alt="${nextHero.name}" />` : ''}<span class="t-swap-glyph">⇄</span>`;
   }
 
@@ -102,7 +276,7 @@ function renderHudTagStrip() {
     `;
   }).join('');
 
-  strip.innerHTML = `${buttonsHtml}<button type="button" class="tag-cycle-btn" id="btn-hud-tag-next" title="Next Hero (Q / Tab)">Q ⇄</button>`;
+  strip.innerHTML = `${buttonsHtml}<button type="button" class="tag-cycle-btn" id="btn-hud-tag-next" title="Next Hero">${getSwapBadgeText()}</button>`;
 
   strip.querySelectorAll('.tag-mini-btn').forEach(btn => {
     btn.addEventListener('click', e => {
@@ -120,42 +294,159 @@ function renderHudTagStrip() {
 }
 
 function updateHUD() {
+  const snap = typeof getHudSnapshot === 'function' ? getHudSnapshot() : null;
   const cfg = LEVEL_CONFIGS[engineState.currentLevelIdx] || LEVEL_CONFIGS[0];
-  const hero = getHeroById(engineState.selectedHeroId);
+  const heroId = snap?.heroId || engineState.selectedHeroId;
+  const hero = getHeroById(heroId);
+  const skin = getHeroSkin(hero.id, cachedSave);
+  const portrait = getHeroPortrait(hero.id);
+
+  // Reactive Hero Portrait (#14)
+  const avatarEl = document.getElementById('hud-hero-avatar');
+  if (avatarEl) {
+    const avatarSig = `${hero.id}|${skin?.id || 'default'}|${Boolean(portrait)}`;
+    if (avatarSig !== lastHudAvatarSig) {
+      lastHudAvatarSig = avatarSig;
+      avatarEl.style.setProperty('--hero-color', hero.color);
+      const filterStyle = skin?.filter ? ` style="filter:${skin.filter};"` : '';
+      avatarEl.innerHTML = portrait
+        ? `<img src="${portrait}" alt="${hero.name}"${filterStyle} />`
+        : hero.icon;
+    }
+    const mood = snap?.mood || 'normal';
+    if (mood !== lastHudMood) {
+      avatarEl.classList.remove('mood-normal', 'mood-combo', 'mood-hurt', 'mood-overdrive', 'mood-lowhp');
+      avatarEl.classList.add(`mood-${mood}`);
+      lastHudMood = mood;
+    }
+  }
+
   const heroEl = document.getElementById('hud-hero');
   const hpFill = document.getElementById('hp-fill');
   const hpText = document.getElementById('hp-text');
   const odFill = document.getElementById('od-fill');
   const stageEl = document.getElementById('hud-stage');
   const scoreEl = document.getElementById('hud-score');
+  const collectEl = document.getElementById('hud-collectibles');
+  const ultBtn = document.getElementById('btn-hud-ult');
+  const touchUlt = document.getElementById('t-ult');
+  const p2Pill = document.getElementById('hud-p2-pill');
 
-  if (heroEl) heroEl.textContent = `${hero.icon} ${hero.name.toUpperCase()}`;
-  if (hpFill) hpFill.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
-  if (hpText) hpText.textContent = `${Math.ceil(player.hp)}`;
-  if (odFill) odFill.style.width = `${player.odActive ? 100 : player.od}%`;
-  if (stageEl) stageEl.textContent = `SAGA ${cfg.saga} • LV ${cfg.lv}/20`;
-  if (scoreEl) scoreEl.textContent = `SCORE ${engineState.score}`;
+  const hpVal = snap ? snap.hp : player.hp;
+  const maxHpVal = Math.max(1, snap ? snap.maxHp : player.maxHp);
+  const odVal = snap ? snap.od : player.odActive ? 100 : player.od;
+  const ultReady = Boolean(snap ? snap.ultReady : player.od >= 100 && !player.odActive);
+  const mode = snap?.mode || 'campaign';
+
+  if (heroEl) heroEl.textContent = `${hero.name.toUpperCase()}`;
+  if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, (hpVal / maxHpVal) * 100))}%`;
+  if (hpText) hpText.textContent = `${Math.ceil(Math.max(0, hpVal))}`;
+  if (odFill) odFill.style.width = `${Math.max(0, Math.min(100, odVal))}%`;
+
+  if (ultBtn) {
+    ultBtn.classList.toggle('ready', ultReady);
+    ultBtn.disabled = !ultReady;
+  }
+  if (touchUlt) {
+    touchUlt.classList.toggle('hidden', !ultReady);
+  }
+
+  if (stageEl) {
+    stageEl.textContent = snap?.stageText || `SAGA ${cfg.saga} • LV ${cfg.lv}/20`;
+  }
+  if (scoreEl) {
+    scoreEl.textContent = `SCORE ${snap ? snap.score : engineState.score}`;
+  }
+
+  // Hidden Collectibles Counter (#4)
+  if (collectEl) {
+    const showCollect = mode === 'campaign';
+    collectEl.classList.toggle('hidden', !showCollect);
+    if (showCollect) {
+      const found = snap?.collectiblesFound ?? 0;
+      collectEl.textContent = `🦴 ${found}/3`;
+      collectEl.classList.toggle('all-found', found >= 3);
+    }
+  }
+
+  // 2P Co-Op HUD Pill (#2)
+  if (p2Pill) {
+    const p2 = snap?.p2;
+    const p2Active = Boolean(p2 && p2.active);
+    p2Pill.classList.toggle('hidden', !p2Active);
+    if (p2Active) {
+      const p2Hero = getHeroById(p2.heroId || cachedSave.settings?.p2HeroId || 'shep');
+      const p2NameEl = document.getElementById('hud-p2-hero');
+      const p2Fill = document.getElementById('p2-hp-fill');
+      const p2Txt = document.getElementById('p2-hp-text');
+      const p2Max = Math.max(1, p2.maxHp || 100);
+      const p2Hp = Math.max(0, p2.hp || 0);
+      p2Pill.classList.toggle('downed', Boolean(p2.downed));
+      if (p2NameEl) p2NameEl.textContent = `${p2Hero.icon} ${p2Hero.name.toUpperCase()}`;
+      if (p2Fill) p2Fill.style.width = `${Math.min(100, (p2Hp / p2Max) * 100)}%`;
+      if (p2Txt) p2Txt.textContent = p2.downed ? 'REVIVE!' : `${Math.ceil(p2Hp)}`;
+    }
+  }
+
   renderHudTagStrip();
 }
 
+/* =========================================================================
+   SAVE STATUS, MODE BUTTONS (#12) & UPGRADE BENCH BUTTON (#9)
+   ========================================================================= */
 function updateSaveUI() {
-  const save = loadProgress();
+  const save = refreshCachedSave();
   const totalStars = getTotalStars(save);
+  const availStars = getAvailableStars(save);
+  const totalCollect = getTotalCollectibles(save);
   const statusEl = document.getElementById('save-progress-status');
   const contBtn = document.getElementById('btn-continue-game');
   const resetBtn = document.getElementById('btn-reset-save');
   const missionsBtn = document.getElementById('btn-open-missions');
+  const upgradesBtn = document.getElementById('btn-open-upgrades');
+  const pauseUpgradesBtn = document.getElementById('btn-pause-upgrades');
+  const bossRushBtn = document.getElementById('btn-boss-rush');
+  const endlessBtn = document.getElementById('btn-endless');
+
   const hasProgress = save.highestLevel > 1 || save.bestScore > 0 || save.completedGame || totalStars > 0;
+  const modesUnlocked = Boolean(save.completedGame || save.settings?.unlockAll);
 
   if (missionsBtn) {
     missionsBtn.textContent = `🗺️ Missions (★ ${totalStars}/60)`;
   }
+  if (upgradesBtn) {
+    upgradesBtn.textContent = availStars > 0 ? `⚡ Upgrades (★ ${availStars})` : '⚡ Upgrades';
+  }
+  if (pauseUpgradesBtn) {
+    pauseUpgradesBtn.textContent = availStars > 0 ? `⚡ Family Upgrade Bench (★ ${availStars})` : '⚡ Family Upgrade Bench';
+  }
+
+  if (bossRushBtn) {
+    bossRushBtn.classList.toggle('locked', !modesUnlocked);
+    bossRushBtn.textContent = modesUnlocked ? '👑 Boss Rush' : '🔒 Boss Rush';
+    bossRushBtn.title = !modesUnlocked
+      ? 'Locked — clear Level 20 (or enable Family Mode in Settings) to unlock Boss Rush!'
+      : save.bossRushBestTime != null
+      ? `Boss Rush — Best Time: ${formatTime(save.bossRushBestTime)}`
+      : 'Fight all 4 Saga Bosses back-to-back on one health pool!';
+  }
+
+  if (endlessBtn) {
+    endlessBtn.classList.toggle('locked', !modesUnlocked);
+    endlessBtn.textContent = modesUnlocked ? '♾️ Endless' : '🔒 Endless';
+    endlessBtn.title = !modesUnlocked
+      ? 'Locked — clear Level 20 (or enable Family Mode in Settings) to unlock Endless Survival!'
+      : save.endlessBestWave > 0
+      ? `Endless Survival — Best Wave ${save.endlessBestWave} • Best Score ${save.endlessBestScore || 0}`
+      : 'Survive endless escalating waves on Maple Street!';
+  }
 
   if (statusEl) {
-    const unlockedTag = save.settings?.unlockAll ? '🔓 Family Mode' : `Unlocked Lv ${save.highestLevel}/20`;
+    const diff = DIFFICULTY_MODES[save.settings?.difficulty || 'family'] || DIFFICULTY_MODES.family;
+    const unlockedTag = save.settings?.unlockAll ? '🔓 Family Mode' : `Lv ${save.highestLevel}/20`;
     statusEl.textContent = hasProgress
-      ? `💾 ${unlockedTag} • ★ ${totalStars}/60 • Best Score ${save.bestScore}${save.completedGame ? ' • 🏆 Completed!' : ''}`
-      : '💾 Progress, stars & settings save automatically on this device.';
+      ? `💾 ${unlockedTag} • ★ ${totalStars}/60 • 🦴 ${totalCollect}/60 • ${diff.icon} ${diff.name}${save.settings?.coopEnabled ? ' • 👥 2P' : ''}${save.completedGame ? ' • 🏆 Complete!' : ''}`
+      : `💾 ${diff.icon} ${diff.name}${save.settings?.coopEnabled ? ' • 👥 2P Co-Op' : ''} • Progress & stars save automatically.`;
   }
   if (contBtn) {
     contBtn.classList.toggle('hidden', !hasProgress);
@@ -168,6 +459,344 @@ function updateSaveUI() {
   }
 }
 
+/* =========================================================================
+   STAR-POWERED FAMILY UPGRADE BENCH MODAL (#9)
+   ========================================================================= */
+let upgradesFocusIdx = 0;
+
+function renderUpgradesModal() {
+  const save = refreshCachedSave();
+  const totalStars = getTotalStars(save);
+  const availStars = getAvailableStars(save);
+  const upgradesState = save.upgrades || {};
+
+  const availPill = document.getElementById('upgrades-star-avail');
+  const grid = document.getElementById('upgrades-grid');
+  if (availPill) {
+    availPill.textContent = `★ ${availStars} available (${totalStars}/60 earned)`;
+  }
+  if (!grid) return;
+
+  grid.innerHTML = UPGRADES.map(upg => {
+    const tier = Math.max(0, Math.min(3, Number(upgradesState[upg.id]) || 0));
+    const isMaxed = tier >= 3;
+    const cost = isMaxed ? 0 : upg.costs[tier];
+    const canBuy = !isMaxed && availStars >= cost;
+    const pipsHtml = [0, 1, 2]
+      .map(i => `<span class="upgrade-pip ${i < tier ? 'lit' : ''}"></span>`)
+      .join('');
+    const btnClass = isMaxed ? 'is-maxed' : canBuy ? 'can-buy' : 'cant-buy';
+    const btnText = isMaxed ? '✅ MAXED' : `Buy (★ ${cost})`;
+
+    return `
+      <div class="upgrade-card ${isMaxed ? 'maxed' : ''}" data-upgrade-id="${upg.id}">
+        <div>
+          <div class="upgrade-card-top">
+            <div class="upgrade-icon">${upg.icon}</div>
+            <div>
+              <div class="upgrade-title">${upg.name}</div>
+              <div class="upgrade-perk">${upg.perTierLabel}</div>
+            </div>
+          </div>
+          <p class="upgrade-desc" style="margin-top:8px;">${upg.desc}</p>
+        </div>
+        <div class="upgrade-footer">
+          <div class="upgrade-pips" aria-label="Tier ${tier} of 3">
+            ${pipsHtml}
+            <span class="upgrade-tier-text">T${tier}/3</span>
+          </div>
+          <button
+            type="button"
+            class="upgrade-buy-btn ${btnClass}"
+            data-buy-upgrade="${upg.id}"
+            ${isMaxed ? 'disabled' : ''}
+          >${btnText}</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('[data-buy-upgrade]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.buyUpgrade;
+      const curSave = refreshCachedSave();
+      const upg = UPGRADES.find(u => u.id === id);
+      if (!upg) return;
+      const tier = Math.max(0, Math.min(3, Number(curSave.upgrades?.[id]) || 0));
+      if (tier >= 3) return;
+      const cost = upg.costs[tier];
+      if (getAvailableStars(curSave) < cost) {
+        audio.sfx('hit');
+        return;
+      }
+      const nextSave = saveProgress({
+        upgrades: { ...(curSave.upgrades || {}), [id]: tier + 1 }
+      });
+      refreshCachedSave(nextSave);
+      audio.sfx('buy');
+      applySavedUpgradesAndSettings(nextSave);
+      renderUpgradesModal();
+      updateSaveUI();
+      if (engineState.gameState === 'menu') {
+        renderSpotlight(true);
+      } else {
+        updateHUD();
+      }
+      applyUpgradesFocus();
+    });
+  });
+}
+
+function applyUpgradesFocus() {
+  const btns = Array.from(document.querySelectorAll('#upgrades-grid .upgrade-buy-btn'));
+  clearGamepadFocus('#upgrades-overlay');
+  if (!btns.length) return;
+  upgradesFocusIdx = ((upgradesFocusIdx % btns.length) + btns.length) % btns.length;
+  const el = btns[upgradesFocusIdx];
+  el.classList.add('gp-focus');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function openUpgradesModal() {
+  renderUpgradesModal();
+  const modal = document.getElementById('upgrades-overlay');
+  if (modal) modal.classList.remove('hidden');
+  upgradesFocusIdx = 0;
+  if (activeInputDevice === 'xbox') applyUpgradesFocus();
+  audio.sfx('page');
+}
+
+function closeUpgradesModal() {
+  const modal = document.getElementById('upgrades-overlay');
+  if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#upgrades-overlay');
+}
+
+/* =========================================================================
+   COMIC-COVER VICTORY & DEFEAT SCORECARD MODAL (#16)
+   ========================================================================= */
+let scorecardFocusIdx = 0;
+
+function getScorecardButtons() {
+  return Array.from(document.querySelectorAll('#sc-actions .sc-btn')).filter(
+    b => !b.classList.contains('hidden')
+  );
+}
+
+function applyScorecardFocus() {
+  const btns = getScorecardButtons();
+  clearGamepadFocus('#scorecard-overlay');
+  if (!btns.length) return;
+  scorecardFocusIdx = ((scorecardFocusIdx % btns.length) + btns.length) % btns.length;
+  btns[scorecardFocusIdx].classList.add('gp-focus');
+}
+
+function closeScorecard() {
+  const el = document.getElementById('scorecard-overlay');
+  if (el) el.classList.add('hidden');
+  clearGamepadFocus('#scorecard-overlay');
+}
+
+function openScorecard(summary = {}, isDefeat = false) {
+  currentScorecardSummary = { ...summary, isDefeat };
+  const save = refreshCachedSave();
+  updateSaveUI();
+
+  const overlay = document.getElementById('scorecard-overlay');
+  const cover = document.getElementById('scorecard-cover');
+  const issueTag = document.getElementById('sc-issue-tag');
+  const diffBadge = document.getElementById('sc-diff-badge');
+  const portraitEl = document.getElementById('sc-hero-portrait');
+  const kickerEl = document.getElementById('sc-kicker');
+  const headlineEl = document.getElementById('sc-headline');
+  const subEl = document.getElementById('sc-stage-sub');
+  const starsRow = document.getElementById('sc-stars-row');
+  const recordEl = document.getElementById('sc-record-banner');
+  const statsGrid = document.getElementById('sc-stats-grid');
+  const nextBtn = document.getElementById('btn-sc-next');
+  const replayBtn = document.getElementById('btn-sc-replay');
+
+  const mode = summary.mode || 'campaign';
+  const sagaObj = getSagaById(summary.saga || 1);
+  const diffKey = summary.difficulty || save.settings?.difficulty || 'family';
+  const diffObj = DIFFICULTY_MODES[diffKey] || DIFFICULTY_MODES.family;
+  const hero = getHeroById(engineState.selectedHeroId);
+  const skin = getHeroSkin(hero.id, save);
+  const portrait = getHeroPortrait(hero.id);
+
+  if (cover) {
+    cover.classList.toggle('is-defeat', Boolean(isDefeat));
+    cover.style.setProperty('--saga-accent', isDefeat ? '#f43f5e' : sagaObj?.palette?.accent || '#4ade80');
+  }
+
+  if (issueTag) {
+    if (mode === 'boss_rush') issueTag.textContent = 'SPECIAL EDITION • BOSS RUSH';
+    else if (mode === 'endless') issueTag.textContent = 'SURVIVAL ISSUE • ENDLESS';
+    else issueTag.textContent = `SAGA ${sagaObj.id} • LV ${summary.lv || 1}/20`;
+  }
+
+  if (diffBadge) {
+    diffBadge.textContent = `${diffObj.icon} ${diffObj.name.toUpperCase()}`;
+  }
+
+  if (portraitEl) {
+    const filterStyle = skin?.filter ? ` style="filter:${skin.filter};"` : '';
+    portraitEl.innerHTML = portrait
+      ? `<img src="${portrait}" alt="${hero.name}"${filterStyle} />`
+      : hero.icon;
+  }
+
+  if (kickerEl) {
+    if (mode === 'boss_rush') kickerEl.textContent = isDefeat ? 'BOSS RUSH HALTED' : 'ALL 4 BOSSES DEFEATED!';
+    else if (mode === 'endless') kickerEl.textContent = 'MAPLE STREET LAST STAND';
+    else if (summary.isGameWin) kickerEl.textContent = 'CAMPAIGN FINALE COMPLETE!';
+    else kickerEl.textContent = isDefeat ? 'SQUAD OVERWHELMED' : 'MISSION ACCOMPLISHED!';
+  }
+
+  if (headlineEl) {
+    if (mode === 'boss_rush') headlineEl.textContent = isDefeat ? 'BOSS RUSH OVER' : 'BOSS RUSH VICTORY!';
+    else if (mode === 'endless') headlineEl.textContent = `WAVE ${summary.endlessWave || 1} REACHED!`;
+    else if (summary.isGameWin) headlineEl.textContent = 'FAMILY SAVED!';
+    else headlineEl.textContent = isDefeat ? 'MISSION FAILED' : 'STAGE CLEAR!';
+  }
+
+  if (subEl) {
+    if (mode === 'boss_rush') subEl.textContent = `Hero: ${hero.name} • Clear Time ${formatTime(summary.bossRushTime ?? summary.timeSec)}`;
+    else if (mode === 'endless') subEl.textContent = `Hero: ${hero.name} • Endless Maple Street Survival`;
+    else subEl.textContent = `Lv ${summary.lv || 1}: ${summary.name || getLevelConfig(summary.lv || 1).name}`;
+  }
+
+  // Animated 1–3 Star Stamps (campaign victories)
+  if (starsRow) {
+    const showStars = mode === 'campaign' && !isDefeat;
+    starsRow.classList.toggle('hidden', !showStars);
+    if (showStars) {
+      const earned = Math.max(0, Math.min(3, Number(summary.stars) || 0));
+      starsRow.innerHTML = [1, 2, 3]
+        .map(n => `<span class="sc-star ${n <= earned ? 'lit' : ''}" data-star="${n}">★</span>`)
+        .join('');
+    }
+  }
+
+  // Record Banner
+  if (recordEl) {
+    let recText = '';
+    if (summary.isGameWin) {
+      recText = '🏆 CAMPAIGN COMPLETE — BOSS RUSH & ENDLESS UNLOCKED!';
+    } else if (mode === 'boss_rush' && !isDefeat) {
+      recText = `👑 BOSS RUSH CHAMPION • TIME ${formatTime(summary.bossRushTime ?? summary.timeSec)}`;
+    } else if (mode === 'endless' && (summary.endlessWave || 0) >= (save.endlessBestWave || 0) && (summary.endlessWave || 0) > 0) {
+      recText = `♾️ NEW ENDLESS RECORD: WAVE ${summary.endlessWave}!`;
+    } else if (mode === 'campaign' && !isDefeat && (summary.collectiblesFound || 0) >= 3) {
+      recText = '🦴 ALL 3 HIDDEN FAMILY SECRETS DISCOVERED!';
+    }
+    recordEl.textContent = recText;
+    recordEl.classList.toggle('hidden', !recText);
+  }
+
+  // Stats Grid
+  if (statsGrid) {
+    const scoreVal = summary.levelScore ?? summary.score ?? engineState.score ?? 0;
+    const clearTime = formatTime(mode === 'boss_rush' ? (summary.bossRushTime ?? summary.timeSec) : summary.timeSec);
+    const maxCombo = summary.maxCombo ?? 0;
+    const dmgTaken = Math.round(summary.damageTaken ?? 0);
+    const fifthLabel = mode === 'endless' ? 'WAVE REACHED' : mode === 'boss_rush' ? 'BOSSES' : 'SECRETS';
+    const fifthVal =
+      mode === 'endless'
+        ? `♾️ ${summary.endlessWave || 1}`
+        : mode === 'boss_rush'
+        ? (isDefeat ? 'DEFEAT' : '👑 4 / 4')
+        : `🦴 ${summary.collectiblesFound ?? 0} / 3`;
+
+    const boxes = [
+      { label: 'SCORE', val: `${scoreVal}`, accent: true },
+      { label: 'CLEAR TIME', val: clearTime, accent: false },
+      { label: 'MAX COMBO', val: `x${maxCombo}`, accent: maxCombo >= 5 },
+      { label: 'DAMAGE TAKEN', val: `${dmgTaken}`, accent: dmgTaken === 0 },
+      { label: fifthLabel, val: fifthVal, accent: (summary.collectiblesFound ?? 0) >= 3 },
+      { label: 'DIFFICULTY', val: `${diffObj.icon} ${diffObj.name}`, accent: false }
+    ];
+    statsGrid.innerHTML = boxes
+      .map(
+        b => `
+      <div class="sc-stat-box">
+        <div class="sc-stat-label">${b.label}</div>
+        <div class="sc-stat-val ${b.accent ? 'accent' : ''}">${b.val}</div>
+      </div>`
+      )
+      .join('');
+  }
+
+  // Action Buttons
+  if (nextBtn) {
+    const canAdvance = mode === 'campaign' && !isDefeat;
+    nextBtn.classList.toggle('hidden', !canAdvance);
+    if (canAdvance) {
+      if (summary.isGameWin || summary.lv === 20) {
+        nextBtn.textContent = '📖 Watch Epilogue';
+      } else if (summary.isSagaEnd) {
+        nextBtn.textContent = `📖 Saga ${summary.nextSaga || (summary.saga + 1)} Comic`;
+      } else {
+        nextBtn.textContent = `▶ Next Mission (Lv ${summary.nextLv || (summary.lv + 1)})`;
+      }
+    }
+  }
+  if (replayBtn) {
+    replayBtn.textContent =
+      mode === 'boss_rush'
+        ? '🔄 Retry Boss Rush'
+        : mode === 'endless'
+        ? '🔄 Retry Endless'
+        : '🔄 Replay';
+  }
+
+  if (overlay) overlay.classList.remove('hidden');
+  scorecardFocusIdx = 0;
+  applyScorecardFocus();
+  updateDynamicInputPrompts();
+}
+
+function handleScorecardNext() {
+  const s = currentScorecardSummary;
+  closeScorecard();
+  audio.setPaused(false);
+  if (!s) {
+    returnToMenu();
+    return;
+  }
+  if (s.isGameWin || s.lv === 20) {
+    openVictoryEpilogue();
+  } else if (s.isSagaEnd && s.nextSaga && s.nextLv) {
+    openComicTransition(s.nextSaga, s.nextLv);
+  } else if (s.nextLv) {
+    launchSpecificLevel(s.nextLv);
+  } else {
+    returnToMenu();
+  }
+}
+
+function handleScorecardReplay() {
+  const s = currentScorecardSummary;
+  closeScorecard();
+  audio.setPaused(false);
+  if (!s) {
+    restartCurrentLevel();
+    return;
+  }
+  if (s.mode === 'boss_rush') {
+    startBossRush();
+  } else if (s.mode === 'endless') {
+    startEndlessSurvival();
+  } else if (s.lv) {
+    launchSpecificLevel(s.lv);
+  } else {
+    restartCurrentLevel();
+  }
+}
+
+/* =========================================================================
+   20-LEVEL MISSION SELECT MAP MODAL
+   ========================================================================= */
 function getMissionBackdropUrl(bgKey) {
   const loaded = assets[bgKey];
   if (loaded?.img?.src) return loaded.img.src;
@@ -176,14 +805,16 @@ function getMissionBackdropUrl(bgKey) {
 }
 
 function renderMissionsModal() {
-  const save = loadProgress();
+  const save = refreshCachedSave();
   const levelStars = save.levelStars || {};
   const levelScores = save.levelScores || {};
+  const levelCollectibles = save.levelCollectibles || {};
   const totalStars = getTotalStars(save);
+  const totalCollect = getTotalCollectibles(save);
   const totalEl = document.getElementById('missions-star-total');
   const gridEl = document.getElementById('missions-grid');
 
-  if (totalEl) totalEl.textContent = `★ ${totalStars} / 60`;
+  if (totalEl) totalEl.textContent = `★ ${totalStars}/60 • 🦴 ${totalCollect}/60`;
   if (!gridEl) return;
 
   const activeLv = engineState.gameState === 'playing' || engineState.gameState === 'paused'
@@ -196,7 +827,6 @@ function renderMissionsModal() {
     const sagaMax = sagaLevels.length * 3;
     const accent = saga.palette?.accent || '#38bdf8';
 
-    // Track how many levels share a backdrop so each shows a unique panoramic slice
     const bgCounts = {};
     const bgSeen = {};
     sagaLevels.forEach(c => {
@@ -207,6 +837,7 @@ function renderMissionsModal() {
       const unlocked = isLevelUnlocked(cfg.lv, save);
       const earned = levelStars[cfg.lv] || 0;
       const best = levelScores[cfg.lv] || 0;
+      const foundBones = levelCollectibles[cfg.lv] || 0;
       const starsHtml = [1, 2, 3]
         .map(n => `<span class="${n <= earned ? 'star-lit' : 'star-dim'}">★</span>`)
         .join('');
@@ -239,6 +870,10 @@ function renderMissionsModal() {
         ? `Launch Level ${cfg.lv}: ${cfg.name}`
         : `Locked — clear Level ${cfg.lv - 1} to unlock (or enable Family Mode in Settings)`;
 
+      const metaParts = [];
+      if (best > 0) metaParts.push(`BEST ${best}`);
+      if (foundBones > 0) metaParts.push(`🦴 ${foundBones}/3`);
+
       return `
         <button class="${classes}" data-lv="${cfg.lv}" title="${title}" ${unlocked ? '' : 'aria-disabled="true"'}>
           ${bgHtml}
@@ -251,7 +886,7 @@ function renderMissionsModal() {
             <div class="mission-tile-bottom">
               <div class="mission-name">${cfg.name}</div>
               <div class="mission-stars" aria-label="${earned} of 3 stars">${starsHtml}</div>
-              ${best > 0 ? `<div class="mission-best">BEST ${best}</div>` : ''}
+              ${metaParts.length ? `<div class="mission-best">${metaParts.join(' • ')}</div>` : ''}
             </div>
           </div>
         </button>
@@ -276,6 +911,7 @@ function renderMissionsModal() {
         return;
       }
       const lv = Number(btn.dataset.lv);
+      closeMissionsModal();
       audio.sfx('page');
       launchSpecificLevel(lv);
     });
@@ -295,40 +931,134 @@ function closeMissionsModal() {
 }
 
 /* =========================================================================
-   SETTINGS (Music/SFX volume, Screen Shake, Haptics, Family Mode unlock)
+   SETTINGS (Difficulty #11, Audio, Checkpoints #8, 2P Co-Op #2, Keybinds #20)
    ========================================================================= */
-function applySettings(settings) {
+function applySettings(settings, fullSave = null) {
   audio.setMusicVolume(settings.musicVolume);
   audio.setSfxVolume(settings.sfxVolume);
   setEngineSettings(settings);
+  if (typeof applySavedUpgradesAndSettings === 'function') {
+    applySavedUpgradesAndSettings(fullSave || cachedSave);
+  }
+}
+
+function renderDifficultyPills(activeDiff) {
+  const wrap = document.getElementById('difficulty-pills');
+  const descEl = document.getElementById('difficulty-desc');
+  const labelEl = document.getElementById('set-difficulty-label');
+  const current = DIFFICULTY_MODES[activeDiff] || DIFFICULTY_MODES.family;
+
+  if (labelEl) labelEl.textContent = `${current.icon} ${current.name}`;
+  if (descEl) descEl.textContent = current.desc;
+  if (!wrap) return;
+
+  wrap.innerHTML = DIFFICULTY_ORDER.map(key => {
+    const m = DIFFICULTY_MODES[key];
+    return `
+      <button
+        type="button"
+        class="diff-pill ${key === current.id ? 'selected' : ''}"
+        data-difficulty="${key}"
+        title="${m.desc}"
+      >${m.icon} ${m.name}</button>
+    `;
+  }).join('');
+
+  wrap.querySelectorAll('.diff-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      updateSetting({ difficulty: btn.dataset.difficulty });
+      audio.sfx('page');
+    });
+  });
+}
+
+function renderP2HeroDropdown(selectedP2Id) {
+  const sel = document.getElementById('set-p2-hero');
+  if (!sel) return;
+  const p1Id = engineState.selectedHeroId;
+  let effectiveP2 = selectedP2Id || 'shep';
+  if (effectiveP2 === p1Id) {
+    const alt = HEROES.find(h => h.id !== p1Id);
+    if (alt) effectiveP2 = alt.id;
+  }
+  sel.innerHTML = HEROES.map(h => {
+    const isP1 = h.id === p1Id;
+    return `<option value="${h.id}" ${h.id === effectiveP2 ? 'selected' : ''} ${isP1 ? 'disabled' : ''}>${h.icon} ${h.name} (${h.role})${isP1 ? ' — P1 Active' : ''}</option>`;
+  }).join('');
+}
+
+function renderKeybindsUI(save = cachedSave) {
+  const grid = document.getElementById('keybind-grid');
+  if (!grid) return;
+  const kb = getKeybinds(save);
+  grid.innerHTML = KEYBIND_ACTIONS.map(act => {
+    const isListening = rebindingAction === act.id;
+    return `
+      <div class="keybind-item">
+        <span class="keybind-name">${act.label}</span>
+        <button
+          type="button"
+          class="keybind-btn ${isListening ? 'listening' : ''}"
+          data-rebind="${act.id}"
+          title="Click then press any key to rebind ${act.label}"
+        >${isListening ? 'PRESS KEY...' : formatKeyCode(kb[act.id])}</button>
+      </div>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('.keybind-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.rebind;
+      rebindingAction = rebindingAction === action ? null : action;
+      audio.sfx('page');
+      renderKeybindsUI();
+    });
+  });
 }
 
 function syncSettingsUI() {
-  const s = loadProgress().settings;
+  const save = refreshCachedSave();
+  const s = save.settings;
   const music = document.getElementById('set-music');
   const sfx = document.getElementById('set-sfx');
   const shake = document.getElementById('set-shake');
   const haptics = document.getElementById('set-haptics');
+  const checkpoint = document.getElementById('set-checkpoint');
+  const coop = document.getElementById('set-coop');
+  const p2Row = document.getElementById('set-p2-hero-row');
   const unlock = document.getElementById('set-unlock');
+
   if (music) music.value = Math.round(s.musicVolume * 100);
   if (sfx) sfx.value = Math.round(s.sfxVolume * 100);
-  if (shake) shake.checked = s.screenShake;
-  if (haptics) haptics.checked = s.haptics;
-  if (unlock) unlock.checked = s.unlockAll;
+  if (shake) shake.checked = Boolean(s.screenShake);
+  if (haptics) haptics.checked = Boolean(s.haptics);
+  if (checkpoint) checkpoint.checked = s.checkpointRespawn !== false;
+  if (coop) coop.checked = Boolean(s.coopEnabled);
+  if (p2Row) p2Row.style.opacity = s.coopEnabled ? '1' : '0.62';
+  if (unlock) unlock.checked = Boolean(s.unlockAll);
+
   const mv = document.getElementById('set-music-val');
   const sv = document.getElementById('set-sfx-val');
   if (mv) mv.textContent = `${Math.round(s.musicVolume * 100)}%`;
   if (sv) sv.textContent = `${Math.round(s.sfxVolume * 100)}%`;
+
+  renderDifficultyPills(s.difficulty || 'family');
+  renderP2HeroDropdown(s.p2HeroId || 'shep');
+  renderKeybindsUI(save);
 }
 
 function updateSetting(patch) {
   const next = saveProgress({ settings: patch });
-  applySettings(next.settings);
+  refreshCachedSave(next);
+  applySettings(next.settings, next);
   syncSettingsUI();
+  updateDynamicInputPrompts();
+  updateSaveUI();
   return next.settings;
 }
 
 function openSettings() {
+  rebindingAction = null;
   syncSettingsUI();
   const el = document.getElementById('settings-overlay');
   if (el) el.classList.remove('hidden');
@@ -336,6 +1066,7 @@ function openSettings() {
 }
 
 function closeSettings() {
+  rebindingAction = null;
   const el = document.getElementById('settings-overlay');
   if (el) el.classList.add('hidden');
   if (engineState.gameState === 'menu') buildMenuUI();
@@ -349,16 +1080,39 @@ function bindSettingsUI() {
     sfx.addEventListener('input', () => updateSetting({ sfxVolume: Number(sfx.value) / 100 }));
     sfx.addEventListener('change', () => audio.sfx('heal'));
   }
+
   const bindToggle = (id, key) => {
     const el = document.getElementById(id);
-    if (el) el.addEventListener('change', () => {
-      updateSetting({ [key]: el.checked });
-      audio.sfx('page');
-    });
+    if (el) {
+      el.addEventListener('change', () => {
+        updateSetting({ [key]: el.checked });
+        audio.sfx('page');
+      });
+    }
   };
   bindToggle('set-shake', 'screenShake');
   bindToggle('set-haptics', 'haptics');
+  bindToggle('set-checkpoint', 'checkpointRespawn');
+  bindToggle('set-coop', 'coopEnabled');
   bindToggle('set-unlock', 'unlockAll');
+
+  const p2Sel = document.getElementById('set-p2-hero');
+  if (p2Sel) {
+    p2Sel.addEventListener('change', () => {
+      updateSetting({ p2HeroId: p2Sel.value });
+      audio.sfx('heal');
+    });
+  }
+
+  const resetKbBtn = document.getElementById('btn-reset-keybinds');
+  if (resetKbBtn) {
+    resetKbBtn.addEventListener('click', () => {
+      rebindingAction = null;
+      updateSetting({ keybinds: { ...DEFAULT_KEYBINDS } });
+      audio.sfx('page');
+    });
+  }
+
   document.getElementById('btn-open-settings')?.addEventListener('click', openSettings);
   document.getElementById('btn-pause-settings')?.addEventListener('click', openSettings);
   document.getElementById('btn-close-settings')?.addEventListener('click', closeSettings);
@@ -371,19 +1125,18 @@ function bindSettingsUI() {
 }
 
 /* =========================================================================
-   AA "CHOOSE YOUR FAMILY HERO" SELECTION SCREEN
+   AA "CHOOSE YOUR FAMILY HERO" SELECTION SCREEN + SKIN PICKER (#10)
    ========================================================================= */
 let menuSelectedLevel = null;
 let spotlightRenderedFor = '';
 
-const STAT_RANGES = { hp: [80, 140], speed: [280, 390], jump: [600, 690] };
+const STAT_RANGES = { hp: [80, 155], speed: [280, 390], jump: [600, 690] };
 function statPct(key, v) {
   const [a, b] = STAT_RANGES[key];
   return Math.round(26 + Math.max(0, Math.min(1, (v - a) / (b - a))) * 74);
 }
 
 function ensureMenuSelectionValid(save) {
-  // Fall back to the furthest unlocked Saga if the selected one is locked
   const selSaga = SAGAS[engineState.selectedSagaId - 1] || SAGAS[0];
   if (!isLevelUnlocked(selSaga.startLevel, save)) {
     const open = SAGAS.filter(s => isLevelUnlocked(s.startLevel, save));
@@ -397,41 +1150,69 @@ function ensureMenuSelectionValid(save) {
 }
 
 function renderSpotlight(force = false) {
+  const save = refreshCachedSave();
   const hero = getHeroById(engineState.selectedHeroId);
   const saga = SAGAS[engineState.selectedSagaId - 1] || SAGAS[0];
   const cardArt = getHeroCardArt(hero.id);
   const portrait = getHeroPortrait(hero.id);
-  const sig = `${hero.id}|${saga.id}|${hasLoadedHeroArt(hero.id)}|${Boolean(cardArt)}`;
+  const skins = HERO_SKINS[hero.id] || [];
+  const activeSkin = getHeroSkin(hero.id, save);
+  const ironHeartTier = Number(save.upgrades?.iron_heart) || 0;
+
+  const sig = `${hero.id}|${saga.id}|${hasLoadedHeroArt(hero.id)}|${Boolean(cardArt)}|${activeSkin?.id}|${getTotalStars(save)}|${save.highestLevel}|${Boolean(save.settings?.unlockAll)}|${ironHeartTier}`;
   if (!force && sig === spotlightRenderedFor) return;
   spotlightRenderedFor = sig;
 
   const artEl = document.getElementById('spotlight-art');
   const cardEl = document.getElementById('spotlight-card');
   const startCfg = LEVEL_CONFIGS[saga.startLevel - 1];
-  // Resolve to an absolute URL: url() inside a CSS custom property resolves against the stylesheet (src/), not the page
   const bgRel = getMissionBackdropUrl(startCfg.bgKey);
   const bgUrl = bgRel ? new URL(bgRel, document.baseURI).href : '';
+  const filterCss = activeSkin?.filter ? `filter:${activeSkin.filter};` : '';
 
   if (artEl) {
     artEl.style.setProperty('--hero-color', hero.color);
     artEl.style.setProperty('--spot-bg', bgUrl ? `url('${bgUrl}')` : 'none');
     artEl.innerHTML = `
       <div class="spot-watermark">${hero.name.toUpperCase()}</div>
-      ${cardArt ? `<img class="spot-hero is-card" src="${cardArt}" alt="${hero.name} comic portrait" />` : ''}
+      ${activeSkin ? `<div class="spot-skin-badge">${activeSkin.badge || '✨'} ${activeSkin.name.toUpperCase()}</div>` : ''}
+      ${cardArt ? `<img class="spot-hero is-card" src="${cardArt}" alt="${hero.name} comic portrait" style="${filterCss}" />` : ''}
       <div class="spot-saga-tag">SAGA ${saga.id} • ${saga.title.toUpperCase()}</div>
     `;
   }
 
   if (cardEl) {
     cardEl.style.setProperty('--hero-color', hero.color);
+    const boostedHp = hero.hp + ironHeartTier * 15;
     const stats = [
-      { key: 'hp', label: 'HP', value: hero.hp },
+      { key: 'hp', label: 'HP', value: boostedHp },
       { key: 'speed', label: 'SPEED', value: hero.speed },
       { key: 'jump', label: 'JUMP', value: hero.jump }
     ];
+
+    const skinPillsHtml = skins
+      .map(sk => {
+        const unlocked = isSkinUnlocked(hero.id, sk.id, save);
+        const isSel = activeSkin && sk.id === activeSkin.id;
+        return `
+          <button
+            type="button"
+            class="skin-pill ${isSel ? 'selected' : ''} ${unlocked ? '' : 'locked'}"
+            data-skin-id="${sk.id}"
+            title="${unlocked ? `Equip ${sk.name}` : `Locked — ${sk.unlockDesc}`}"
+            ${unlocked ? '' : 'aria-disabled="true"'}
+          >
+            <span>${unlocked ? (sk.badge || '✨') : '🔒'}</span>
+            <span>${sk.name}</span>
+            ${unlocked ? '' : `<span class="skin-req">${sk.unlockDesc}</span>`}
+          </button>
+        `;
+      })
+      .join('');
+
     cardEl.innerHTML = `
       <div class="spot-head">
-        <div class="spot-avatar">${portrait ? `<img src="${portrait}" alt="${hero.name}" />` : ''}</div>
+        <div class="spot-avatar">${portrait ? `<img src="${portrait}" alt="${hero.name}" style="${filterCss}" />` : ''}</div>
         <div>
           <div class="spot-name">${hero.icon} ${hero.name.toUpperCase()}</div>
           <span class="spot-role">${hero.role}</span>
@@ -453,9 +1234,33 @@ function renderSpotlight(force = false) {
         </div>
         <div class="special-desc">${hero.tactical || hero.desc}</div>
       </div>
-      <div class="spot-tip">⇄ Tag-Team: swap heroes mid-level with <b>Q</b> / <b>Tab</b> / <b>1–6</b></div>
+      <div class="skin-picker">
+        <span class="skin-picker-label">SKIN</span>
+        <div class="skin-pills">${skinPillsHtml}</div>
+      </div>
+      <div class="spot-tip"></div>
     `;
-    // Animate stat bars from 0 → value
+
+    cardEl.querySelectorAll('.skin-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const skinId = btn.dataset.skinId;
+        const curSave = refreshCachedSave();
+        if (!isSkinUnlocked(hero.id, skinId, curSave)) {
+          audio.sfx('hit');
+          return;
+        }
+        const nextSave = saveProgress({
+          selectedSkins: { ...(curSave.selectedSkins || {}), [hero.id]: skinId }
+        });
+        refreshCachedSave(nextSave);
+        applySavedUpgradesAndSettings(nextSave);
+        audio.sfx('buy');
+        renderSpotlight(true);
+      });
+    });
+
+    updateDynamicInputPrompts();
+
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         cardEl.querySelectorAll('.stat-fill').forEach(f => {
@@ -485,7 +1290,7 @@ function renderLevelSelect(save) {
 }
 
 function buildMenuUI() {
-  const save = loadProgress();
+  const save = refreshCachedSave();
   updateSaveUI();
   ensureMenuSelectionValid(save);
 
@@ -532,6 +1337,7 @@ function buildMenuUI() {
     hg.querySelectorAll('.roster-card').forEach(el => {
       el.addEventListener('click', () => {
         setSelectedHero(el.dataset.hero);
+        audio.voiceBlip?.(el.dataset.hero, 2);
         audio.sfx('heal');
         buildMenuUI();
       });
@@ -543,6 +1349,9 @@ function startSelectedMission() {
   startMission(menuSelectedLevel);
 }
 
+/* =========================================================================
+   ASSET LOADER MODAL
+   ========================================================================= */
 function updateAssetUI() {
   const tabs = ['Comics', 'Heroes', 'Saga 1', 'Saga 2', 'Saga 3', 'Saga 4'];
   const tabBar = document.getElementById('asset-tabs');
@@ -630,6 +1439,44 @@ function updateAssetUI() {
   });
 }
 
+/* =========================================================================
+   PWA SERVICE WORKER & INSTALL PROMPT (#19)
+   ========================================================================= */
+function initPWA() {
+  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+
+  const installBtn = document.getElementById('btn-install-pwa');
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    installBtn?.classList.remove('hidden');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    installBtn?.classList.add('hidden');
+  });
+
+  installBtn?.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try {
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        installBtn.classList.add('hidden');
+      }
+    } catch (_) {}
+    deferredInstallPrompt = null;
+  });
+}
+
+/* =========================================================================
+   SYNCHRONOUS UI BINDINGS & KEYBOARD / TOUCH INPUT
+   ========================================================================= */
 function bindUI() {
   buildMenuUI();
   updateAssetUI();
@@ -640,7 +1487,9 @@ function bindUI() {
       buildMenuUI();
     } else if (engineState.gameState === 'playing' || engineState.gameState === 'paused') {
       lastTagStripHeroId = null;
+      lastHudAvatarSig = '';
       renderHudTagStrip();
+      updateHUD();
     }
     const missionsEl = document.getElementById('missions-overlay');
     if (missionsEl && !missionsEl.classList.contains('hidden')) {
@@ -656,33 +1505,84 @@ function bindUI() {
       audio.sfx('page');
     });
   }
+
   bindSettingsUI();
+
+  // Upgrades Bench Modal bindings (#9)
+  document.getElementById('btn-open-upgrades')?.addEventListener('click', openUpgradesModal);
+  document.getElementById('btn-pause-upgrades')?.addEventListener('click', openUpgradesModal);
+  document.getElementById('btn-close-upgrades')?.addEventListener('click', closeUpgradesModal);
+  const upgradesOverlay = document.getElementById('upgrades-overlay');
+  if (upgradesOverlay) {
+    upgradesOverlay.addEventListener('click', e => {
+      if (e.target === upgradesOverlay) closeUpgradesModal();
+    });
+  }
+
+  // Boss Rush & Endless Survival bindings (#12)
+  document.getElementById('btn-boss-rush')?.addEventListener('click', () => {
+    const save = refreshCachedSave();
+    if (!(save.completedGame || save.settings?.unlockAll)) {
+      audio.sfx('hit');
+      return;
+    }
+    audio.sfx('page');
+    startBossRush();
+  });
+  document.getElementById('btn-endless')?.addEventListener('click', () => {
+    const save = refreshCachedSave();
+    if (!(save.completedGame || save.settings?.unlockAll)) {
+      audio.sfx('hit');
+      return;
+    }
+    audio.sfx('page');
+    startEndlessSurvival();
+  });
+
+  // Scorecard Modal bindings (#16)
+  document.getElementById('btn-sc-next')?.addEventListener('click', handleScorecardNext);
+  document.getElementById('btn-sc-replay')?.addEventListener('click', handleScorecardReplay);
+  document.getElementById('btn-sc-missions')?.addEventListener('click', () => {
+    closeScorecard();
+    openMissionsModal();
+  });
+  document.getElementById('btn-sc-menu')?.addEventListener('click', () => {
+    closeScorecard();
+    returnToMenu();
+  });
+
+  // HUD Ultimate button (#3)
+  document.getElementById('btn-hud-ult')?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    triggerUltimate();
+  });
+
   const contBtn = document.getElementById('btn-continue-game');
   if (contBtn) contBtn.addEventListener('click', continueMission);
   const resetBtn = document.getElementById('btn-reset-save');
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
-      if (!window.confirm('Reset all campaign progress, stars and best scores? (Settings are kept.)')) return;
-      resetProgress();
+      if (!window.confirm('Reset all campaign progress, stars, upgrades and best scores? (Settings are kept.)')) return;
+      const next = resetProgress();
+      refreshCachedSave(next);
+      applySavedUpgradesAndSettings(next);
       menuSelectedLevel = null;
       buildMenuUI();
     });
   }
+
   document.getElementById('btn-open-comics').addEventListener('click', openComicGallery);
-  const openMissionsBtn = document.getElementById('btn-open-missions');
-  if (openMissionsBtn) openMissionsBtn.addEventListener('click', openMissionsModal);
-  const pauseMissionsBtn = document.getElementById('btn-pause-missions');
-  if (pauseMissionsBtn) pauseMissionsBtn.addEventListener('click', openMissionsModal);
-  const closeMissionsBtn = document.getElementById('btn-close-missions');
-  if (closeMissionsBtn) closeMissionsBtn.addEventListener('click', closeMissionsModal);
+  document.getElementById('btn-open-missions')?.addEventListener('click', openMissionsModal);
+  document.getElementById('btn-pause-missions')?.addEventListener('click', openMissionsModal);
+  document.getElementById('btn-close-missions')?.addEventListener('click', closeMissionsModal);
   const missionsOverlay = document.getElementById('missions-overlay');
   if (missionsOverlay) {
     missionsOverlay.addEventListener('click', e => {
       if (e.target === missionsOverlay) closeMissionsModal();
     });
   }
-  const prevPanelBtn = document.getElementById('btn-comic-prev');
-  if (prevPanelBtn) prevPanelBtn.addEventListener('click', prevComicPanel);
+
+  document.getElementById('btn-comic-prev')?.addEventListener('click', prevComicPanel);
   document.getElementById('btn-comic-panel').addEventListener('click', advanceComicPanel);
   document.getElementById('btn-comic-play').addEventListener('click', launchFromComic);
 
@@ -738,15 +1638,53 @@ function bindUI() {
     e.target.textContent = m ? '🔇 Muted' : '🔊 Music';
   });
 
-  // Keyboard Controls
+  // Keyboard Controls (supports Custom Keybinds #20, Ultimate #3 & 2P Co-Op #2)
   window.addEventListener('keydown', e => {
+    // Capture key when rebinding a control in Settings (#20)
+    if (rebindingAction) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        rebindingAction = null;
+        renderKeybindsUI();
+        return;
+      }
+      const nextKb = { ...getKeybinds(), [rebindingAction]: e.code };
+      rebindingAction = null;
+      updateSetting({ keybinds: nextKb });
+      audio.sfx('buy');
+      return;
+    }
+
+    const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
+    const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
     const assetOpen = !document.getElementById('asset-overlay')?.classList.contains('hidden');
     const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
     const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
-    if (assetOpen || missionsOpen || settingsOpen) {
+
+    if (scorecardOpen) {
+      if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        stepModalNav(1, 0);
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        stepModalNav(-1, 0);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        activateModalFocus();
+      } else if (e.code === 'Escape') {
+        e.preventDefault();
+        closeScorecard();
+        returnToMenu();
+      }
+      return;
+    }
+
+    if (assetOpen || missionsOpen || settingsOpen || upgradesOpen) {
       if (e.code === 'Escape') {
         e.preventDefault();
         if (settingsOpen) closeSettings();
+        else if (upgradesOpen) closeUpgradesModal();
         else if (missionsOpen) closeMissionsModal();
         else if (assetOpen) document.getElementById('asset-overlay')?.classList.add('hidden');
       }
@@ -814,28 +1752,74 @@ function bindUI() {
         activatePauseFocus();
         return;
       }
+      if (e.code === 'Escape') {
+        resumeGame();
+        return;
+      }
+      return;
     }
 
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
-    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+    // Active Gameplay Inputs (P1 Custom Keybinds + P2 Co-Op Keyboard)
+    const kb = getKeybinds();
+    const coop = Boolean(cachedSave.settings?.coopEnabled);
+
+    // Player 2 Co-Op Keyboard (Arrows + Slash/Numpad0 + Period/Numpad1)
+    if (coop) {
+      if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        keys.p2Left = true;
+        return;
+      }
+      if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        keys.p2Right = true;
+        return;
+      }
+      if (e.code === 'ArrowUp') {
+        e.preventDefault();
+        keys.p2Up = true;
+        if (!e.repeat) triggerP2Jump();
+        return;
+      }
+      if (e.code === 'Slash' || e.code === 'Numpad0') {
+        e.preventDefault();
+        keys.p2Atk = true;
+        triggerP2Attack();
+        return;
+      }
+      if (e.code === 'Period' || e.code === 'Numpad1') {
+        e.preventDefault();
+        if (!e.repeat) triggerP2Special();
+        return;
+      }
+    }
+
+    // Player 1 Movement & Custom Keybinds
+    if (e.code === 'KeyA' || (!coop && e.code === 'ArrowLeft')) keys.left = true;
+    if (e.code === 'KeyD' || (!coop && e.code === 'ArrowRight')) keys.right = true;
+    if (e.code === kb.jump || e.code === 'KeyW' || (!coop && e.code === 'ArrowUp')) {
       e.preventDefault();
       keys.up = true;
-      // Ignore OS key auto-repeat so holding Jump glides/variable-jumps instead of re-jumping
       if (!e.repeat) triggerJump();
     }
-    if (e.code === 'KeyJ' || e.code === 'KeyZ') {
+    if (e.code === kb.attack || (kb.attack === 'KeyJ' && e.code === 'KeyZ')) {
       keys.atk = true;
       triggerAttack();
     }
-    if (e.code === 'KeyE' || e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft') triggerSpecial();
-    if (e.code === 'KeyQ') {
+    if (e.code === kb.special || (kb.special === 'KeyE' && (e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft'))) {
+      if (!e.repeat) triggerSpecial();
+    }
+    if (e.code === kb.ultimate) {
       e.preventDefault();
-      swapHero(1);
+      if (!e.repeat) triggerUltimate();
+    }
+    if (e.code === kb.swap) {
+      e.preventDefault();
+      if (!e.repeat) swapHero(1);
     }
     if (e.code === 'Tab') {
       e.preventDefault();
-      swapHero(e.shiftKey ? -1 : 1);
+      if (!e.repeat) swapHero(e.shiftKey ? -1 : 1);
     }
     if (e.code.startsWith('Digit')) {
       const idx = Number(e.code.slice(5)) - 1;
@@ -854,10 +1838,28 @@ function bindUI() {
   });
 
   window.addEventListener('keyup', e => {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
-    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') keys.up = false;
-    if (e.code === 'KeyJ' || e.code === 'KeyZ') keys.atk = false;
+    const kb = getKeybinds();
+    const coop = Boolean(cachedSave.settings?.coopEnabled);
+
+    if (coop) {
+      if (e.code === 'ArrowLeft') keys.p2Left = false;
+      if (e.code === 'ArrowRight') keys.p2Right = false;
+      if (e.code === 'ArrowUp') {
+        keys.p2Up = false;
+        triggerP2JumpRelease();
+      }
+      if (e.code === 'Slash' || e.code === 'Numpad0') keys.p2Atk = false;
+    }
+
+    if (e.code === 'KeyA' || (!coop && e.code === 'ArrowLeft')) keys.left = false;
+    if (e.code === 'KeyD' || (!coop && e.code === 'ArrowRight')) keys.right = false;
+    if (e.code === kb.jump || e.code === 'KeyW' || (!coop && e.code === 'ArrowUp')) {
+      keys.up = false;
+      releaseJump();
+    }
+    if (e.code === kb.attack || (kb.attack === 'KeyJ' && e.code === 'KeyZ')) {
+      keys.atk = false;
+    }
   });
 
   // Mobile Touch Controls
@@ -868,6 +1870,7 @@ function bindUI() {
       'touchstart',
       e => {
         e.preventDefault();
+        setInputDevice('touch');
         el.classList.add('active');
         downFn();
       },
@@ -875,6 +1878,15 @@ function bindUI() {
     );
     el.addEventListener(
       'touchend',
+      e => {
+        e.preventDefault();
+        el.classList.remove('active');
+        if (upFn) upFn();
+      },
+      { passive: false }
+    );
+    el.addEventListener(
+      'touchcancel',
       e => {
         e.preventDefault();
         el.classList.remove('active');
@@ -891,7 +1903,10 @@ function bindUI() {
       keys.up = true;
       triggerJump();
     },
-    () => (keys.up = false)
+    () => {
+      keys.up = false;
+      releaseJump();
+    }
   );
   bindTouch(
     't-atk',
@@ -903,20 +1918,26 @@ function bindUI() {
   );
   bindTouch('t-spec', () => triggerSpecial());
   bindTouch('t-swap', () => swapHero(1));
-  const swapTouchEl = document.getElementById('t-swap');
-  if (swapTouchEl) {
-    swapTouchEl.addEventListener('click', () => swapHero(1));
-  }
+  bindTouch('t-ult', () => triggerUltimate());
+
+  document.getElementById('t-swap')?.addEventListener('click', () => swapHero(1));
+  document.getElementById('t-ult')?.addEventListener('click', () => triggerUltimate());
 }
 
-// Expose read-only diagnostic/test hook for verification without polluting globals
+/* =========================================================================
+   READ-ONLY DIAGNOSTIC / TEST HOOK
+   ========================================================================= */
 window.__FAMILY_ESCAPE__ = {
   HEROES,
   SAGAS,
   LEVEL_CONFIGS,
+  DIFFICULTY_MODES,
+  UPGRADES,
+  HERO_SKINS,
   COMIC_ISSUES,
   engineState,
   player,
+  player2,
   comicState,
   assets,
   heroSprites,
@@ -926,20 +1947,37 @@ window.__FAMILY_ESCAPE__ = {
   rectsOverlap,
   openComicIssue,
   openComicTransition,
+  openVictoryEpilogue,
   showRadioBanter,
   buildLevel,
   launchSpecificLevel,
   swapHero,
+  triggerUltimate,
+  startBossRush,
+  startEndlessSurvival,
+  getHudSnapshot,
   returnToMenu,
   loadProgress,
+  saveProgress,
   resetProgress,
   getTotalStars,
+  getSpentStars,
+  getAvailableStars,
+  getTotalCollectibles,
+  isSkinUnlocked,
+  getHeroSkin,
   isLevelUnlocked,
   gamepadState,
-  rumbleGamepad
+  rumbleGamepad,
+  getLastInputDevice,
+  setInputDevice,
+  openUpgradesModal,
+  openScorecard
 };
 
-// Gamepad & Keyboard focus helpers for Pause Menu, Mission Map, and Settings
+/* =========================================================================
+   GAMEPAD & KEYBOARD FOCUS NAVIGATION (Pause, Missions, Settings, Upgrades, Scorecard)
+   ========================================================================= */
 let pauseFocusIdx = 0;
 let missionFocusIdx = 0;
 let settingsFocusIdx = 0;
@@ -980,9 +2018,41 @@ function activatePauseFocus() {
   if (target) target.click();
 }
 
+function isAnyModalOpen() {
+  return (
+    !document.getElementById('scorecard-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('upgrades-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('missions-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('settings-overlay')?.classList.contains('hidden') ||
+    !document.getElementById('asset-overlay')?.classList.contains('hidden')
+  );
+}
+
 function stepModalNav(dx, dy) {
+  const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
+  const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (scorecardOpen) {
+    const btns = getScorecardButtons();
+    if (!btns.length) return;
+    const step = dx !== 0 ? dx : dy;
+    scorecardFocusIdx = ((scorecardFocusIdx + step) % btns.length + btns.length) % btns.length;
+    applyScorecardFocus();
+    audio.sfx('page');
+    return;
+  }
+
+  if (upgradesOpen) {
+    const btns = Array.from(document.querySelectorAll('#upgrades-grid .upgrade-buy-btn'));
+    if (!btns.length) return;
+    const step = dx !== 0 ? dx : dy * 2;
+    upgradesFocusIdx = ((upgradesFocusIdx + step) % btns.length + btns.length) % btns.length;
+    applyUpgradesFocus();
+    audio.sfx('page');
+    return;
+  }
 
   if (missionsOpen) {
     const tiles = Array.from(document.querySelectorAll('#missions-grid .mission-tile:not(.locked)'));
@@ -998,29 +2068,68 @@ function stepModalNav(dx, dy) {
   }
 
   if (settingsOpen) {
-    const rows = Array.from(document.querySelectorAll('#settings-overlay .setting-row, #settings-overlay #btn-reset-save:not(.hidden)'));
+    const rows = Array.from(
+      document.querySelectorAll('#settings-overlay .setting-row:not(.keybind-block), #settings-overlay #btn-reset-save:not(.hidden)')
+    );
     if (!rows.length) return;
     if (dy !== 0) {
       settingsFocusIdx = ((settingsFocusIdx + dy) % rows.length + rows.length) % rows.length;
       clearGamepadFocus('#settings-overlay');
-      rows[settingsFocusIdx].classList.add('gp-focus');
+      const el = rows[settingsFocusIdx];
+      el.classList.add('gp-focus');
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       audio.sfx('page');
     } else if (dx !== 0) {
       const row = rows[Math.max(0, Math.min(rows.length - 1, settingsFocusIdx))];
+      if (row?.dataset?.navType === 'difficulty') {
+        const curDiff = cachedSave.settings?.difficulty || 'family';
+        const idx = Math.max(0, DIFFICULTY_ORDER.indexOf(curDiff));
+        const nextDiff = DIFFICULTY_ORDER[(idx + dx + DIFFICULTY_ORDER.length) % DIFFICULTY_ORDER.length];
+        updateSetting({ difficulty: nextDiff });
+        audio.sfx('page');
+        return;
+      }
       const range = row?.querySelector?.('input[type="range"]');
       if (range) {
         const nextVal = Math.max(0, Math.min(100, Number(range.value) + dx * 5));
         range.value = String(nextVal);
         range.dispatchEvent(new Event('input', { bubbles: true }));
         audio.sfx('page');
+        return;
+      }
+      const sel = row?.querySelector?.('select');
+      if (sel) {
+        const opts = Array.from(sel.options).filter(o => !o.disabled);
+        if (opts.length) {
+          const curIdx = Math.max(0, opts.findIndex(o => o.value === sel.value));
+          const nextOpt = opts[(curIdx + dx + opts.length) % opts.length];
+          sel.value = nextOpt.value;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       }
     }
   }
 }
 
 function activateModalFocus() {
+  const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
+  const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (scorecardOpen) {
+    const btns = getScorecardButtons();
+    const el = btns[Math.max(0, Math.min(btns.length - 1, scorecardFocusIdx))];
+    if (el) el.click();
+    return;
+  }
+
+  if (upgradesOpen) {
+    const btns = Array.from(document.querySelectorAll('#upgrades-grid .upgrade-buy-btn'));
+    const el = btns[Math.max(0, Math.min(btns.length - 1, upgradesFocusIdx))];
+    if (el) el.click();
+    return;
+  }
 
   if (missionsOpen) {
     const tiles = Array.from(document.querySelectorAll('#missions-grid .mission-tile:not(.locked)'));
@@ -1030,9 +2139,15 @@ function activateModalFocus() {
   }
 
   if (settingsOpen) {
-    const rows = Array.from(document.querySelectorAll('#settings-overlay .setting-row, #settings-overlay #btn-reset-save:not(.hidden)'));
+    const rows = Array.from(
+      document.querySelectorAll('#settings-overlay .setting-row:not(.keybind-block), #settings-overlay #btn-reset-save:not(.hidden)')
+    );
     const row = rows[Math.max(0, Math.min(rows.length - 1, settingsFocusIdx))];
     if (!row) return;
+    if (row.dataset?.navType === 'difficulty') {
+      stepModalNav(1, 0);
+      return;
+    }
     const cb = row.querySelector?.('input[type="checkbox"]');
     if (cb) {
       cb.checked = !cb.checked;
@@ -1043,20 +2158,31 @@ function activateModalFocus() {
   }
 }
 
-// Boot synchronously (apply saved audio/accessibility settings first)
-applySettings(loadProgress().settings);
+/* =========================================================================
+   SYNCHRONOUS BOOT
+   ========================================================================= */
+const bootSave = refreshCachedSave();
+applySettings(bootSave.settings, bootSave);
+applyInputDeviceUI(typeof getLastInputDevice === 'function' ? getLastInputDevice() : 'keyboard');
 bindUI();
+initPWA();
+
 initGamepad({
   keys,
   getGameState: () => engineState.gameState,
-  isModalOpen: () =>
-    !document.getElementById('missions-overlay')?.classList.contains('hidden') ||
-    !document.getElementById('settings-overlay')?.classList.contains('hidden') ||
-    !document.getElementById('asset-overlay')?.classList.contains('hidden'),
+  isModalOpen: isAnyModalOpen,
+  onInputDeviceChange: applyInputDeviceUI,
   onModalNav: stepModalNav,
   onModalSelect: activateModalFocus,
   onCloseModal: () => {
+    const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
+    if (scorecardOpen) {
+      closeScorecard();
+      returnToMenu();
+      return;
+    }
     closeSettings();
+    closeUpgradesModal();
     closeMissionsModal();
     document.getElementById('asset-overlay')?.classList.add('hidden');
     if (engineState.gameState === 'paused') applyPauseFocus();
@@ -1068,6 +2194,7 @@ initGamepad({
       pill.classList.toggle('hidden', !connected);
     }
     if (connected) {
+      applyInputDeviceUI('xbox');
       audio.sfx('heal');
       rumbleGamepad(75, 0.3, 0.4);
     }
@@ -1080,7 +2207,7 @@ initGamepad({
     buildMenuUI();
   },
   onMenuSagaStep: dir => {
-    const save = loadProgress();
+    const save = refreshCachedSave();
     const unlocked = SAGAS.filter(s => isLevelUnlocked(s.startLevel, save));
     if (unlocked.length <= 1) return;
     const idx = Math.max(0, unlocked.findIndex(s => s.id === engineState.selectedSagaId));
@@ -1100,9 +2227,16 @@ initGamepad({
   onComicPrev: prevComicPanel,
   onComicLaunch: launchFromComic,
   onJump: triggerJump,
+  onJumpRelease: releaseJump,
   onAttack: triggerAttack,
   onSpecial: triggerSpecial,
+  onUltimate: triggerUltimate,
   onSwap: dir => swapHero(dir),
+  onP2Jump: triggerP2Jump,
+  onP2JumpRelease: triggerP2JumpRelease,
+  onP2Attack: triggerP2Attack,
+  onP2Special: triggerP2Special,
+  onP2Ultimate: triggerUltimate,
   onPause: () => {
     pauseGame();
     resetPauseFocus();
@@ -1113,13 +2247,16 @@ initGamepad({
   onRestart: restartCurrentLevel,
   onQuitMenu: returnToMenu
 });
+
 initEngine({
   onHudUpdate: updateHUD,
   onComicStatus: msg => {
     const pill = document.getElementById('comic-preload-status');
     if (pill) pill.textContent = msg;
   },
-  onReturnToMenu: buildMenuUI
+  onReturnToMenu: buildMenuUI,
+  onLevelComplete: summary => openScorecard(summary, false),
+  onGameOver: summary => openScorecard(summary, true)
 });
 
 autoBootAssets(statusText => {

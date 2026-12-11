@@ -1,0 +1,20 @@
+{
+  "name": "Family Escape — 4-Saga Graphic Novel Platformer",
+  "short_name": "Family Escape",
+  "description": "4-Saga, 20-level hand-inked comic-book action platformer with 6 family heroes, live Tag-Team Swapping, co-op, and multi-phase bosses.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "./assets/icon-512.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

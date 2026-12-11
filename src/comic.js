@@ -7,6 +7,7 @@ import { COMIC_SCRIPTS, COMIC_PANEL_RECTS, RADIO_CALLOUTS, RADIO_CALLOUT_MS } fr
    GRAPHIC NOVEL COMIC READER (ISSUES #1–#5 EPILOGUE) & IN-GAME RADIO BANTER
    ========================================================================= */
 const PANEL_RECTS = COMIC_PANEL_RECTS;
+const DOG_SPEAKERS = new Set(['scooby', 'brigitte', 'charlie']);
 
 const EXTRA_SPEAKERS = {
   rescue_tech: {
@@ -203,18 +204,19 @@ function syncPanelNarrativeUI() {
 
     bubbles.forEach((b, idx) => {
       const el = document.getElementById(`comic-bubble-text-${idx}`);
-      if (el) bubbleTargets.push({ el, text: b.text });
+      if (el) bubbleTargets.push({ el, text: b.text, speakerId: b.heroId || 'narrator' });
     });
   }
 
-  // Sequential typewriter reveal across narrator box + speech bubbles with crisp tick SFX
+  // Sequential typewriter reveal across narrator box + speech bubbles with character voice blips
   const queue = [];
-  if (narratorEl && narratorFull) queue.push({ el: narratorEl, text: narratorFull });
+  if (narratorEl && narratorFull) queue.push({ el: narratorEl, text: narratorFull, speakerId: 'narrator' });
   bubbleTargets.forEach(t => queue.push(t));
 
   let qIdx = 0;
   let charIdx = 0;
   let tickCounter = 0;
+  let spokenIdx = -1;
 
   typewriterTimer = setInterval(() => {
     if (!comicState.active || qIdx >= queue.length) {
@@ -222,15 +224,22 @@ function syncPanelNarrativeUI() {
       return;
     }
     const cur = queue[qIdx];
+    if (spokenIdx !== qIdx) {
+      spokenIdx = qIdx;
+      const isDog = DOG_SPEAKERS.has(cur.speakerId);
+      const initSyllables = isDog ? 2 : cur.speakerId === 'narrator' ? 1 : 2;
+      audio.voiceBlip(cur.speakerId, initSyllables);
+    }
     charIdx = Math.min(cur.text.length, charIdx + 3);
     cur.el.textContent = cur.text.slice(0, charIdx);
     tickCounter++;
-    if (tickCounter % 3 === 0) {
-      audio.sfx('type');
+    if (tickCounter % 7 === 0 && !DOG_SPEAKERS.has(cur.speakerId) && charIdx < cur.text.length) {
+      audio.voiceBlip(cur.speakerId, 1);
     }
     if (charIdx >= cur.text.length) {
       qIdx++;
       charIdx = 0;
+      tickCounter = 0;
     }
   }, 20);
 
@@ -544,6 +553,13 @@ export function showRadioBanter(eventKeyOrPayload, durationMs = RADIO_CALLOUT_MS
   }
 
   audio.sfx('radio');
+  const speakerId = payload.heroId || 'narrator';
+  const radioSyllables = DOG_SPEAKERS.has(speakerId)
+    ? 2
+    : payload.text && payload.text.length > 36
+      ? 3
+      : 2;
+  audio.voiceBlip(speakerId, radioSyllables);
 
   if (banterDismissTimer) clearTimeout(banterDismissTimer);
   banterDismissTimer = setTimeout(() => {

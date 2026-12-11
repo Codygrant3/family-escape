@@ -5,10 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b1120" />
   <title>Family Escape — 4-Saga Graphic Novel Platformer</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="assets/icon-512.svg" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon-512.svg" />
   <link rel="stylesheet" href="src/styles.css" />
 </head>
-<body>
+<body data-input="keyboard">
 <div id="rotate-banner">
   <div style="font-size:44px;">📱🔄</div>
   <h2>Rotate to Landscape</h2>
@@ -21,16 +25,28 @@
   <!-- HUD -->
   <div id="hud">
     <div class="hud-group">
-      <div class="hud-pill">
+      <div class="hud-pill hud-p1-pill">
+        <div id="hud-hero-avatar" class="hud-hero-avatar mood-normal" aria-hidden="true"></div>
         <span id="hud-hero">CODY</span>
         <div class="bar-outer"><div id="hp-fill" class="bar-inner"></div></div>
         <span id="hp-text">100</span>
       </div>
-      <div class="hud-pill">
+      <div class="hud-pill hud-od-pill">
         <span>⚡ OD</span>
         <div class="bar-outer" style="width:76px;"><div id="od-fill" class="bar-inner"></div></div>
+        <button type="button" class="hud-ult-btn" id="btn-hud-ult" title="Family Overdrive Ultimate (Full OD)" aria-label="Trigger Family Overdrive Ultimate">
+          <span>🔥 ULT</span>
+          <span class="ult-key-hint" id="hud-ult-hint">F</span>
+        </button>
+      </div>
+      <div class="hud-pill hud-p2-pill hidden" id="hud-p2-pill">
+        <span class="p2-badge">P2</span>
+        <span id="hud-p2-hero">SHEP</span>
+        <div class="bar-outer bar-p2"><div id="p2-hp-fill" class="bar-inner"></div></div>
+        <span id="p2-hp-text">100</span>
       </div>
       <div class="hud-pill" id="hud-stage">SAGA 1 • LV 1/20</div>
+      <div class="hud-pill hud-collect-pill" id="hud-collectibles" title="Hidden Golden Bones & Family Photos found in this stage">🦴 0/3</div>
       <div class="hud-pill" id="hud-score">SCORE 0</div>
       <div class="hud-pill hud-tag-pill" id="hud-tag-strip" title="Tag-Team Swap (Q / Tab / 1-6)"></div>
     </div>
@@ -60,6 +76,7 @@
       <div class="t-btn" id="t-right">▶</div>
     </div>
     <div class="touch-cluster">
+      <div class="t-btn t-btn-ult hidden" id="t-ult" title="Family Overdrive Ultimate" aria-label="Trigger Family Ultimate">🔥</div>
       <div class="t-btn t-btn-swap" id="t-swap" title="Swap Hero (Q / Tab)" aria-label="Swap Hero">⇄</div>
       <div class="t-btn" id="t-atk">⚔️</div>
       <div class="t-btn" id="t-spec">✨</div>
@@ -73,9 +90,13 @@
       <!-- Top Utility Bar -->
       <div class="menu-topbar">
         <div class="brand-pill">FAMILY ESCAPE <span>• 4-SAGA GRAPHIC NOVEL</span></div>
-        <div class="row" style="gap:8px;">
+        <div class="row menu-topbar-actions" style="gap:7px;">
+          <button class="btn btn-upgrade-bench menu-util-btn" id="btn-open-upgrades" title="Spend Stars to power up all 6 family heroes">⚡ Upgrades</button>
+          <button class="btn btn-mode-rush menu-util-btn" id="btn-boss-rush" title="Fight all 4 Saga Bosses back-to-back!">👑 Boss Rush</button>
+          <button class="btn btn-mode-endless menu-util-btn" id="btn-endless" title="Survive endless escalating waves on Maple Street!">♾️ Endless</button>
           <button class="btn menu-util-btn" id="btn-open-missions">🗺️ Missions (★ 0/60)</button>
           <button class="btn btn-amber menu-util-btn" id="btn-open-assets">🎨 Assets</button>
+          <button class="btn btn-green menu-util-btn hidden" id="btn-install-pwa" title="Install Family Escape to your home screen">📲 Install App</button>
         </div>
       </div>
 
@@ -112,9 +133,9 @@
       </div>
 
       <div class="menu-footer">
-        <div class="menu-key-legend">
-          <kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>SPACE</kbd> JUMP • <kbd>J</kbd> ATTACK • <kbd>E</kbd> SPECIAL • <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP
-          <span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>LS</kbd> MOVE • <kbd>A</kbd> JUMP • <kbd>X</kbd> ATTACK • <kbd>B</kbd> SPECIAL • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>
+        <div class="menu-key-legend" id="menu-key-legend">
+          <kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>SPACE</kbd> JUMP • <kbd>J</kbd> ATTACK • <kbd>E</kbd> SPECIAL • <kbd>F</kbd> ULTIMATE • <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP
+          <span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>LS</kbd> MOVE • <kbd>A</kbd> JUMP • <kbd>X</kbd> ATTACK • <kbd>B</kbd> SPECIAL • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>
         </div>
         <div class="menu-status-row">
           <span id="asset-boot-status">Checking ./assets/ folder...</span>
@@ -154,51 +175,139 @@
   <div id="pause-overlay" class="overlay hidden">
     <div class="card" style="max-width:440px;text-align:center;">
       <h2 style="margin-bottom:6px;">GAME PAUSED</h2>
-      <p id="pause-track-info" style="color:#38bdf8;font-size:12px;font-weight:700;margin-bottom:16px;">♪ MIDI Sequencer Active (Low-Pass Filter)</p>
+      <p id="pause-track-info" style="color:#38bdf8;font-size:12px;font-weight:700;margin-bottom:14px;">♪ MIDI Sequencer Active (Low-Pass Filter)</p>
       <div class="row" style="justify-content:center;flex-direction:column;">
         <button class="btn btn-primary" id="btn-resume" style="width:100%;">▶ Resume Mission</button>
         <button class="btn" id="btn-restart-lv" style="width:100%;">🔄 Restart Current Level</button>
+        <button class="btn btn-upgrade-bench" id="btn-pause-upgrades" style="width:100%;">⚡ Family Upgrade Bench</button>
         <button class="btn" id="btn-pause-missions" style="width:100%;">🗺️ Mission Select Map</button>
         <button class="btn" id="btn-pause-settings" style="width:100%;">⚙️ Settings</button>
         <button class="btn btn-amber" id="btn-pause-assets" style="width:100%;">🎨 Open Asset Loader</button>
         <button class="btn" id="btn-quit-menu" style="width:100%;">🏠 Main Menu</button>
       </div>
+      <div class="pause-controls-hint" id="pause-controls-hint">↑↓ Navigate • Enter Select • Esc Resume</div>
     </div>
   </div>
 
-  <!-- Settings Modal (Audio, Screen Shake, Haptics, Family Mode) -->
+  <!-- Star-Powered Family Upgrade Bench Modal (#9) -->
+  <div id="upgrades-overlay" class="overlay hidden">
+    <div class="card upgrades-card" role="dialog" aria-labelledby="upgrades-title">
+      <div class="missions-header">
+        <div>
+          <h2 id="upgrades-title" style="font-size:21px;letter-spacing:0.4px;">⚡ FAMILY UPGRADE BENCH</h2>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            Invest earned Campaign Stars to permanently boost all 6 family heroes!
+          </div>
+        </div>
+        <div class="row" style="gap:10px;">
+          <div class="missions-star-pill" id="upgrades-star-avail">★ 0 available</div>
+          <button class="btn" id="btn-close-upgrades">✕ Close</button>
+        </div>
+      </div>
+      <div id="upgrades-grid" class="upgrades-grid"></div>
+    </div>
+  </div>
+
+  <!-- Comic-Cover Victory & Run Summary Scorecard Modal (#16) -->
+  <div id="scorecard-overlay" class="overlay hidden">
+    <div class="scorecard-cover" id="scorecard-cover" role="dialog" aria-labelledby="sc-headline">
+      <div class="sc-top-bar">
+        <span class="sc-issue-tag" id="sc-issue-tag">ISSUE #1 • SAGA 1</span>
+        <span class="sc-diff-badge" id="sc-diff-badge">🛡️ FAMILY</span>
+      </div>
+      <div class="sc-hero-banner">
+        <div class="sc-hero-portrait" id="sc-hero-portrait"></div>
+        <div class="sc-title-block">
+          <div class="sc-kicker" id="sc-kicker">MISSION ACCOMPLISHED!</div>
+          <h2 class="sc-headline" id="sc-headline">STAGE CLEAR!</h2>
+          <div class="sc-stage-sub" id="sc-stage-sub">Lv 1 — Maple Street Contact</div>
+        </div>
+      </div>
+      <div class="sc-stars-row" id="sc-stars-row" aria-label="Mission rating">
+        <span class="sc-star" data-star="1">★</span>
+        <span class="sc-star" data-star="2">★</span>
+        <span class="sc-star" data-star="3">★</span>
+      </div>
+      <div class="sc-record-banner hidden" id="sc-record-banner">🏆 NEW PERSONAL BEST!</div>
+      <div class="sc-stats-grid" id="sc-stats-grid"></div>
+      <div class="sc-actions" id="sc-actions">
+        <button class="btn btn-start-mission sc-btn" id="btn-sc-next">▶ Next Mission</button>
+        <button class="btn btn-primary sc-btn" id="btn-sc-replay">🔄 Replay</button>
+        <button class="btn sc-btn" id="btn-sc-missions">🗺️ Mission Map</button>
+        <button class="btn sc-btn" id="btn-sc-menu">🏠 Main Menu</button>
+      </div>
+      <div class="sc-footer-hint" id="sc-footer-hint">← → Select • Enter Confirm</div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Difficulty, Audio, Haptics, Checkpoints, 2P Co-Op, Family Mode, Keybinds) -->
   <div id="settings-overlay" class="overlay hidden">
     <div class="card settings-card" role="dialog" aria-labelledby="settings-title">
       <div class="missions-header">
         <h2 id="settings-title" style="font-size:21px;">⚙️ SETTINGS</h2>
         <button class="btn" id="btn-close-settings">✕ Close</button>
       </div>
-      <div class="settings-list">
-        <label class="setting-row">
-          <span class="setting-label">🎵 Music Volume</span>
-          <input type="range" id="set-music" min="0" max="100" step="5" />
-          <span class="setting-value" id="set-music-val">80%</span>
-        </label>
-        <label class="setting-row">
-          <span class="setting-label">🔊 SFX Volume</span>
-          <input type="range" id="set-sfx" min="0" max="100" step="5" />
-          <span class="setting-value" id="set-sfx-val">90%</span>
-        </label>
-        <label class="setting-row toggle-row">
-          <span class="setting-label">📳 Screen Shake</span>
-          <input type="checkbox" id="set-shake" />
-          <span class="toggle-ui" aria-hidden="true"></span>
-        </label>
-        <label class="setting-row toggle-row">
-          <span class="setting-label">📱 Haptics &amp; Controller Rumble</span>
-          <input type="checkbox" id="set-haptics" />
-          <span class="toggle-ui" aria-hidden="true"></span>
-        </label>
-        <label class="setting-row toggle-row">
-          <span class="setting-label">🔓 Family Mode (unlock all 20 levels)</span>
-          <input type="checkbox" id="set-unlock" />
-          <span class="toggle-ui" aria-hidden="true"></span>
-        </label>
+      <div class="settings-scroll">
+        <div class="settings-list">
+          <!-- Difficulty Mode (#11) -->
+          <div class="setting-row setting-block" id="setting-difficulty-row" data-nav-type="difficulty">
+            <div class="setting-block-head">
+              <span class="setting-label">🎯 Difficulty Mode</span>
+              <span class="setting-value" id="set-difficulty-label">Family</span>
+            </div>
+            <div class="difficulty-pills" id="difficulty-pills"></div>
+            <div class="difficulty-desc" id="difficulty-desc"></div>
+          </div>
+
+          <label class="setting-row">
+            <span class="setting-label">🎵 Music Volume</span>
+            <input type="range" id="set-music" min="0" max="100" step="5" />
+            <span class="setting-value" id="set-music-val">80%</span>
+          </label>
+          <label class="setting-row">
+            <span class="setting-label">🔊 SFX Volume</span>
+            <input type="range" id="set-sfx" min="0" max="100" step="5" />
+            <span class="setting-value" id="set-sfx-val">90%</span>
+          </label>
+          <label class="setting-row toggle-row">
+            <span class="setting-label">📳 Screen Shake</span>
+            <input type="checkbox" id="set-shake" />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <label class="setting-row toggle-row">
+            <span class="setting-label">📱 Haptics &amp; Controller Rumble</span>
+            <input type="checkbox" id="set-haptics" />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <label class="setting-row toggle-row">
+            <span class="setting-label">🚩 Checkpoint Flag Respawn</span>
+            <input type="checkbox" id="set-checkpoint" />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <label class="setting-row toggle-row">
+            <span class="setting-label">👥 2P Local Co-Op (Arrows / Pad #2)</span>
+            <input type="checkbox" id="set-coop" />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <label class="setting-row select-row" id="set-p2-hero-row">
+            <span class="setting-label">🎮 Player 2 Hero</span>
+            <select id="set-p2-hero" class="setting-select" aria-label="Select Player 2 Hero"></select>
+          </label>
+          <label class="setting-row toggle-row">
+            <span class="setting-label">🔓 Family Mode (unlock all 20 levels &amp; modes)</span>
+            <input type="checkbox" id="set-unlock" />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+
+          <!-- Customize Controls Keybind Remapper (#20) -->
+          <div class="setting-row setting-block keybind-block">
+            <div class="setting-block-head">
+              <span class="setting-label">⌨️ Customize Controls (P1 Keyboard)</span>
+              <button type="button" class="btn keybind-reset-btn" id="btn-reset-keybinds">↺ Reset Defaults</button>
+            </div>
+            <div class="keybind-grid" id="keybind-grid"></div>
+          </div>
+        </div>
       </div>
       <div class="settings-footer">
         <p class="settings-note">Settings save automatically to this device.</p>

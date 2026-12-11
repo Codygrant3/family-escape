@@ -573,3 +573,148 @@ export const RADIO_CALLOUTS = {
     text: 'Woof! Orange checkpoint flag tagged—respawn beacon locked!'
   }
 };
+
+/* =========================================================================
+   DIFFICULTY MODES (#11)
+   ========================================================================= */
+export const DIFFICULTY_MODES = {
+  kid: {
+    id: 'kid',
+    name: 'Kid Mode',
+    icon: '🌟',
+    desc: 'Forgiving enemy fire, -35% damage taken, generous boss pacing.',
+    enemyDmgMult: 0.65,
+    enemyFireMult: 1.35, // higher = slower cadence
+    bossHpMult: 0.8,
+    scoreMult: 0.85
+  },
+  family: {
+    id: 'family',
+    name: 'Family',
+    icon: '🛡️',
+    desc: 'Balanced AA comic adventure—ideal for family runs.',
+    enemyDmgMult: 1.0,
+    enemyFireMult: 1.0,
+    bossHpMult: 1.0,
+    scoreMult: 1.0
+  },
+  heroic: {
+    id: 'heroic',
+    name: 'Heroic',
+    icon: '⚡',
+    desc: '+25% enemy damage, faster fire & tougher bosses. +25% score.',
+    enemyDmgMult: 1.25,
+    enemyFireMult: 0.82,
+    bossHpMult: 1.18,
+    scoreMult: 1.25
+  },
+  nightmare: {
+    id: 'nightmare',
+    name: 'Nightmare',
+    icon: '💀',
+    desc: 'Relentless fire, +50% damage, +35% boss HP. +50% score!',
+    enemyDmgMult: 1.5,
+    enemyFireMult: 0.68,
+    bossHpMult: 1.35,
+    scoreMult: 1.5
+  }
+};
+
+/* =========================================================================
+   STAR-POWERED FAMILY UPGRADE BENCH (#9)
+   ========================================================================= */
+export const UPGRADES = [
+  {
+    id: 'od_turbo',
+    name: 'Overdrive Dynamo',
+    icon: '⚡',
+    desc: 'Recharges Overdrive & Family Ultimate faster on every hit and cell.',
+    costs: [3, 6, 10],
+    perTierLabel: '+20% OD Gain / tier'
+  },
+  {
+    id: 'shield_amp',
+    name: 'Resonance Amplifier',
+    icon: '🌀',
+    desc: 'Expands special ability shockwaves, shield bash & sonic bark radius.',
+    costs: [3, 6, 10],
+    perTierLabel: '+18% Special Power / tier'
+  },
+  {
+    id: 'rapid_fire',
+    name: 'Turbo Blaster Core',
+    icon: '🔫',
+    desc: 'Boosts projectile fire rate and hero shot damage across the squad.',
+    costs: [4, 7, 12],
+    perTierLabel: '+12% Fire Rate & Dmg / tier'
+  },
+  {
+    id: 'iron_heart',
+    name: 'Maple Street Grit',
+    icon: '❤️',
+    desc: 'Increases maximum HP for all 6 family heroes and heals more from medkits.',
+    costs: [3, 6, 10],
+    perTierLabel: '+15 Max HP & +5 Heal / tier'
+  },
+  {
+    id: 'magnet_pulse',
+    name: 'Scout Magnet Pulse',
+    icon: '🧲',
+    desc: 'Widens pickup magnet pull for all heroes and extends combo timer.',
+    costs: [2, 5, 9],
+    perTierLabel: '+45px Magnet & +0.8s Combo / tier'
+  }
+];
+
+/* =========================================================================
+   UNLOCKABLE ALTERNATE HERO SKINS (#10)
+   Unlocked via Saga clears, stars, or Family Mode. Rendered live via visual
+   costume accessories (tactical visor, cape, space helmet, neon aura) + filter.
+   ========================================================================= */
+export const HERO_SKINS = {
+  cody: [
+    { id: 'default', name: 'Classic Suit', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '👔' },
+    { id: 'tactical', name: 'Tactical Riot', unlockDesc: '6 ★ or Saga 1', reqStars: 6, reqLevel: 5, filter: 'saturate(1.25) hue-rotate(-14deg)', accessory: 'visor_blue', badge: '🕶️' },
+    { id: 'rift_gold', name: 'Rift Champion', unlockDesc: '30 ★', reqStars: 30, filter: 'contrast(1.08) saturate(1.35)', accessory: 'cape_gold', badge: '👑' }
+  ],
+  megan: [
+    { id: 'default', name: 'Maple Dress', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '✨' },
+    { id: 'aero_pink', name: 'Aero Wing', unlockDesc: '8 ★ or Saga 2', reqStars: 8, reqLevel: 11, filter: 'saturate(1.3) hue-rotate(12deg)', accessory: 'wings_pink', badge: '🪽' },
+    { id: 'starlight', name: 'Starlight Commander', unlockDesc: '32 ★', reqStars: 32, filter: 'brightness(1.08) saturate(1.35)', accessory: 'halo_gold', badge: '🌟' }
+  ],
+  shep: [
+    { id: 'default', name: 'Gray Hoodie', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '⚡' },
+    { id: 'cyber_neon', name: 'Cyber Runner', unlockDesc: '10 ★ or Saga 3', reqStars: 10, reqLevel: 16, filter: 'hue-rotate(155deg) saturate(1.4)', accessory: 'visor_cyan', badge: '🤖' },
+    { id: 'volt_king', name: 'Lightning Ace', unlockDesc: '36 ★', reqStars: 36, filter: 'saturate(1.45) brightness(1.06)', accessory: 'aura_gold', badge: '⚡' }
+  ],
+  scooby: [
+    { id: 'default', name: 'Blue Bandana', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '🐕' },
+    { id: 'astro_hound', name: 'Astro Hound', unlockDesc: '6 ★', reqStars: 6, filter: 'saturate(1.15)', accessory: 'space_helmet', badge: '🧑‍🚀' },
+    { id: 'quake_king', name: 'Seismic Titan', unlockDesc: '24 ★', reqStars: 24, filter: 'contrast(1.12) saturate(1.3)', accessory: 'cape_red', badge: '🌋' }
+  ],
+  brigitte: [
+    { id: 'default', name: 'Leopard Hoodie', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '🦊' },
+    { id: 'super_pom', name: 'Super-Cape Pom', unlockDesc: '6 ★', reqStars: 6, filter: 'saturate(1.2)', accessory: 'cape_red', badge: '🦸' },
+    { id: 'royal_pom', name: 'Princess Sonic', unlockDesc: '28 ★', reqStars: 28, filter: 'brightness(1.07) saturate(1.28)', accessory: 'crown_gold', badge: '👑' }
+  ],
+  charlie: [
+    { id: 'default', name: 'Scout Coat', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '🐾' },
+    { id: 'stealth_ops', name: 'Night-Ops Scout', unlockDesc: '8 ★', reqStars: 8, filter: 'contrast(1.12) saturate(1.2)', accessory: 'visor_green', badge: '🥽' },
+    { id: 'emerald_dash', name: 'Rift Strider', unlockDesc: '28 ★', reqStars: 28, filter: 'hue-rotate(24deg) saturate(1.4)', accessory: 'scarf_cyan', badge: '💫' }
+  ]
+};
+
+/* =========================================================================
+   CHARACTER VOICE BLIPS & DOG BARKS (#18)
+   ========================================================================= */
+export const VOICE_PROFILES = {
+  cody: { type: 'sawtooth', baseHz: 175, rangeHz: 45, dur: 0.055, isDog: false },
+  megan: { type: 'triangle', baseHz: 340, rangeHz: 80, dur: 0.05, isDog: false },
+  shep: { type: 'square', baseHz: 290, rangeHz: 75, dur: 0.045, isDog: false },
+  scooby: { type: 'sawtooth', baseHz: 155, rangeHz: 55, dur: 0.095, isDog: true, pitchDrop: 0.62 },
+  brigitte: { type: 'triangle', baseHz: 520, rangeHz: 140, dur: 0.065, isDog: true, pitchDrop: 0.78 },
+  charlie: { type: 'sawtooth', baseHz: 285, rangeHz: 95, dur: 0.075, isDog: true, pitchDrop: 0.7 },
+  tech: { type: 'square', baseHz: 245, rangeHz: 60, dur: 0.045, isDog: false },
+  all: { type: 'triangle', baseHz: 310, rangeHz: 90, dur: 0.06, isDog: false },
+  narrator: { type: 'sine', baseHz: 150, rangeHz: 24, dur: 0.04, isDog: false }
+};

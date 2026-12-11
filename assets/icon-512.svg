@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e1b4b"/>
+      <stop offset="60%" stop-color="#312e81"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="55%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <circle cx="256" cy="180" r="170" fill="#4ade80" opacity="0.14"/>
+  <!-- Saucer Silhouette -->
+  <ellipse cx="256" cy="118" rx="92" ry="26" fill="#64748b" stroke="#090d16" stroke-width="10"/>
+  <path d="M210 112 C216 74 296 74 302 112 Z" fill="#4ade80" stroke="#090d16" stroke-width="9"/>
+  <circle cx="198" cy="120" r="8" fill="#fef08a"/>
+  <circle cx="256" cy="126" r="9" fill="#38bdf8"/>
+  <circle cx="314" cy="120" r="8" fill="#f472b6"/>
+  <!-- Family Shield Emblem -->
+  <path d="M256 176 L378 214 L362 340 C354 394 312 436 256 462 C200 436 158 394 150 340 L134 214 Z"
+        fill="url(#shield)" stroke="#090d16" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M256 198 L354 230 L341 334 C334 378 302 412 256 436 C210 412 178 378 171 334 L158 230 Z"
+        fill="none" stroke="#93c5fd" stroke-width="8" opacity="0.75"/>
+  <!-- Comic Lightning Bolt -->
+  <path d="M276 218 L210 322 L256 322 L236 410 L306 296 L260 296 Z"
+        fill="url(#gold)" stroke="#090d16" stroke-width="11" stroke-linejoin="round"/>
+</svg>
