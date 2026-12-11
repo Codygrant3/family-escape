@@ -2331,15 +2331,6 @@ export function renderGame() {
 
       ctx.scale(squashX, squashY);
       ctx.drawImage(sheetFrame, -drawW * 0.5, -targetH + runBob, drawW, targetH);
-
-      // Subtle golden impact arc on melee attack (Brigitte & Cody already have shield/sonic bark drawn!)
-      if (player.atkTimer > 0 && engineState.selectedHeroId !== 'brigitte') {
-        ctx.strokeStyle = engineState.selectedHeroId === 'cody' ? '#38bdf8' : '#facc15';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(26, -36, 34, -0.75, 0.75);
-        ctx.stroke();
-      }
     } else {
       ctx.scale(1.12, 1.12);
       drawAnimatedHero(ctx, engineState.selectedHeroId, animState);
