@@ -1907,7 +1907,7 @@ export function renderGame() {
     }
 
     if (hz.kind === 'downed_pole') {
-      drawDownedPowerLine(ctx, hz, elapsed);
+      drawDownedPowerLine(ctx, hz, sagaMap, elapsed);
       continue;
     }
 
@@ -2574,7 +2574,7 @@ export function renderGame() {
 /* =========================================================================
    SAGA 2 SPARKING DOWNED TRANSFORMER, LIVE WIRES & DYNAMIC SURFACE LIGHTING
    ========================================================================= */
-function drawDownedPowerLine(ctx, hz, elapsed) {
+function drawDownedPowerLine(ctx, hz, sagaMap, elapsed) {
   const x = hz.x;
   const y = hz.y;
   const active = Boolean(hz.active);
@@ -2582,10 +2582,10 @@ function drawDownedPowerLine(ctx, hz, elapsed) {
 
   // High-frequency electrical flicker envelope (strongest during active surge, simmering sparks between)
   const flicker = active
-    ? 0.65 + 0.35 * Math.abs(Math.sin(elapsed * 46 + x))
+    ? 0.68 + 0.32 * Math.abs(Math.sin(elapsed * 46 + x))
     : warn
-    ? 0.35 + 0.25 * Math.abs(Math.sin(elapsed * 26))
-    : 0.16 + 0.14 * Math.max(0, Math.sin(elapsed * 13 + x * 0.1));
+    ? 0.38 + 0.25 * Math.abs(Math.sin(elapsed * 26))
+    : 0.18 + 0.14 * Math.max(0, Math.sin(elapsed * 13 + x * 0.1));
 
   ctx.save();
 
@@ -2594,134 +2594,83 @@ function drawDownedPowerLine(ctx, hz, elapsed) {
   ctx.globalCompositeOperation = 'lighter';
 
   // Wide cyan-blue reflection pool illuminated directly across the asphalt road surface
-  const roadLightR = 105 + flicker * 42;
+  const roadLightR = 115 + flicker * 48;
   const roadGrad = ctx.createRadialGradient(x + 12, y + 4, 4, x + 12, y + 6, roadLightR);
-  roadGrad.addColorStop(0, `rgba(186, 230, 253, ${0.52 * flicker})`);
-  roadGrad.addColorStop(0.35, `rgba(56, 189, 248, ${0.36 * flicker})`);
-  roadGrad.addColorStop(0.75, `rgba(14, 165, 233, ${0.14 * flicker})`);
+  roadGrad.addColorStop(0, `rgba(186, 230, 253, ${0.55 * flicker})`);
+  roadGrad.addColorStop(0.35, `rgba(56, 189, 248, ${0.38 * flicker})`);
+  roadGrad.addColorStop(0.75, `rgba(14, 165, 233, ${0.15 * flicker})`);
   roadGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
   ctx.fillStyle = roadGrad;
   ctx.beginPath();
-  ctx.ellipse(x + 12, y + 6, roadLightR, 26 + flicker * 10, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + 12, y + 6, roadLightR, 28 + flicker * 10, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Upward ambient bounce halo lighting nearby walls, rubble, and ash clouds
-  const haloR = 135 + flicker * 55;
-  const haloGrad = ctx.createRadialGradient(x + 6, y - 24, 6, x + 6, y - 24, haloR);
-  haloGrad.addColorStop(0, `rgba(224, 242, 254, ${0.34 * flicker})`);
-  haloGrad.addColorStop(0.45, `rgba(56, 189, 248, ${0.22 * flicker})`);
+  // Upward ambient bounce halo lighting nearby ruined walls, rubble, and ash clouds
+  const haloR = 148 + flicker * 58;
+  const haloGrad = ctx.createRadialGradient(x + 8, y - 34, 8, x + 8, y - 34, haloR);
+  haloGrad.addColorStop(0, `rgba(224, 242, 254, ${0.36 * flicker})`);
+  haloGrad.addColorStop(0.45, `rgba(56, 189, 248, ${0.24 * flicker})`);
   haloGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.fillStyle = haloGrad;
   ctx.beginPath();
-  ctx.arc(x + 6, y - 24, haloR, 0, Math.PI * 2);
+  ctx.arc(x + 8, y - 34, haloR, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
 
-  // 2. Toppled weathered wooden utility pole leaning across the road edge
-  ctx.save();
-  ctx.translate(x - 34, y + 2);
-  ctx.rotate(0.62); // Fallen diagonally to the right
-  ctx.fillStyle = '#5c4033';
-  ctx.strokeStyle = '#090d16';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.roundRect(-7, -76, 14, 78, 3);
-  ctx.fill();
-  ctx.stroke();
+  // 2. Painterly AA Fallen Utility Pole & Mounted Steel Transformer Sprite (saga2_hazards:1)
+  const poleSprite = getMappedSprite(sagaMap?.downedPole);
+  const vibX = active ? (Math.random() - 0.5) * 2.2 : 0;
+  let tx = x + 16;
+  let ty = y - 48;
+  let tip1X = x + 52 + Math.sin(elapsed * (active ? 15 : 6) + x) * (active ? 10 : 4);
+  let tip1Y = y - 6 - Math.abs(Math.cos(elapsed * (active ? 12 : 5))) * (active ? 12 : 4);
+  let tip2X = x - 36 + Math.cos(elapsed * (active ? 13 : 5) + x) * (active ? 9 : 3);
+  let tip2Y = y - 8 - Math.abs(Math.sin(elapsed * (active ? 11 : 4))) * (active ? 10 : 3);
 
-  // Wood grain highlight
-  ctx.fillStyle = '#7c5844';
-  ctx.fillRect(-3, -72, 4, 70);
-
-  // Broken wooden cross-arm + ceramic insulators near the top of the fallen pole
-  ctx.fillStyle = '#4a3228';
-  ctx.fillRect(-26, -68, 52, 8);
-  ctx.strokeRect(-26, -68, 52, 8);
-  [-19, 19].forEach(ix => {
-    ctx.fillStyle = '#94a3b8';
-    ctx.beginPath();
-    ctx.arc(ix, -71, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  });
-  ctx.restore();
-
-  // 3. Dented cylindrical steel pole-mounted transformer drum resting on the asphalt
-  const tx = x + 4;
-  const ty = y - 16;
-  ctx.save();
-  ctx.translate(tx, ty);
-  ctx.rotate(0.18);
-  const trGrad = ctx.createLinearGradient(0, -14, 0, 14);
-  trGrad.addColorStop(0, '#94a3b8');
-  trGrad.addColorStop(0.45, '#64748b');
-  trGrad.addColorStop(1, '#334155');
-  ctx.fillStyle = trGrad;
-  ctx.strokeStyle = '#090d16';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.roundRect(-18, -14, 36, 28, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  // Cooling fins & top porcelain bushings
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 1.6;
-  for (let fx = -10; fx <= 10; fx += 6) {
-    ctx.beginPath();
-    ctx.moveTo(fx, -11);
-    ctx.lineTo(fx, 11);
-    ctx.stroke();
+  if (poleSprite) {
+    const pw = poleSprite.naturalWidth || poleSprite.width || 160;
+    const ph = poleSprite.naturalHeight || poleSprite.height || 120;
+    const targetH = 108;
+    const targetW = targetH * (pw / Math.max(1, ph));
+    ctx.drawImage(poleSprite, x - targetW * 0.48 + vibX, y - targetH + 8, targetW, targetH);
+    // Align transformer spark origin right onto the mounted steel cylinder on the painterly sprite
+    tx = x + targetW * 0.08 + vibX;
+    ty = y - targetH * 0.48;
+  } else {
+    // Fallback inked pole & drum
+    ctx.save();
+    ctx.translate(x - 24, y + 2);
+    ctx.rotate(0.55);
+    ctx.fillStyle = '#5c4033';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-7, -76, 14, 78);
+    ctx.strokeRect(-7, -76, 14, 78);
+    ctx.restore();
   }
-  ctx.fillStyle = '#cbd5e1';
-  ctx.strokeStyle = '#090d16';
-  ctx.lineWidth = 1.8;
-  ctx.fillRect(-10, -21, 6, 8);
-  ctx.strokeRect(-10, -21, 6, 8);
-  ctx.fillRect(4, -21, 6, 8);
-  ctx.strokeRect(4, -21, 6, 8);
 
-  // Glowing electric short-circuit crack across the dented transformer casing
-  if (flicker > 0.25) {
-    ctx.strokeStyle = active ? '#ffffff' : '#38bdf8';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-7, -6);
-    ctx.lineTo(0, 1);
-    ctx.lineTo(8, -4);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Rising dark scorched smoke wisp from the damaged transformer
+  // Rising dark scorched smoke wisp billowing from the damaged steel transformer
   for (let s = 0; s < 3; s++) {
     const sf = (elapsed * 0.85 + s * 0.33 + x * 0.01) % 1;
-    ctx.fillStyle = `rgba(30, 41, 59, ${(1 - sf) * 0.5})`;
+    ctx.fillStyle = `rgba(30, 41, 59, ${(1 - sf) * 0.52})`;
     ctx.beginPath();
-    ctx.arc(tx + Math.sin(elapsed * 2 + s) * 8, ty - 16 - sf * 44, 5 + sf * 12, 0, Math.PI * 2);
+    ctx.arc(tx + Math.sin(elapsed * 2 + s) * 9, ty - 12 - sf * 48, 5 + sf * 13, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 4. Two live whipping power lines arcing across the road
-  const wireAnchorX = x + 6;
-  const wireAnchorY = y - 54;
-  const tip1X = x + 46 + Math.sin(elapsed * (active ? 15 : 6) + x) * (active ? 12 : 4);
-  const tip1Y = y - 3 - Math.abs(Math.cos(elapsed * (active ? 12 : 5))) * (active ? 14 : 4);
-  const tip2X = x - 28 + Math.cos(elapsed * (active ? 13 : 5) + x) * (active ? 10 : 3);
-  const tip2Y = y - 2 - Math.abs(Math.sin(elapsed * (active ? 11 : 4))) * (active ? 11 : 3);
-
+  // 3. Extra live dangling power wire whipping down onto the asphalt
   ctx.strokeStyle = '#090d16';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(wireAnchorX, wireAnchorY);
-  ctx.quadraticCurveTo(x + 34, y - 30, tip1X, tip1Y);
-  ctx.moveTo(wireAnchorX - 14, wireAnchorY + 8);
-  ctx.quadraticCurveTo(x - 16, y - 24, tip2X, tip2Y);
+  ctx.moveTo(tx + 6, ty - 14);
+  ctx.quadraticCurveTo(x + 42, y - 34, tip1X, tip1Y);
+  ctx.moveTo(tx - 16, ty - 18);
+  ctx.quadraticCurveTo(x - 24, y - 36, tip2X, tip2Y);
   ctx.stroke();
 
-  // 5. Crackling electrical arcs & bouncing hot sparks!
+  // 4. Crackling electrical arcs & bouncing hot sparks!
   const drawArc = (ax, ay, bx, by, segs, col, width) => {
     ctx.strokeStyle = col;
     ctx.lineWidth = width;
@@ -2740,32 +2689,33 @@ function drawDownedPowerLine(ctx, hz, elapsed) {
   if (active || (warn && Math.floor(elapsed * 20) % 2 === 0)) {
     ctx.save();
     ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = active ? 18 : 10;
-    // Primary arc from transformer bushings to right live wire tip
-    drawArc(tx + 4, ty - 18, tip1X, tip1Y, 5, '#38bdf8', active ? 4.2 : 2.5);
-    drawArc(tx + 4, ty - 18, tip1X, tip1Y, 5, '#ffffff', active ? 1.8 : 1.1);
+    ctx.shadowBlur = active ? 20 : 10;
+    // Primary arc from transformer bushings down to live wire tip on road
+    drawArc(tx, ty - 8, tip1X, tip1Y, 5, '#38bdf8', active ? 4.2 : 2.5);
+    drawArc(tx, ty - 8, tip1X, tip1Y, 5, '#ffffff', active ? 1.8 : 1.1);
     if (active) {
-      // Secondary arc snapping to left wire tip & road
-      drawArc(tx - 8, ty - 16, tip2X, tip2Y, 4, '#22d3ee', 3.2);
-      drawArc(tx - 8, ty - 16, tip2X, tip2Y, 4, '#fef08a', 1.4);
+      // Secondary arc snapping to left wire tip & grounding on the road
+      drawArc(tx - 8, ty - 4, tip2X, tip2Y, 4, '#22d3ee', 3.2);
+      drawArc(tx - 8, ty - 4, tip2X, tip2Y, 4, '#fef08a', 1.4);
+      drawArc(tip1X, tip1Y, x + 64, y + 1, 3, '#38bdf8', 2.4);
     }
     ctx.restore();
   }
 
   // Hot looping sparks spraying out from the transformer & wire tips and bouncing off the asphalt
-  const sparkCount = active ? 8 : 3;
+  const sparkCount = active ? 9 : 3;
   for (let i = 0; i < sparkCount; i++) {
     const sf = (elapsed * (active ? 3.2 : 1.8) + i * (1 / sparkCount)) % 1;
-    const ox = i % 2 === 0 ? tip1X : tx + 2;
-    const oy = i % 2 === 0 ? tip1Y : ty - 14;
-    const dir = (i % 2 === 0 ? 1 : -1) * (18 + (i % 3) * 14);
+    const ox = i % 2 === 0 ? tip1X : tx;
+    const oy = i % 2 === 0 ? tip1Y : ty - 4;
+    const dir = (i % 2 === 0 ? 1 : -1) * (20 + (i % 3) * 14);
     const sx = ox + dir * sf;
-    const arcH = Math.sin(sf * Math.PI) * (active ? 26 : 14);
-    const sy = Math.min(y + 1, oy - arcH + sf * sf * 24);
+    const arcH = Math.sin(sf * Math.PI) * (active ? 28 : 14);
+    const sy = Math.min(y + 1, oy - arcH + sf * sf * 28);
     ctx.fillStyle = i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#fde047' : '#38bdf8';
     ctx.globalAlpha = 1 - sf * 0.85;
     ctx.beginPath();
-    ctx.arc(sx, sy, active ? 2.4 : 1.8, 0, Math.PI * 2);
+    ctx.arc(sx, sy, active ? 2.5 : 1.8, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
@@ -3606,60 +3556,104 @@ function drawSagaHazard(ctx, hz, sagaMap, elapsed, viewH) {
       ctx.fill();
     }
   } else if (hz.kind === 'tesla') {
-    // Saga 3 Tesla coil turret: inked steel base, copper coils, glowing charge sphere
+    // AA Saga 3 Tesla Coil Turret: painterly sprite (saga3_enemies:4) + additive floor light & live plasma arcs
     const baseY = hz.y;
-    const topY = hz.y - hz.h;
-    const charge = hz.charging ? 0.6 + Math.sin(elapsed * 40) * 0.4 : 0.25;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3;
-    ctx.fillStyle = hz.hitFlash > 0 ? '#e2e8f0' : '#334155';
+    const charge = hz.charging ? 0.65 + 0.35 * Math.abs(Math.sin(elapsed * 38)) : 0.28 + 0.12 * Math.sin(elapsed * 6);
+    const teslaSprite = getMappedSprite(sagaMap?.tesla);
+    const targetH = 114;
+    const sphereY = baseY - targetH * 0.72;
+
+    // 1. Additive cyan plasma reflection lighting up the cyber floor & surrounding air
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const floorR = 76 + charge * 42;
+    const fGrad = ctx.createRadialGradient(hz.x, baseY + 2, 4, hz.x, baseY + 2, floorR);
+    fGrad.addColorStop(0, `rgba(165, 243, 252, ${0.46 * charge})`);
+    fGrad.addColorStop(0.5, `rgba(34, 211, 238, ${0.26 * charge})`);
+    fGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = fGrad;
     ctx.beginPath();
-    ctx.roundRect(hz.x - hz.w * 0.55, baseY - 18, hz.w * 1.1, 18, 4);
+    ctx.ellipse(hz.x, baseY + 3, floorR, 20 + charge * 8, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(hz.x - 7, topY + 18, 14, hz.h - 36);
-    ctx.strokeRect(hz.x - 7, topY + 18, 14, hz.h - 36);
-    ctx.fillStyle = '#b45309';
-    for (let i = 0; i < 5; i++) {
-      const yy = topY + 26 + i * ((hz.h - 50) / 5);
+
+    const orbR = 44 + charge * 36;
+    const oGrad = ctx.createRadialGradient(hz.x, sphereY, 4, hz.x, sphereY, orbR);
+    oGrad.addColorStop(0, `rgba(236, 254, 255, ${0.72 * charge})`);
+    oGrad.addColorStop(0.45, `rgba(34, 211, 238, ${0.38 * charge})`);
+    oGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = oGrad;
+    ctx.beginPath();
+    ctx.arc(hz.x, sphereY, orbR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Painterly AA Tesla Coil sprite (or fallback inked tower)
+    const hitJx = hz.hitFlash > 0 ? (Math.random() - 0.5) * 6 : 0;
+    if (teslaSprite) {
+      const tw = teslaSprite.naturalWidth || teslaSprite.width || 110;
+      const th = teslaSprite.naturalHeight || teslaSprite.height || 120;
+      const drawW = targetH * (tw / Math.max(1, th));
+      ctx.drawImage(teslaSprite, hz.x - drawW * 0.5 + hitJx, baseY - targetH + 8, drawW, targetH);
+    } else {
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3;
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(hz.x - 16 + hitJx, baseY - 90, 32, 90);
+      ctx.strokeRect(hz.x - 16 + hitJx, baseY - 90, 32, 90);
+    }
+
+    // Brief white damage flash when shot
+    if (hz.hitFlash > 0) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
       ctx.beginPath();
-      ctx.ellipse(hz.x, yy, hz.w * 0.36, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(hz.x, baseY - targetH * 0.45, 26, 44, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // 3. Live crackling cyan-white plasma tendrils leaping off the top sphere
+    const arcCount = hz.charging ? 4 : 2;
+    ctx.save();
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = hz.charging ? 18 : 10;
+    for (let a = 0; a < arcCount; a++) {
+      const ang = elapsed * (hz.charging ? 11 : 5) + (a * Math.PI * 2) / arcCount;
+      const reach = hz.charging ? 36 : 22;
+      const midX = hz.x + Math.cos(ang + 0.25) * (reach * 0.55) + (Math.random() - 0.5) * 6;
+      const midY = sphereY + Math.sin(ang + 0.25) * (reach * 0.45) + (Math.random() - 0.5) * 6;
+      const endX = hz.x + Math.cos(ang) * reach;
+      const endY = sphereY + Math.sin(ang) * (reach * 0.8);
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = hz.charging ? 3.2 : 2.2;
+      ctx.beginPath();
+      ctx.moveTo(hz.x, sphereY);
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
-    const sphere = ctx.createRadialGradient(hz.x, topY + 8, 2, hz.x, topY + 8, 18);
-    sphere.addColorStop(0, '#ecfeff');
-    sphere.addColorStop(0.5, `rgba(34, 211, 238, ${0.6 + charge * 0.4})`);
-    sphere.addColorStop(1, 'rgba(8, 145, 178, 0.9)');
-    ctx.fillStyle = sphere;
-    ctx.shadowColor = '#22d3ee';
-    ctx.shadowBlur = 10 + charge * 22;
-    ctx.beginPath();
-    ctx.arc(hz.x, topY + 8, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.stroke();
-    if (hz.charging) {
-      ctx.strokeStyle = '#a5f3fc';
-      ctx.lineWidth = 2;
-      for (let a = 0; a < 3; a++) {
-        const ang = elapsed * 9 + a * 2.1;
-        ctx.beginPath();
-        ctx.moveTo(hz.x, topY + 8);
-        ctx.lineTo(hz.x + Math.cos(ang) * 16, topY + 8 + Math.sin(ang) * 12);
-        ctx.lineTo(hz.x + Math.cos(ang + 0.4) * 30, topY + 8 + Math.sin(ang + 0.4) * 22);
-        ctx.stroke();
-      }
-    }
+    ctx.restore();
   } else if (hz.kind === 'portal') {
-    // Saga 4 dimensional portal: swirling violet rift with inked rim
+    // AA Saga 4 dimensional portal: additive violet halo + painterly rift vortex + orbiting energy motes
     const vortex = getMappedSprite(sagaMap.riftVortex);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const pHalo = ctx.createRadialGradient(hz.x, hz.y, 6, hz.x, hz.y, hz.r * 2.2);
+    pHalo.addColorStop(0, 'rgba(245, 208, 254, 0.55)');
+    pHalo.addColorStop(0.5, 'rgba(168, 85, 247, 0.34)');
+    pHalo.addColorStop(1, 'rgba(126, 34, 206, 0)');
+    ctx.fillStyle = pHalo;
+    ctx.beginPath();
+    ctx.arc(hz.x, hz.y, hz.r * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     ctx.translate(hz.x, hz.y);
     ctx.rotate(hz.spin || elapsed * 3);
     if (vortex) {
-      ctx.globalAlpha = 0.95;
-      ctx.drawImage(vortex, -hz.r * 1.5, -hz.r * 1.5, hz.r * 3, hz.r * 3);
+      ctx.globalAlpha = 0.96;
+      ctx.drawImage(vortex, -hz.r * 1.65, -hz.r * 1.65, hz.r * 3.3, hz.r * 3.3);
       ctx.globalAlpha = 1;
     } else {
       for (let i = 0; i < 4; i++) {
@@ -3670,11 +3664,19 @@ function drawSagaHazard(ctx, hz, sagaMap, elapsed, viewH) {
         ctx.stroke();
       }
     }
+    // Orbiting crackling violet sparks around the event horizon
+    for (let k = 0; k < 4; k++) {
+      const ka = elapsed * 4.5 + (k * Math.PI) / 2;
+      ctx.fillStyle = k % 2 === 0 ? '#f5d0fe' : '#c084fc';
+      ctx.beginPath();
+      ctx.arc(Math.cos(ka) * (hz.r * 1.1), Math.sin(ka) * (hz.r * 1.1), 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#1e1b4b';
     ctx.strokeStyle = '#090d16';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, 0, hz.r * 0.38, 0, Math.PI * 2);
+    ctx.arc(0, 0, hz.r * 0.36, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }

@@ -637,6 +637,7 @@ export const SPRITE_MAP = {
     raft: { sheet: 'saga2_hazards', idx: 6 },       // Orange rescue raft
     hydrant: { sheet: 'saga2_hazards', idx: 3 },    // Bursting fire hydrant (fallback)
     hydrantBody: { sheet: 'saga1_props', idx: 5 },  // Clean red hydrant body for animated water spray & puddle
+    downedPole: { sheet: 'saga2_hazards', idx: 1 }, // Painterly fallen utility pole & mounted steel transformer
     fissure: { sheet: 'saga2_hazards', idx: 0 }, // Magma fissure
     obstacles: [
       { sheet: 'saga2_hazards', idx: 1 }, // Fallen utility pole
@@ -675,6 +676,7 @@ export const SPRITE_MAP = {
     fissure: { sheet: 'saga3_props2', idx: 6 },    // Electrified cyber arc pit
     laserGate: { sheet: 'saga3_enemies', idx: 3 }, // Vertical red laser gate
     crusher: { sheet: 'saga3_enemies', idx: 5 },   // Overhead factory crusher claw
+    tesla: { sheet: 'saga3_enemies', idx: 4 },     // Painterly AA Tesla coil turret
     obstacles: [
       { sheet: 'saga3_enemies', idx: 6 }, // Cyan holo-shield barrier
       { sheet: 'saga3_props1', idx: 5 },  // Metal factory crate
