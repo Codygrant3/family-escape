@@ -52,7 +52,8 @@ import {
   routeBulkFilename,
   exportStandaloneHtml
 } from './assets.js';
-import { COMIC_ISSUES, comicState, openComicIssue, showRadioBanter } from './comic.js';
+import { COMIC_ISSUES, BONUS_COMICS, isBonusComicUnlocked, comicState, openComicIssue, showRadioBanter } from './comic.js';
+import { initPhotoMode, openPhotoMode } from './photomode.js';
 import {
   gamepadState,
   initGamepad,
@@ -81,6 +82,7 @@ import {
   prevComicPanel,
   launchFromComic,
   buildLevel,
+  renderGame,
   pauseGame,
   resumeGame,
   restartCurrentLevel,
@@ -88,6 +90,8 @@ import {
   triggerJump,
   releaseJump,
   triggerAttack,
+  startAttackHold,
+  releaseAttackHold,
   triggerSpecial,
   triggerUltimate,
   triggerP2Jump,
@@ -208,14 +212,14 @@ function updateDynamicInputPrompts() {
   if (legendEl) {
     if (activeInputDevice === 'xbox') {
       legendEl.innerHTML =
-        `<span class="gamepad-legend">🎮 XBOX: <kbd>LS</kbd>/<kbd>D-PAD</kbd> HERO • <kbd>LB</kbd>/<kbd>RB</kbd> SAGA • <kbd>A</kbd> START • <kbd>Y</kbd> MISSIONS • <kbd>X</kbd> COMICS &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK • <kbd>B</kbd> SPECIAL • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
+        `<span class="gamepad-legend">🎮 XBOX: <kbd>LS</kbd>/<kbd>D-PAD</kbd> HERO • <kbd>LB</kbd>/<kbd>RB</kbd> SAGA • <kbd>A</kbd> START • <kbd>Y</kbd> MISSIONS • <kbd>X</kbd> COMICS &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK (HOLD: CHARGE) • <kbd>B</kbd> SPECIAL • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
     } else if (activeInputDevice === 'touch') {
       legendEl.innerHTML =
-        `📱 TOUCH: TAP HERO CARDS TO SELECT • TAP <kbd>▶ START MISSION</kbd> • IN-GAME: USE ON-SCREEN CONTROLS + <kbd>⇄</kbd> SWAP + <kbd>🔥</kbd> ULTIMATE`;
+        `📱 TOUCH: TAP HERO CARDS TO SELECT • IN-GAME: HOLD <kbd>⚔️</kbd> FOR CHARGED SHOT • <kbd>⇄</kbd> SWAP • <kbd>🔥</kbd> ULTIMATE`;
     } else {
       legendEl.innerHTML =
-        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd> ATK • <kbd>${formatKeyCode(kb.special)}</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
-        `<span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK • <kbd>B</kbd> SPEC • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
+        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd> ATK (HOLD: CHARGE) • <kbd>${formatKeyCode(kb.special)}</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
+        `<span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK (HOLD: CHARGE) • <kbd>B</kbd> SPEC • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
     }
   }
 
@@ -244,11 +248,11 @@ function updateDynamicInputPrompts() {
   const spotTip = document.querySelector('#spotlight-card .spot-tip');
   if (spotTip) {
     if (activeInputDevice === 'xbox') {
-      spotTip.innerHTML = '⇄ Tag-Team: swap heroes mid-level with <b>LB</b> / <b>RB</b> • <b>Y</b> for Family Ultimate!';
+      spotTip.innerHTML = '⇄ Swap: <b>LB</b>/<b>RB</b> • ⚡ Hold <b>X</b> for Charged Shot! • <b>Y</b> Ultimate!';
     } else if (activeInputDevice === 'touch') {
-      spotTip.innerHTML = '⇄ Tag-Team: tap <b>⇄</b> or portraits mid-level to swap • tap <b>🔥</b> at 100% OD!';
+      spotTip.innerHTML = '⇄ Tap <b>⇄</b> to swap • ⚡ Hold <b>⚔️</b> for Charged Shot! • <b>🔥</b> Ultimate!';
     } else {
-      spotTip.innerHTML = `⇄ Tag-Team: swap mid-level with <b>${formatKeyCode(kb.swap)}</b> / <b>Tab</b> / <b>1–6</b> • <b>${formatKeyCode(kb.ultimate)}</b> for Ultimate!`;
+      spotTip.innerHTML = `⇄ Swap: <b>${formatKeyCode(kb.swap)}</b>/<b>Tab</b>/<b>1–6</b> • ⚡ Hold <b>${formatKeyCode(kb.attack)}</b> for Charged Shot! • <b>${formatKeyCode(kb.ultimate)}</b> Ultimate!`;
     }
   }
 }
@@ -439,12 +443,26 @@ function updateSaveUI() {
   const endlessBtn = document.getElementById('btn-endless');
   const profileBtn = document.getElementById('btn-open-profiles');
   const trophiesBtn = document.getElementById('btn-open-trophies');
+  const comicsBtn = document.getElementById('btn-open-comics');
 
   const hasProgress = save.highestLevel > 1 || save.bestScore > 0 || save.completedGame || totalStars > 0;
   const modesUnlocked = Boolean(save.completedGame || save.settings?.unlockAll);
   const earnedTrophies = Object.keys(save.achievements || {}).filter(id =>
     ACHIEVEMENTS.some(a => a.id === id)
   ).length;
+
+  if (comicsBtn) {
+    const bonusIds = Object.keys(BONUS_COMICS || {});
+    const unlockedBonusCount = bonusIds.filter(id => isBonusComicUnlocked(id, save)).length;
+    comicsBtn.classList.toggle('has-bonus-comics', unlockedBonusCount > 0);
+    if (unlockedBonusCount > 0) {
+      comicsBtn.innerHTML = `📖 Comics <span class="comics-bonus-badge">🦴 ${unlockedBonusCount}/${bonusIds.length}</span>`;
+      comicsBtn.title = `Read Issues #1–#5 + ${unlockedBonusCount}/${bonusIds.length} unlocked Bonus Mini-Comics!`;
+    } else {
+      comicsBtn.textContent = '📖 Comics';
+      comicsBtn.title = 'Read Issues #1–#5 (Collect Golden Bones to unlock 3 Bonus Mini-Comics!)';
+    }
+  }
 
   if (profileBtn) {
     const activeId = getActiveProfileId();
@@ -1756,6 +1774,53 @@ function closeSandboxModal() {
   clearGamepadFocus('#sandbox-overlay');
 }
 
+/* --- #7 Comic-Book Snapshot Studio / Photo Mode Modal --- */
+let photoFocusIdx = 0;
+
+function getPhotoNavTargets() {
+  return Array.from(
+    document.querySelectorAll(
+      '#photo-overlay #photo-frame-select, #photo-overlay #photo-stickers button, #photo-overlay #btn-photo-clear, #photo-overlay #btn-photo-download, #photo-overlay #btn-close-photo'
+    )
+  );
+}
+
+function applyPhotoFocus() {
+  const targets = getPhotoNavTargets();
+  clearGamepadFocus('#photo-overlay');
+  if (!targets.length) return;
+  photoFocusIdx = ((photoFocusIdx % targets.length) + targets.length) % targets.length;
+  const el = targets[photoFocusIdx];
+  el.classList.add('gp-focus');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function openPhotoStudioModal() {
+  const canvas = document.getElementById('game-canvas');
+  // Guarantee the paused gameplay canvas is freshly rendered before capturing the snapshot
+  if (typeof renderGame === 'function') renderGame();
+  const snap = typeof getHudSnapshot === 'function' ? getHudSnapshot() : null;
+  const cfg = LEVEL_CONFIGS[engineState.currentLevelIdx] || LEVEL_CONFIGS[0];
+  const hero = getHeroById(snap?.heroId || engineState.selectedHeroId);
+  const stageText = snap?.stageText || `SAGA ${cfg.saga} • LV ${cfg.lv}/20`;
+  const lv = cfg?.lv || 1;
+  openPhotoMode(canvas, {
+    stageText,
+    heroName: hero?.name || 'Cody',
+    lv
+  });
+  document.getElementById('photo-overlay')?.classList.remove('hidden');
+  photoFocusIdx = 0;
+  if (activeInputDevice === 'xbox') applyPhotoFocus();
+}
+
+function closePhotoStudioModal() {
+  const modal = document.getElementById('photo-overlay');
+  if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#photo-overlay');
+  if (engineState.gameState === 'paused') applyPauseFocus();
+}
+
 /* =========================================================================
    AA "CHOOSE YOUR FAMILY HERO" SELECTION SCREEN + SKIN PICKER (#10)
    ========================================================================= */
@@ -2203,6 +2268,16 @@ function bindUI() {
     });
   }
 
+  // Wave 3: Comic-Book Snapshot Studio / Photo Mode (#7)
+  initPhotoMode({ onClose: closePhotoStudioModal });
+  document.getElementById('btn-pause-photo')?.addEventListener('click', openPhotoStudioModal);
+  const photoOverlay = document.getElementById('photo-overlay');
+  if (photoOverlay) {
+    photoOverlay.addEventListener('click', e => {
+      if (e.target === photoOverlay) closePhotoStudioModal();
+    });
+  }
+
   // Boss Rush & Endless Survival bindings (#12)
   document.getElementById('btn-boss-rush')?.addEventListener('click', () => {
     const save = refreshCachedSave();
@@ -2349,6 +2424,7 @@ function bindUI() {
     const trophiesOpen = !document.getElementById('trophies-overlay')?.classList.contains('hidden');
     const journalOpen = !document.getElementById('journal-overlay')?.classList.contains('hidden');
     const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
+    const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
 
     if (scorecardOpen) {
       if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
@@ -2368,7 +2444,7 @@ function bindUI() {
       return;
     }
 
-    if (assetOpen || missionsOpen || settingsOpen || upgradesOpen || profilesOpen || trophiesOpen || journalOpen || sandboxOpen) {
+    if (assetOpen || missionsOpen || settingsOpen || upgradesOpen || profilesOpen || trophiesOpen || journalOpen || sandboxOpen || photoOpen) {
       const targetTag = (e.target?.tagName || '').toLowerCase();
       const typingInField = targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select';
       if (e.code === 'Escape') {
@@ -2377,7 +2453,8 @@ function bindUI() {
           e.target.blur();
           return;
         }
-        if (settingsOpen) closeSettings();
+        if (photoOpen) closePhotoStudioModal();
+        else if (settingsOpen) closeSettings();
         else if (upgradesOpen) closeUpgradesModal();
         else if (profilesOpen) closeProfilesModal();
         else if (trophiesOpen) closeTrophiesModal();
@@ -2502,7 +2579,7 @@ function bindUI() {
     }
     if (e.code === kb.attack || (kb.attack === 'KeyJ' && e.code === 'KeyZ')) {
       keys.atk = true;
-      triggerAttack();
+      if (!e.repeat) startAttackHold();
     }
     if (e.code === kb.special || (kb.special === 'KeyE' && (e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft'))) {
       if (!e.repeat) triggerSpecial();
@@ -2557,6 +2634,7 @@ function bindUI() {
     }
     if (e.code === kb.attack || (kb.attack === 'KeyJ' && e.code === 'KeyZ')) {
       keys.atk = false;
+      releaseAttackHold();
     }
   });
 
@@ -2606,14 +2684,40 @@ function bindUI() {
       releaseJump();
     }
   );
-  bindTouch(
-    't-atk',
-    () => {
+  // Hold-to-Charge Attack button (#1): supports both Pointer Events & Touch Events without double-firing
+  const atkTouchEl = document.getElementById('t-atk');
+  if (atkTouchEl) {
+    let atkTouchActive = false;
+    const onAtkDown = e => {
+      e.preventDefault();
+      if (e.pointerType === 'touch' || e.type === 'touchstart') setInputDevice('touch');
+      if (atkTouchActive) return;
+      atkTouchActive = true;
+      atkTouchEl.classList.add('active');
+      if (e.pointerId != null) {
+        try {
+          atkTouchEl.setPointerCapture(e.pointerId);
+        } catch (_) {}
+      }
       keys.atk = true;
-      triggerAttack();
-    },
-    () => (keys.atk = false)
-  );
+      startAttackHold();
+    };
+    const onAtkUp = e => {
+      if (e) e.preventDefault();
+      if (!atkTouchActive) return;
+      atkTouchActive = false;
+      atkTouchEl.classList.remove('active');
+      keys.atk = false;
+      releaseAttackHold();
+    };
+    atkTouchEl.addEventListener('pointerdown', onAtkDown);
+    atkTouchEl.addEventListener('pointerup', onAtkUp);
+    atkTouchEl.addEventListener('pointercancel', onAtkUp);
+    atkTouchEl.addEventListener('lostpointercapture', onAtkUp);
+    atkTouchEl.addEventListener('touchstart', onAtkDown, { passive: false });
+    atkTouchEl.addEventListener('touchend', onAtkUp, { passive: false });
+    atkTouchEl.addEventListener('touchcancel', onAtkUp, { passive: false });
+  }
   bindTouch('t-spec', () => triggerSpecial());
   bindTouch('t-swap', () => swapHero(1));
   bindTouch('t-ult', () => triggerUltimate());
@@ -2690,7 +2794,14 @@ window.__FAMILY_ESCAPE__ = {
   openProfilesModal,
   openTrophiesModal,
   openJournalModal,
-  openSandboxModal
+  openSandboxModal,
+  BONUS_COMICS,
+  isBonusComicUnlocked,
+  startAttackHold,
+  releaseAttackHold,
+  openPhotoMode,
+  openPhotoStudioModal,
+  closePhotoStudioModal
 };
 
 /* =========================================================================
@@ -2738,6 +2849,7 @@ function activatePauseFocus() {
 
 function isAnyModalOpen() {
   return (
+    !document.getElementById('photo-overlay')?.classList.contains('hidden') ||
     !document.getElementById('scorecard-overlay')?.classList.contains('hidden') ||
     !document.getElementById('upgrades-overlay')?.classList.contains('hidden') ||
     !document.getElementById('profiles-overlay')?.classList.contains('hidden') ||
@@ -2751,6 +2863,7 @@ function isAnyModalOpen() {
 }
 
 function stepModalNav(dx, dy) {
+  const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
   const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
   const profilesOpen = !document.getElementById('profiles-overlay')?.classList.contains('hidden');
@@ -2759,6 +2872,16 @@ function stepModalNav(dx, dy) {
   const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (photoOpen) {
+    const targets = getPhotoNavTargets();
+    if (!targets.length) return;
+    const step = dx !== 0 ? dx : dy;
+    photoFocusIdx = ((photoFocusIdx + step) % targets.length + targets.length) % targets.length;
+    applyPhotoFocus();
+    audio.sfx('page');
+    return;
+  }
 
   if (scorecardOpen) {
     const btns = getScorecardButtons();
@@ -2883,6 +3006,7 @@ function stepModalNav(dx, dy) {
 }
 
 function activateModalFocus() {
+  const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
   const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
   const profilesOpen = !document.getElementById('profiles-overlay')?.classList.contains('hidden');
@@ -2891,6 +3015,24 @@ function activateModalFocus() {
   const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (photoOpen) {
+    const targets = getPhotoNavTargets();
+    const el = targets[Math.max(0, Math.min(targets.length - 1, photoFocusIdx))];
+    if (!el) return;
+    if (el.tagName === 'SELECT') {
+      const opts = Array.from(el.options);
+      if (opts.length) {
+        const curIdx = Math.max(0, opts.findIndex(o => o.value === el.value));
+        el.value = opts[(curIdx + 1) % opts.length].value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        audio.sfx('page');
+      }
+    } else {
+      el.click();
+    }
+    return;
+  }
 
   if (scorecardOpen) {
     const btns = getScorecardButtons();
@@ -2976,6 +3118,11 @@ initGamepad({
   onModalNav: stepModalNav,
   onModalSelect: activateModalFocus,
   onCloseModal: () => {
+    const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
+    if (photoOpen) {
+      closePhotoStudioModal();
+      return;
+    }
     const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
     if (scorecardOpen) {
       closeScorecard();
@@ -3033,7 +3180,8 @@ initGamepad({
   onComicLaunch: launchFromComic,
   onJump: triggerJump,
   onJumpRelease: releaseJump,
-  onAttack: triggerAttack,
+  onAttack: startAttackHold,
+  onAttackRelease: releaseAttackHold,
   onSpecial: triggerSpecial,
   onUltimate: triggerUltimate,
   onSwap: dir => swapHero(dir),

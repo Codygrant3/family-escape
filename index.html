@@ -150,8 +150,8 @@
 
       <div class="menu-footer">
         <div class="menu-key-legend" id="menu-key-legend">
-          <kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>SPACE</kbd> JUMP • <kbd>J</kbd> ATTACK • <kbd>E</kbd> SPECIAL • <kbd>F</kbd> ULTIMATE • <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP
-          <span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>LS</kbd> MOVE • <kbd>A</kbd> JUMP • <kbd>X</kbd> ATTACK • <kbd>B</kbd> SPECIAL • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>
+          <kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>SPACE</kbd> JUMP • <kbd>J</kbd> ATTACK (HOLD: CHARGE) • <kbd>E</kbd> SPECIAL • <kbd>F</kbd> ULTIMATE • <kbd>Q</kbd>/<kbd>TAB</kbd> SWAP
+          <span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>LS</kbd> MOVE • <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK (HOLD: CHARGE) • <kbd>B</kbd> SPECIAL • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>
         </div>
         <div class="menu-status-row">
           <span id="asset-boot-status">Checking ./assets/ folder...</span>
@@ -195,6 +195,7 @@
       <div class="row" style="justify-content:center;flex-direction:column;">
         <button class="btn btn-primary" id="btn-resume" style="width:100%;">▶ Resume Mission</button>
         <button class="btn" id="btn-restart-lv" style="width:100%;">🔄 Restart Current Level</button>
+        <button class="btn btn-photo-mode" id="btn-pause-photo" style="width:100%;">📸 Photo Mode</button>
         <button class="btn btn-upgrade-bench" id="btn-pause-upgrades" style="width:100%;">⚡ Family Upgrade Bench</button>
         <button class="btn" id="btn-pause-missions" style="width:100%;">🗺️ Mission Select Map</button>
         <button class="btn" id="btn-pause-settings" style="width:100%;">⚙️ Settings</button>
@@ -328,6 +329,7 @@
               <button type="button" class="btn keybind-reset-btn" id="btn-reset-keybinds">↺ Reset Defaults</button>
             </div>
             <div class="keybind-grid" id="keybind-grid"></div>
+            <div class="keybind-tip">⚡ Tip: Hold Attack for Charged Shot! (Shatters Riot Bot shields in 1 hit)</div>
           </div>
         </div>
       </div>
@@ -488,6 +490,65 @@
           <div class="sandbox-saved-bar">
             <span class="sandbox-panel-label">SAVED STAGES</span>
             <div id="sandbox-saved-list" class="sandbox-saved-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Comic-Book Snapshot Studio / Photo Mode Modal (#7) -->
+  <div id="photo-overlay" class="overlay hidden">
+    <div class="card photo-studio-card" role="dialog" aria-labelledby="photo-studio-title">
+      <div class="photo-studio-header">
+        <div>
+          <h2 id="photo-studio-title" style="font-size:20px;letter-spacing:0.5px;">📸 COMIC SNAPSHOT STUDIO</h2>
+          <div class="photo-studio-sub">Frame your hero moment, stamp &amp; drag comic stickers, and download a PNG cover!</div>
+        </div>
+        <button type="button" class="btn" id="btn-close-photo">✕ Close</button>
+      </div>
+
+      <div class="photo-studio-body">
+        <div class="photo-preview-wrap">
+          <canvas id="photo-canvas" width="1280" height="720"></canvas>
+        </div>
+
+        <div class="photo-controls">
+          <div class="photo-controls-row">
+            <label class="photo-field photo-field-frame" for="photo-frame-select">
+              <span>FRAME STYLE</span>
+              <select id="photo-frame-select" class="setting-select" aria-label="Comic frame style">
+                <option value="classic">Classic Issue Cover</option>
+                <option value="splash">Action Splash</option>
+                <option value="noir">Rift Noir</option>
+                <option value="minimal">Clean Ink Border</option>
+              </select>
+            </label>
+            <label class="photo-field photo-field-title" for="photo-title">
+              <span>ISSUE TITLE</span>
+              <input type="text" id="photo-title" class="photo-text-input" value="FAMILY ESCAPE #1" maxlength="44" placeholder="FAMILY ESCAPE #1" />
+            </label>
+            <label class="photo-field photo-field-caption" for="photo-caption">
+              <span>CAPTION</span>
+              <input type="text" id="photo-caption" class="photo-text-input" value="" maxlength="96" placeholder="Narrator caption box..." />
+            </label>
+          </div>
+
+          <div class="photo-controls-row photo-stickers-row">
+            <div class="photo-stickers-group">
+              <span class="photo-dock-label">STICKERS (CLICK TO STAMP • DRAG ON CANVAS)</span>
+              <div id="photo-stickers" class="photo-stickers-dock">
+                <button type="button" class="photo-sticker-btn" data-sticker="pow" style="--stk-bg:#facc15;--stk-fg:#090d16;">POW!</button>
+                <button type="button" class="photo-sticker-btn" data-sticker="boom" style="--stk-bg:#f97316;--stk-fg:#ffffff;">BOOM!</button>
+                <button type="button" class="photo-sticker-btn" data-sticker="zap" style="--stk-bg:#22d3ee;--stk-fg:#090d16;">ZAP!</button>
+                <button type="button" class="photo-sticker-btn" data-sticker="whoa" style="--stk-bg:#ec4899;--stk-fg:#ffffff;">WHOA!</button>
+                <button type="button" class="photo-sticker-btn" data-sticker="woof" style="--stk-bg:#22c55e;--stk-fg:#090d16;">WOOF!</button>
+                <button type="button" class="photo-sticker-btn" data-sticker="hero" style="--stk-bg:#a855f7;--stk-fg:#ffffff;">HEROIC!</button>
+              </div>
+            </div>
+            <div class="photo-actions">
+              <button type="button" class="btn photo-clear-btn" id="btn-photo-clear">🗑️ Clear Stickers</button>
+              <button type="button" class="btn btn-start-mission photo-download-btn" id="btn-photo-download">💾 Download PNG</button>
+            </div>
           </div>
         </div>
       </div>

@@ -798,3 +798,147 @@ export const SANDBOX_PALETTE = [
   { id: 'portal', label: 'Warp Portal', icon: '🌀', cat: 'prop', w: 78, h: 96 },
   { id: 'boss', label: 'Arena Boss', icon: '👑', cat: 'boss', w: 210, h: 140 }
 ];
+
+/* =========================================================================
+   UNLOCKABLE BONUS MINI-COMICS (#10 — Unlocked by Golden Bones or Family Mode)
+   ========================================================================= */
+export const BONUS_COMICS = {
+  bonus_1: {
+    id: 'bonus_1',
+    issueNum: 'B1',
+    reqBones: 3,
+    theme: 'kitchen_heist',
+    soundscape: 'suburbs',
+    title: 'Bonus #1: The Dogs’ Midnight Snack Heist',
+    subtitle: 'While the humans check the sky, the dog pack handles top-priority rations.',
+    openingNarrator: 'Five minutes before the UFOs landed, an equally urgent operation unfolded in the Maple Street kitchen.',
+    panels: [
+      {
+        title: 'Panel 1 — The Pantry Recon',
+        narrator: 'Charlie spots the top-shelf peanut butter biscuits.',
+        sfx: 'SNIFF-SNIFF!',
+        sfxColor: '#22c55e',
+        lines: [
+          { speaker: 'charlie', name: 'Charlie', text: 'Ruff! (Translation: Target acquired—three paces past the fridge!)' },
+          { speaker: 'scooby', name: 'Scooby', text: 'Woof-woof! (I’ll boost Brigitte onto the counter!)' }
+        ]
+      },
+      {
+        title: 'Panel 2 — Sonic Distraction',
+        narrator: 'When a saucer beam hits the backyard window, Brigitte barks the pantry latch clean open.',
+        sfx: 'YIP-BARK!!',
+        sfxColor: '#f97316',
+        lines: [
+          { speaker: 'brigitte', name: 'Brigitte', text: 'Yip-arf! (Take THAT, shiny sky frisbee—and pass the treats!)' },
+          { speaker: 'scooby', name: 'Scooby', text: 'Rrr-ruff! (Best rescue snacks in the galaxy!)' }
+        ]
+      },
+      {
+        title: 'Panel 3 — Squad Ready',
+        narrator: 'Fully fueled on biscuits, the three dogs sprint to the porch just as Cody raises his shield.',
+        sfx: 'CHOMP! WOOF!',
+        sfxColor: '#facc15',
+        lines: [
+          { speaker: 'charlie', name: 'Charlie', text: 'Woof! (No alien is touching our snack pantry!)' },
+          { speaker: 'cody', name: 'Cody', text: 'Wait—why do all three of you have biscuit crumbs on your noses?!' }
+        ]
+      }
+    ]
+  },
+  bonus_2: {
+    id: 'bonus_2',
+    issueNum: 'B2',
+    reqBones: 9,
+    theme: 'turbo_shortcut',
+    soundscape: 'storm',
+    title: 'Bonus #2: Shep’s Turbo-Dash Shortcut',
+    subtitle: 'Between Levels 6 and 7, Shep tests how fast his hoodie lightning really goes.',
+    openingNarrator: 'With the highway cracked open, Shep decides there is only one logical route across town: straight over the rooftops.',
+    panels: [
+      {
+        title: 'Panel 1 — Rooftop Launch',
+        narrator: 'A bursting Maple Street fire hydrant makes the world’s highest springboard.',
+        sfx: 'WHOOOSH!!',
+        sfxColor: '#38bdf8',
+        lines: [
+          { speaker: 'shep', name: 'Shep', text: 'Watch this, Mom! Hydrant jump into double Hyper Dash!' },
+          { speaker: 'megan', name: 'Megan', text: 'Shep! Wait for your father—and keep your backpack zipped!' }
+        ]
+      },
+      {
+        title: 'Panel 2 — Racing the Lightning',
+        narrator: 'Golden static crackles off his sneakers as he outruns a rolling quake boulder in mid-air.',
+        sfx: 'ZZZAP-ZOOM!',
+        sfxColor: '#facc15',
+        lines: [
+          { speaker: 'shep', name: 'Shep', text: 'HAHA! Did you see that UFO spin out trying to track me?!' },
+          { speaker: 'charlie', name: 'Charlie', text: 'Arf-arf! (Save some speed for me!)' }
+        ]
+      },
+      {
+        title: 'Panel 3 — Finding the Escape SUV',
+        narrator: 'Skidding down onto Maple Avenue, Shep spots an untouched blue SUV with the keys still inside.',
+        sfx: 'SKRRRRT!',
+        sfxColor: '#fb923c',
+        lines: [
+          { speaker: 'shep', name: 'Shep', text: 'Dad! I found our ride out of the ash storm!' },
+          { speaker: 'cody', name: 'Cody', text: 'Okay... I have to admit, that shortcut paid off.' }
+        ]
+      }
+    ]
+  },
+  bonus_3: {
+    id: 'bonus_3',
+    issueNum: 'B3',
+    reqBones: 18,
+    theme: 'garage_tech',
+    soundscape: 'cyber',
+    title: 'Bonus #3: Maple Street Garage Tech',
+    subtitle: 'How the family turned salvaged alien & AEGIS scrap into Charged Shots.',
+    openingNarrator: 'Inside the High Ground Camp workshop, Megan and Cody reverse-engineer a glowing AEGIS battery canister.',
+    panels: [
+      {
+        title: 'Panel 1 — Workbench Tinkering',
+        narrator: 'Sparks dance across the blueprint table as Megan wires an energy prism onto Cody’s shield.',
+        sfx: 'BZZT-CLINK!',
+        sfxColor: '#22d3ee',
+        lines: [
+          { speaker: 'megan', name: 'Megan', text: 'Hold the button for half a second and the capacitor overcharges—your shield disc will bounce between bots!' },
+          { speaker: 'cody', name: 'Cody', text: 'Wait—you also upgraded the dogs’ collars?!' }
+        ]
+      },
+      {
+        title: 'Panel 2 — Test Fire',
+        narrator: 'Brigitte tests her new Echo Wave collar, rattling every tin mug on the workbench.',
+        sfx: 'BOING-RING!!',
+        sfxColor: '#f472b6',
+        lines: [
+          { speaker: 'brigitte', name: 'Brigitte', text: 'Yip-BOOM! (Ten out of ten! Needs more sparkles!)' },
+          { speaker: 'shep', name: 'Shep', text: 'Whoa—my charged shot just chained lightning across three test dummies!' }
+        ]
+      },
+      {
+        title: 'Panel 3 — Ready for the Rift',
+        narrator: 'With all six family heroes overcharged, even the Abyssal Rift won’t know what hit it.',
+        sfx: 'KRA-ZAP!',
+        sfxColor: '#c084fc',
+        lines: [
+          { speaker: 'megan', name: 'Megan', text: 'Hold Attack to charge, release to shatter Riot Bot shields.' },
+          { speaker: 'all', name: 'The Family', text: 'Best garage workshop on Earth!' }
+        ]
+      }
+    ]
+  }
+};
+
+/* =========================================================================
+   COMIC SNAPSHOT STUDIO STICKERS (#7 — Photo Mode)
+   ========================================================================= */
+export const PHOTO_STICKERS = [
+  { id: 'pow', text: 'POW!', bg: '#facc15', fg: '#090d16' },
+  { id: 'boom', text: 'BOOM!', bg: '#f97316', fg: '#ffffff' },
+  { id: 'zap', text: 'ZAP!', bg: '#22d3ee', fg: '#090d16' },
+  { id: 'whoa', text: 'WHOA!', bg: '#ec4899', fg: '#ffffff' },
+  { id: 'woof', text: 'WOOF!', bg: '#22c55e', fg: '#090d16' },
+  { id: 'hero', text: 'HEROIC!', bg: '#a855f7', fg: '#ffffff' }
+];

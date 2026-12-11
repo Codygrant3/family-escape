@@ -9,7 +9,9 @@ import {
   FAMILY_PROFILES,
   ACHIEVEMENTS,
   BESTIARY_ENTRIES,
-  SANDBOX_PALETTE
+  SANDBOX_PALETTE,
+  BONUS_COMICS,
+  PHOTO_STICKERS
 } from './config.js';
 
 // Canonical data lives in ./config.js — re-exported for consumers & backwards compatibility
@@ -24,7 +26,9 @@ export {
   FAMILY_PROFILES,
   ACHIEVEMENTS,
   BESTIARY_ENTRIES,
-  SANDBOX_PALETTE
+  SANDBOX_PALETTE,
+  BONUS_COMICS,
+  PHOTO_STICKERS
 };
 
 export function getHeroById(id) {
@@ -691,6 +695,219 @@ function addBonusWarpPortal(cfg, groundY, platforms, hazards) {
   });
 }
 
+function assignSpecialistEnemies(cfg, groundY, enemies) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+  const lv = Number(cfg.lv) || 1;
+
+  // Frontal-Shielded Riot Bots (~30% of non-boulder ground enemies in Sagas 3-4 Lv 11-19 and Lv 4/10)
+  const allowRiot = (lv >= 11 && lv <= 19) || lv === 4 || lv === 10;
+  if (allowRiot) {
+    const shieldMax = 45 + cfg.saga * 10;
+    let groundIdx = 0;
+    for (const e of enemies) {
+      if (e.flying || e.isBoulder) continue;
+      if (groundIdx % 3 === 1) {
+        e.specialist = 'riot';
+        e.shieldHp = shieldMax;
+        e.maxShieldHp = shieldMax;
+      }
+      groundIdx++;
+    }
+  }
+
+  // Laser-Sight Snipers (~30% of flying/elevated enemies in Sagas 2-4 Lv 6-19)
+  if (lv >= 6 && lv <= 19) {
+    let flyerIdx = 0;
+    for (const e of enemies) {
+      if (!e.flying) continue;
+      if (flyerIdx % 3 === 1) {
+        e.specialist = 'sniper';
+        e.sniperAimTimer = 0;
+        e.sniperAimX = 0;
+        e.sniperAimY = 0;
+        e.sniperCooldown = 2.2;
+      }
+      flyerIdx++;
+    }
+  }
+
+  // Flying Repair Drones (1-2 hovering near enemy clusters in Sagas 3-4 Lv 12-19)
+  if (lv >= 12 && lv <= 19) {
+    const clusterAnchors = enemies.filter(e => !e.flying && !e.isBoulder);
+    if (clusterAnchors.length > 0) {
+      const droneCount = cfg.length >= 4400 ? 2 : 1;
+      const anchorIndices =
+        droneCount === 2
+          ? [
+              Math.min(clusterAnchors.length - 1, Math.max(0, Math.floor(clusterAnchors.length * 0.35))),
+              Math.min(clusterAnchors.length - 1, Math.max(0, Math.floor(clusterAnchors.length * 0.8)))
+            ]
+          : [Math.min(clusterAnchors.length - 1, Math.max(0, Math.floor(clusterAnchors.length * 0.55)))];
+      const usedX = new Set();
+      for (const aIdx of anchorIndices) {
+        const anchor = clusterAnchors[aIdx];
+        if (!anchor) continue;
+        const dx = Math.min(cfg.length - 520, Math.round(anchor.x + 45));
+        if (usedX.has(dx)) continue;
+        usedX.add(dx);
+        const hoverY = groundY - 195;
+        enemies.push({
+          x: dx,
+          y: hoverY,
+          w: 68,
+          h: 56,
+          vx: -78 - cfg.saga * 12,
+          flying: true,
+          isFlyer: true,
+          isBoulder: false,
+          isCrashAlien: false,
+          baseY: hoverY,
+          hp: 55,
+          maxHp: 55,
+          spriteIdx: 0,
+          shootCd: 99,
+          specialist: 'healer',
+          healTargetIdx: -1
+        });
+      }
+    }
+  }
+}
+
+const SWITCH_STAGE_LEVELS = new Set([11, 13, 14, 16, 18]);
+
+function addStageSwitchesAndTraps(cfg, groundY, platforms, hazards, enemies) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+  const lv = Number(cfg.lv) || 0;
+  if (!SWITCH_STAGE_LEVELS.has(lv)) return;
+
+  const linkNearbyLaserGate = (switchX, switchId) => {
+    let bestGate = null;
+    let bestDist = Infinity;
+    for (const h of hazards) {
+      if (h.kind !== 'laser_gate' || h.linkedSwitchId) continue;
+      const d = h.x - switchX;
+      if (d > 20 && d < 420 && d < bestDist) {
+        bestDist = d;
+        bestGate = h;
+      }
+    }
+    if (bestGate) {
+      bestGate.linkedSwitchId = switchId;
+    }
+    return bestGate;
+  };
+
+  const findGroundEnemyNear = desiredX => {
+    let best = null;
+    let bestDist = Infinity;
+    for (const e of enemies) {
+      if (e.flying || e.isBoulder) continue;
+      const d = Math.abs(e.x - desiredX);
+      if (d < 360 && d < bestDist) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best;
+  };
+
+  const pushSwitch = (x, switchId, targetKind) => {
+    hazards.push({
+      x,
+      y: groundY,
+      w: 48,
+      h: 56,
+      kind: 'switch',
+      switchId,
+      triggered: false,
+      targetKind
+    });
+  };
+
+  const pushTrapCrate = (desiredX, switchId) => {
+    const enemy = findGroundEnemyNear(desiredX);
+    const targetX = Math.round(enemy ? enemy.x : desiredX);
+    hazards.push({
+      x: targetX,
+      y: groundY - 255,
+      baseY: groundY - 255,
+      w: 78,
+      h: 66,
+      kind: 'trap_crate',
+      switchId,
+      dropped: false,
+      vy: 0,
+      crushed: false
+    });
+  };
+
+  const pushDrawbridge = (targetX, switchId) => {
+    platforms.push({
+      x: targetX,
+      y: groundY - 125,
+      baseY: groundY - 125,
+      prevY: groundY - 125,
+      w: 220,
+      h: 32,
+      kind: 'drawbridge',
+      switchId,
+      extended: false,
+      tileIdx: 0,
+      conveyorSpeed: 0,
+      bobAmp: 0,
+      bobSpeed: 0,
+      bobPhase: 0,
+      crumbleTimer: 0,
+      fallen: false
+    });
+  };
+
+  if (lv === 11 || lv === 14) {
+    // Switch 1: crate_drop above Riot Bot on seg 2 + powers down linked laser_gate
+    const sw1 = `sw_${lv}_1`;
+    pushSwitch(1015, sw1, 'crate_drop');
+    pushTrapCrate(1247, sw1);
+    linkNearbyLaserGate(1015, sw1);
+
+    // Switch 2: laser_disable for the seg 6 laser_gate
+    const sw2 = `sw_${lv}_2`;
+    pushSwitch(3205, sw2, 'laser_disable');
+    linkNearbyLaserGate(3205, sw2);
+  } else if (lv === 13) {
+    // Switch 1: laser_disable for seg 2 laser_gate
+    const sw1 = 'sw_13_1';
+    pushSwitch(1015, sw1, 'laser_disable');
+    linkNearbyLaserGate(1015, sw1);
+
+    // Switch 2: extends Energy Drawbridge over seg 6/7 fissure gap + powers down seg 6 laser_gate
+    const sw2 = 'sw_13_2';
+    pushSwitch(3220, sw2, 'bridge');
+    pushDrawbridge(3600, sw2);
+    linkNearbyLaserGate(3220, sw2);
+  } else if (lv === 16) {
+    // Switch 1: extends Energy Drawbridge across Fissure Gap #1 (2022..2137)
+    const sw1 = 'sw_16_1';
+    pushSwitch(1860, sw1, 'bridge');
+    pushDrawbridge(1970, sw1);
+
+    // Switch 2: extends Energy Drawbridge across Fissure Gap #2 (3652..3767)
+    const sw2 = 'sw_16_2';
+    pushSwitch(3490, sw2, 'bridge');
+    pushDrawbridge(3600, sw2);
+  } else if (lv === 18) {
+    // Switch 1: crate_drop above ground enemy on seg 4
+    const sw1 = 'sw_18_1';
+    pushSwitch(2215, sw1, 'crate_drop');
+    pushTrapCrate(2447, sw1);
+
+    // Switch 2: crate_drop above Riot Bot on seg 7
+    const sw2 = 'sw_18_2';
+    pushSwitch(3855, sw2, 'crate_drop');
+    pushTrapCrate(4077, sw2);
+  }
+}
+
 function generateCustomLevelEntities(cfg, groundY) {
   const platforms = [];
   const hazards = [];
@@ -1175,6 +1392,12 @@ export function generateLevelEntities(cfg, groundY) {
 
   // Hidden Golden Bonus Warp Portal on select campaign stages (#7)
   addBonusWarpPortal(cfg, groundY, platforms, hazards);
+
+  // Tactical Specialist Enemies: Riot Bots, Laser Snipers & Repair Drones (#2)
+  assignSpecialistEnemies(cfg, groundY, enemies);
+
+  // Interactive Power Relay Switches, Suspended Trap Crates & Energy Drawbridges (#3)
+  addStageSwitchesAndTraps(cfg, groundY, platforms, hazards, enemies);
 
   // End-of-stage Boss if applicable (+30% stronger HP + 3-move boss attack sequencer)
   if (cfg.boss) {
@@ -2117,6 +2340,12 @@ export function getTotalCollectibles(save = null) {
     0
   );
   return Math.min(60, sum);
+}
+
+export function isBonusComicUnlocked(bonusId, save = null) {
+  const s = save || loadProgress();
+  if (s.settings?.unlockAll) return true;
+  return getTotalCollectibles(s) >= (BONUS_COMICS[bonusId]?.reqBones ?? 999);
 }
 
 export function isSkinUnlocked(heroId, skinId, save = null) {

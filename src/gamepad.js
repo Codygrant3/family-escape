@@ -6,7 +6,7 @@
      LS / D-Pad : Move / Navigate Heroes
      A (0)      : Jump / Confirm / Next Comic Panel
      B (1)      : Special Ability / Overdrive / Back / Close Modal
-     X (2)      : Projectile Attack (Hold Rapid-Fire) / Open Comics on Menu
+     X (2)      : Projectile Attack (Tap / Hold to Charge Shot) / Open Comics on Menu
      Y (3)      : Family Ultimate (Playing) / Mission Map (Menu) / Restart (Pause)
      LB (4)     : Tag-Team Swap Prev Hero / Prev Saga / Prev Comic Panel
      RB (5)     : Tag-Team Swap Next Hero / Next Saga / Next Comic Panel
@@ -180,6 +180,7 @@ export function initGamepad(handlers = {}) {
       gamepadState.index = -1;
       gamepadState.isXbox = false;
       prevButtons.fill(false);
+      const wasAtkHeld = padHeld.atk;
       // Release any held pad-driven movement cleanly
       if (activeHandlers?.keys) {
         if (padHeld.left) activeHandlers.keys.left = false;
@@ -188,6 +189,7 @@ export function initGamepad(handlers = {}) {
         if (padHeld.atk) activeHandlers.keys.atk = false;
       }
       padHeld.left = padHeld.right = padHeld.up = padHeld.atk = false;
+      if (wasAtkHeld) activeHandlers?.onAttackRelease?.();
       activeHandlers?.onConnectionChange?.(false, '');
     }
   };
@@ -401,7 +403,8 @@ export function initGamepad(handlers = {}) {
 
       if (justPressed[0]) activeHandlers?.onJump?.();            // A: Jump
       if (justReleased[0]) activeHandlers?.onJumpRelease?.();    // A release: variable jump cut
-      if (justPressed[2]) activeHandlers?.onAttack?.();          // X: Projectile Attack
+      if (justPressed[2]) activeHandlers?.onAttack?.();          // X: Projectile Attack / Start Hold Charge
+      if (justReleased[2]) activeHandlers?.onAttackRelease?.();  // X release: fire Charged Shot
       if (justPressed[1]) activeHandlers?.onSpecial?.();         // B: Special Ability / Overdrive
 
       // Y (button 3) or simultaneous LB + RB triggers Family Overdrive Ultimate
