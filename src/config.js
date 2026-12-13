@@ -1018,3 +1018,53 @@ export const RESCUE_NPCS = [
   { id: 'biscuit', name: 'Puppy Biscuit', icon: '🐶', color: '#fb923c', quote: 'Yip-yap! (Brigitte is my hero!)' },
   { id: 'maya', name: 'Barista Maya', icon: '☕', color: '#a855f7', quote: 'Double espresso Overdrive boost—on the house!' }
 ];
+
+/* =========================================================================
+   INDIVIDUAL HERO MASTERY LEVELS (Lv 1 → Lv 5) & SIGNATURE PASSIVES (#1)
+   ========================================================================= */
+export const HERO_MASTERY_XP = [0, 120, 320, 620, 1050]; // Lv 1..5 cumulative XP thresholds
+
+export const HERO_PASSIVES = {
+  cody: {
+    name: 'Auto-Reflect Aegis',
+    icon: '🛡️',
+    unlockLv: 3,
+    desc: 'Auto-reflects 1 incoming enemy shot every 6s (4s at Lv 5).',
+    lv5Bonus: '4s cooldown + +8% Shield Bash power'
+  },
+  megan: {
+    name: 'Triple-Air Jump',
+    icon: '🪽',
+    unlockLv: 3,
+    desc: 'Unlocks a 3rd mid-air jump and smoother Aero Glide (even longer hover at Lv 5).',
+    lv5Bonus: 'Extended hover glide + +10% Aero Starburst dmg'
+  },
+  shep: {
+    name: 'Double Hyper Dash',
+    icon: '⚡',
+    unlockLv: 3,
+    desc: 'Stores 2 back-to-back Hyper Dash charges (faster recharge at Lv 5).',
+    lv5Bonus: '30% faster dash recharge + lightning trail dmg'
+  },
+  scooby: {
+    name: 'Quake Aftershock',
+    icon: '🌋',
+    unlockLv: 3,
+    desc: 'Seismic Ground-Pound triggers a second wide aftershock wave (+35% radius at Lv 5).',
+    lv5Bonus: '+35% aftershock radius & longer stun'
+  },
+  brigitte: {
+    name: 'Resonant Sonic Bark',
+    icon: '📢',
+    unlockLv: 3,
+    desc: 'Sonic Bark travels 45% wider and stuns aerial drones (+25% dmg at Lv 5).',
+    lv5Bonus: '+25% Sonic Bark damage & shockwave'
+  },
+  charlie: {
+    name: 'Treasure Sense Radar',
+    icon: '🧭',
+    unlockLv: 3,
+    desc: 'Highlights nearby Golden Bones, Stasis Pods & Warp Portals with golden arrows (+magnet at Lv 5).',
+    lv5Bonus: '+70px secret magnet radius & +15% pickup score'
+  }
+};

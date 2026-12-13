@@ -25,11 +25,15 @@ import {
   buildCustomLevelConfig,
   MINI_BOSS_DEFS,
   RESCUE_NPCS,
-  getExBossClearCount
+  getExBossClearCount,
+  HERO_MASTERY_XP,
+  HERO_PASSIVES,
+  getHeroMastery,
+  addHeroXp
 } from './levels.js';
 import { audio } from './audio.js';
 import { gamepadState, rumbleGamepad } from './gamepad.js';
-import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, preloadSagaAssets } from './assets.js';
+import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, getHeroPortrait, preloadSagaAssets } from './assets.js';
 import { drawAnimatedHero } from './heroes.js';
 import {
   comicState,
@@ -54,7 +58,8 @@ let uiCallbacks = {
   onGameComplete: null,
   onLevelComplete: null,
   onGameOver: null,
-  onAchievementUnlocked: null
+  onAchievementUnlocked: null,
+  onHeroLevelUp: null
 };
 
 function awardAchievement(id) {
@@ -67,6 +72,110 @@ function awardAchievement(id) {
       }
     }
     return ach;
+  } catch (_) {
+    return null;
+  }
+}
+
+/* =========================================================================
+   WAVE 5 (#1, #9): INDIVIDUAL HERO MASTERY XP & DYNAMIC MANGA CUT-INS
+   ========================================================================= */
+const heroPortraitImgCache = new Map();
+
+function getCachedHeroPortraitImg(heroId) {
+  try {
+    const src = getHeroPortrait(heroId);
+    if (!src || typeof Image === 'undefined') return null;
+    const cached = heroPortraitImgCache.get(heroId);
+    if (cached && cached.src === src) return cached.img;
+    const img = new Image();
+    img.src = src;
+    heroPortraitImgCache.set(heroId, { src, img });
+    return img;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getSafeHeroMastery(heroId) {
+  const id = heroId || engineState.selectedHeroId || 'cody';
+  try {
+    return getHeroMastery(id, engineState.saveCache || loadProgress());
+  } catch (_) {
+    const passive = HERO_PASSIVES?.[id] || null;
+    return {
+      heroId: id,
+      xp: 0,
+      level: 1,
+      isMax: false,
+      curLvXp: HERO_MASTERY_XP?.[0] ?? 0,
+      nextLvXp: HERO_MASTERY_XP?.[1] ?? 120,
+      pct: 0,
+      passive,
+      passiveUnlocked: false,
+      isLv5: false
+    };
+  }
+}
+
+export function triggerComicCutIn({
+  speakerId,
+  title = 'ACTION!!',
+  subtitle = '',
+  color = '#38bdf8',
+  accent = '#facc15',
+  isBoss = false,
+  duration = 0.68
+} = {}) {
+  const sid = speakerId || engineState.selectedHeroId || 'cody';
+  if (!isBoss) getCachedHeroPortraitImg(sid);
+  const dur = Math.max(0.35, Number(duration) || 0.68);
+  engineState.cutIn = {
+    speakerId: sid,
+    title: String(title || 'ACTION!!'),
+    subtitle: String(subtitle || ''),
+    color: color || '#38bdf8',
+    accent: accent || '#facc15',
+    isBoss: Boolean(isBoss),
+    duration: dur,
+    timer: dur,
+    elapsed: 0
+  };
+  return engineState.cutIn;
+}
+
+export function awardHeroXp(heroId, xpAmt) {
+  const id = heroId || engineState.selectedHeroId || 'cody';
+  const amt = Math.round(Number(xpAmt) || 0);
+  if (amt <= 0) return null;
+  try {
+    const res = addHeroXp(id, amt);
+    engineState.saveCache = loadProgress();
+    if (res?.leveledUp) {
+      const hero = getHeroById(id);
+      const targetP = player2.active && player2.heroId === id ? player2 : player;
+      audio.sfx('victory_fanfare');
+      spawnRing(targetP.x, targetP.y - 44, 132, '#facc15', 0.56);
+      spawnParticles(targetP.x, targetP.y - 44, '#fde047', 22);
+      spawnParticles(targetP.x, targetP.y - 44, hero.color || '#facc15', 14);
+      spawnPopup(targetP.x, targetP.y - 108, '⬆️ LV ' + res.newLevel + '!', '#fde047', 1.32);
+      triggerComicCutIn({
+        speakerId: id,
+        title: `${hero.name.toUpperCase()} LV ${res.newLevel}!`,
+        subtitle:
+          res.newLevel === 3
+            ? `PASSIVE UNLOCKED: ${(res.mastery?.passive?.name || 'SIGNATURE PASSIVE').toUpperCase()}`
+            : res.newLevel === 5
+            ? 'MAX MASTERY ACHIEVED!'
+            : 'HERO MASTERY UP!',
+        color: hero.color || '#facc15',
+        accent: '#facc15',
+        duration: 0.78
+      });
+      uiCallbacks.onHeroLevelUp?.(res);
+    }
+    uiCallbacks.onHudUpdate();
+    return res;
   } catch (_) {
     return null;
   }
@@ -149,6 +258,12 @@ function createPlayerState(overrides = {}) {
     chargeReadyPlayed: false,
     splashCd: 0,
     skidCd: 0,
+    autoReflectCd: 0,
+    autoReflectFlash: 0,
+    jumpsLeft: 1,
+    dashCharges: 2,
+    dashRechargeTimer: 0,
+    dashSparkCd: 0,
     ...overrides
   };
 }
@@ -270,6 +385,8 @@ export const engineState = {
   ghostSplits: [],
   splitToast: null,
   victorySeq: null,
+  cutIn: null,
+  aftershocks: [],
   surfaceFx: [],
   chainArcs: [],
   saveCache: initialSave,
@@ -364,6 +481,12 @@ function syncCoopPlayer2(resetPos = false) {
     player2.downed = false;
     player2.checkpointX = player.checkpointX;
     player2.checkpointY = player.checkpointY;
+    player2.autoReflectCd = 0;
+    player2.autoReflectFlash = 0;
+    player2.jumpsLeft = nextHeroId === 'megan' && getSafeHeroMastery('megan').passiveUnlocked ? 3 : nextHeroId === 'megan' ? 2 : 1;
+    player2.dashCharges = 2;
+    player2.dashRechargeTimer = 0;
+    player2.dashSparkCd = 0;
   } else {
     player2.hp = player2.downed ? 0 : Math.max(1, Math.min(newMaxHp, Math.round(prevRatio * newMaxHp)));
   }
@@ -811,6 +934,8 @@ export function returnToMenu() {
   engineState.ghostData = null;
   engineState.splitToast = null;
   engineState.victorySeq = null;
+  engineState.cutIn = null;
+  engineState.aftershocks = [];
   engineState.surfaceFx = [];
   engineState.chainArcs = [];
   player.vehicle = null;
@@ -955,6 +1080,12 @@ function buildLevelFromConfig(cfg, opts = {}) {
   player.chargeReadyPlayed = false;
   player.splashCd = 0;
   player.skidCd = 0;
+  player.autoReflectCd = 0;
+  player.autoReflectFlash = 0;
+  player.jumpsLeft = hero.id === 'megan' && getSafeHeroMastery('megan').passiveUnlocked ? 3 : hero.id === 'megan' ? 2 : 1;
+  player.dashCharges = 2;
+  player.dashRechargeTimer = 0;
+  player.dashSparkCd = 0;
 
   syncCoopPlayer2(true);
   player2.lastCombatHitTime = -999;
@@ -965,6 +1096,11 @@ function buildLevelFromConfig(cfg, opts = {}) {
   player2.chargeReadyPlayed = false;
   player2.splashCd = 0;
   player2.skidCd = 0;
+  player2.autoReflectCd = 0;
+  player2.autoReflectFlash = 0;
+  player2.dashCharges = 2;
+  player2.dashRechargeTimer = 0;
+  player2.dashSparkCd = 0;
   if (keptP2Hp !== null && player2.active) {
     player2.hp = Math.min(player2.maxHp, keptP2Hp);
   }
@@ -1000,6 +1136,8 @@ function buildLevelFromConfig(cfg, opts = {}) {
   engineState.bonusRoom = null;
   engineState.splitToast = null;
   engineState.victorySeq = null;
+  engineState.cutIn = null;
+  engineState.aftershocks = [];
   engineState.surfaceFx = [];
   engineState.chainArcs = [];
   engineState.ghostSamples = [];
@@ -1209,6 +1347,7 @@ function registerEnemyKill(e, verb = null) {
   }
 
   if (e.isMiniBoss) {
+    awardHeroXp(engineState.selectedHeroId, 90);
     engineState.miniBossesDefeated = (engineState.miniBossesDefeated || 0) + 1;
     engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.36);
     vibrate(95);
@@ -1254,6 +1393,7 @@ function registerEnemyKill(e, verb = null) {
   }
 
   spawnExplosion(e.x, e.y - e.h * 0.5, 96);
+  awardHeroXp(engineState.selectedHeroId, e.specialist ? 28 : 18);
   const word = verb || COMIC_HIT_VERBS[engineState.combo % COMIC_HIT_VERBS.length];
   spawnPopup(e.x, e.y - e.h - 10, `${word} +${pts}`, '#facc15', 1.08);
   if (engineState.combo >= 2) {
@@ -1354,6 +1494,15 @@ function shatterRiotShield(e) {
   spawnParticles(e.x + (e.facing || 1) * 28, e.y - e.h * 0.5, '#f8fafc', 10);
   spawnRing(e.x + (e.facing || 1) * 24, e.y - e.h * 0.5, 88, '#22d3ee', 0.36);
   spawnComicBurst(e.x, e.y - e.h - 14, 'SHIELD BREAK!', '#22d3ee');
+  triggerComicCutIn({
+    speakerId: engineState.selectedHeroId,
+    title: 'SHIELD BREAK!!',
+    subtitle: 'DEFENSE SHATTERED!',
+    color: '#06b6d4',
+    accent: '#facc15',
+    duration: 0.62
+  });
+  awardHeroXp(engineState.selectedHeroId, 28);
   return true;
 }
 
@@ -1507,6 +1656,7 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
 
   if (engineState.mode === 'custom') {
     engineState.score += Math.round(500 * (diff.scoreMult || 1));
+    awardHeroXp(engineState.selectedHeroId, 80);
     const levelEarned = engineState.score - engineState.levelStartScore;
     let earnedStars = 1;
     if (levelEarned >= 500) earnedStars = 2;
@@ -1530,6 +1680,7 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
 
   if (engineState.mode === 'campaign') {
     engineState.score += Math.round(500 * (diff.scoreMult || 1));
+    awardHeroXp(engineState.selectedHeroId, 80);
     const levelEarned = engineState.score - engineState.levelStartScore;
     let earnedStars = 1;
     if (levelEarned >= 650) earnedStars = 2;
@@ -1787,6 +1938,7 @@ function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
     spawnExplosion(boss.x + 45, boss.y + 15, 130);
     spawnComicBurst(boss.x, boss.y - 30, boss.isEx ? '👑 EX KRA-KOOM!' : 'KRA-KOOM!', boss.isEx ? '#facc15' : '#4ade80');
     spawnPopup(boss.x, boss.y - 58, `${boss.isEx ? '👑 EX BOSS DEFEATED!' : 'BOSS DEFEATED!'} +${pts}`, boss.isEx ? '#facc15' : '#4ade80', 1.35);
+    awardHeroXp(engineState.selectedHeroId, 180);
 
     if (boss.isEx && cfg.lv) {
       saveProgress({ exBossClears: { [String(cfg.lv)]: true } });
@@ -2053,9 +2205,14 @@ export function damagePlayer(amt, srcX = null, target = player) {
 function tryConsumeJumpFor(p, heroId) {
   if (p.downed || p.jumpBuffer <= 0) return false;
   const hero = getHeroById(heroId);
-  const maxJumps = hero.id === 'megan' ? 2 : 1;
+  const mastery = hero.id === 'megan' ? getSafeHeroMastery('megan') : null;
+  const hasTripleAir = Boolean(mastery?.passiveUnlocked);
+  const maxJumps = hero.id === 'megan' ? (hasTripleAir ? 4 : 2) : 1;
   const canGroundJump = (p.grounded || p.coyoteTimer > 0) && p.jumps === 0;
-  const canAirJump = !p.grounded && !canGroundJump && p.jumps >= 1 && p.jumps < maxJumps;
+  const canAirJump =
+    !p.grounded &&
+    !canGroundJump &&
+    (hasTripleAir ? (p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps : p.jumps >= 1 && p.jumps < maxJumps);
   if (!canGroundJump && !canAirJump) return false;
 
   const vehJumpMult =
@@ -2065,12 +2222,20 @@ function tryConsumeJumpFor(p, heroId) {
   p.vy = -hero.jump * vehJumpMult;
   p.grounded = false;
   p.coyoteTimer = 0;
-  p.jumps = canGroundJump ? 1 : p.jumps + 1;
+  if (canGroundJump) {
+    p.jumps = 1;
+    if (hero.id === 'megan') p.jumpsLeft = hasTripleAir ? 3 : 1;
+  } else {
+    p.jumps = p.jumps + 1;
+    if (hero.id === 'megan') p.jumpsLeft = Math.max(0, (p.jumpsLeft ?? 1) - 1);
+  }
   p.jumpBuffer = 0;
   p.jumpCutReady = true;
   audio.sfx('jump');
   if (canGroundJump) {
     emitDustPuffs(p.x, p.y, 4);
+  } else if (hasTripleAir && hero.id === 'megan') {
+    spawnRing(p.x, p.y - 10, 56, '#f472b6', 0.28);
   }
   spawnParticles(p.x, p.y, canAirJump ? hero.color || '#38bdf8' : '#38bdf8', canAirJump ? 10 : 6);
   return true;
@@ -2135,8 +2300,14 @@ export function swapHero(targetIdOrDir = 1) {
     syncCoopPlayer2(false);
   }
 
-  if (nextHero.id === 'megan' && !player.grounded) {
-    player.jumps = Math.min(player.jumps, 1);
+  if (nextHero.id === 'megan') {
+    const meganTriple = getSafeHeroMastery('megan').passiveUnlocked;
+    if (!player.grounded) {
+      player.jumps = Math.min(player.jumps, 1);
+      player.jumpsLeft = meganTriple ? 2 : 1;
+    } else {
+      player.jumpsLeft = meganTriple ? 3 : 2;
+    }
   }
   player.gliding = false;
   player.charging = false;
@@ -2374,6 +2545,15 @@ export function triggerUltimate() {
   spawnRing(player.x, player.y - 40, 220, '#facc15', 0.5);
   spawnParticles(player.x, player.y - 40, '#fde047', 26);
   spawnComicBurst(player.x, player.y - 108, 'OVERDRIVE!', '#facc15');
+  const activeHero = getHeroById(engineState.selectedHeroId);
+  triggerComicCutIn({
+    speakerId: engineState.selectedHeroId,
+    title: 'FAMILY OVERDRIVE!!',
+    subtitle: 'ALL 6 HEROES UNITE!',
+    color: activeHero.color || '#facc15',
+    accent: '#facc15',
+    duration: 0.76
+  });
   uiCallbacks.onHudUpdate();
   return true;
 }
@@ -2424,7 +2604,8 @@ export function getHudSnapshot() {
     mode: engineState.mode,
     bossRushTime: engineState.bossRushTimer,
     endlessWave: engineState.endlessWave,
-    ultReady: player.od >= 100 && !engineState.ultimate
+    ultReady: player.od >= 100 && !engineState.ultimate,
+    heroMastery: getSafeHeroMastery(engineState.selectedHeroId)
   };
 }
 
@@ -2521,6 +2702,10 @@ function triggerAttackFor(p, id) {
   const muzzleX = p.x + p.facing * (isSkiff ? 48 : 38);
   const muzzleY = p.y - (isSkiff ? 36 : id === 'charlie' || id === 'brigitte' || id === 'scooby' ? 35 : 54);
   const angles = od || isSkiff ? [-0.08, 0.08] : [0];
+  const meganStarBonus =
+    id === 'megan' && !isSkiff && getSafeHeroMastery('megan').passiveUnlocked && getSafeHeroMastery('megan').isLv5
+      ? 1.1
+      : 1;
   angles.forEach(ang => {
     engineState.projectiles.push({
       x: muzzleX,
@@ -2529,7 +2714,7 @@ function triggerAttackFor(p, id) {
       vy: Math.sin(ang) * spec.speed,
       friendly: true,
       life: 1.25,
-      dmg: Math.round((od ? spec.dmg * 1.4 : spec.dmg) * dmgMult),
+      dmg: Math.round((od ? spec.dmg * 1.4 : spec.dmg) * dmgMult * meganStarBonus),
       style: spec.style,
       color: spec.color,
       accent: spec.accent,
@@ -2597,6 +2782,8 @@ function fireChargedShotFor(p, id) {
     spawnParticles(muzzleX, muzzleY, '#38bdf8', 12);
     spawnPopup(p.x, p.y - 96, '🛡️ SHIELD DISC!', '#38bdf8', 1.08);
   } else if (id === 'megan') {
+    const meganM = getSafeHeroMastery('megan');
+    const starBonus = meganM.passiveUnlocked && meganM.isLv5 ? 1.1 : 1;
     engineState.projectiles.push({
       x: muzzleX,
       y: muzzleY,
@@ -2609,7 +2796,7 @@ function fireChargedShotFor(p, id) {
       hitSet: new Set(),
       hitBoss: false,
       life: 1.5,
-      dmg: Math.round(52 * dmgMult),
+      dmg: Math.round(52 * dmgMult * starBonus),
       style: 'star_beam',
       color: '#f472b6',
       accent: '#fef08a',
@@ -2743,7 +2930,15 @@ export function triggerP2Attack() {
 
 function triggerSpecialFor(p, id) {
   if (engineState.gameState !== 'playing' || p.downed) return;
-  if (p.specTimer > 0) return;
+  const heroMastery = getSafeHeroMastery(id);
+  const shepDoubleDash = id === 'shep' && heroMastery.passiveUnlocked;
+  if (shepDoubleDash) {
+    if (p.dashCharges === undefined) p.dashCharges = 2;
+    if (p.specTimer > 0 && !(p.dashCharges > 0 && p.dashTimer <= 0.06)) return;
+    if (p.dashCharges <= 0 && p.specTimer > 0) return;
+  } else if (p.specTimer > 0) {
+    return;
+  }
   p.specTimer = 0.38;
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const specMult = upg.specialMult || 1;
@@ -2753,6 +2948,7 @@ function triggerSpecialFor(p, id) {
 
   if (id === 'cody') {
     // SHIELD BASH: energy-shield charge that reflects fire & smashes heavy obstacles
+    const codyLv5Mult = heroMastery.passiveUnlocked && heroMastery.isLv5 ? 1.08 : 1;
     const reachDist = Math.round(170 * specMult);
     startDashFor(p, 0.2, 640, 'cody');
     p.invuln = Math.max(p.invuln, 0.25);
@@ -2764,7 +2960,7 @@ function triggerSpecialFor(p, id) {
         pr.vy *= -0.25;
         pr.color = '#38bdf8';
         pr.accent = '#fef08a';
-        pr.dmg = Math.round(60 * specMult);
+        pr.dmg = Math.round(60 * specMult * codyLv5Mult);
         spawnParticles(pr.x, pr.y, '#38bdf8', 8);
       }
     });
@@ -2786,24 +2982,37 @@ function triggerSpecialFor(p, id) {
       const ahead = (e.x - p.x) * p.facing;
       if (e.hp > 0 && ahead > -20 && ahead < 140 * specMult && Math.abs(e.y - p.y) < 110) {
         if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
-        hitEnemy(e, Math.round(60 * specMult), p.x, { knock: 420, stun: 0.6, heavy: true, canCrit: true, color: '#38bdf8', verb: 'BASH!' });
+        hitEnemy(e, Math.round(60 * specMult * codyLv5Mult), p.x, { knock: 420, stun: 0.6, heavy: true, canCrit: true, color: '#38bdf8', verb: 'BASH!' });
       }
     });
     spawnRing(p.x + p.facing * 40, p.y - 36, Math.round(90 * specMult), '#38bdf8', 0.3);
     spawnComicBurst(p.x + p.facing * 52, p.y - 68, 'BASH!', '#38bdf8');
   } else if (id === 'megan') {
-    // AERO GLIDE: updraft boost + 1.6s auto hover-glide window
+    // AERO GLIDE: updraft boost + 1.6s auto hover-glide window (extended at Lv 5!)
     p.vy = Math.min(p.vy, p.grounded ? -hero.jump * 0.92 : -520);
     p.grounded = false;
     p.jumps = Math.max(p.jumps, 1);
-    p.aeroTimer = 1.6 * specMult;
+    const aeroDurMult = heroMastery.passiveUnlocked && heroMastery.isLv5 ? 1.28 : 1;
+    p.aeroTimer = 1.6 * specMult * aeroDurMult;
     spawnRing(p.x, p.y - 20, Math.round(80 * specMult), '#f472b6', 0.35);
   } else if (id === 'shep') {
-    // HYPER DASH: lightning phase dash with i-frames that damages anything it passes through
+    // HYPER DASH: lightning phase dash with i-frames (+ Double Hyper Dash Mastery Passive!)
+    let isSecondChain = false;
+    if (shepDoubleDash) {
+      const rechargeDur = heroMastery.isLv5 ? 0.98 : 1.4; // 30% faster recharge at Lv 5
+      isSecondChain = p.dashCharges === 1;
+      if (p.dashCharges > 0) {
+        p.dashCharges = Math.max(0, p.dashCharges - 1);
+      }
+      if ((p.dashRechargeTimer || 0) <= 0) {
+        p.dashRechargeTimer = rechargeDur;
+      }
+      p.specTimer = p.dashCharges > 0 ? 0.14 : 0.48;
+    }
     startDashFor(p, 0.26, 940, 'shep');
     p.invuln = Math.max(p.invuln, 0.6);
     p.hitDuringDash = new Set();
-    spawnComicBurst(p.x, p.y - 72, 'ZAP!', '#fde047');
+    spawnComicBurst(p.x, p.y - 72, isSecondChain ? '⚡ DOUBLE ZAP!' : 'ZAP!', '#fde047');
   } else if (id === 'scooby') {
     // SEISMIC GROUND-POUND: hop (if grounded) then slam down for a stunning shockwave
     if (p.grounded) {
@@ -2815,10 +3024,14 @@ function triggerSpecialFor(p, id) {
     p.poundPending = true;
     p.jumps = Math.max(p.jumps, 1);
   } else if (id === 'brigitte') {
-    // SONIC BARK: 360° soundwave turns hostile shots outward & repels drones
+    // SONIC BARK: 360° soundwave turns hostile shots outward & repels drones (+ Resonant Sonic Bark Passive!)
     const cx = p.x;
     const cy = p.y - 26;
-    const rad = Math.round(270 * specMult);
+    const resonant = heroMastery.passiveUnlocked;
+    const radMult = resonant ? 1.45 : 1.0;
+    const barkDmgMult = resonant && heroMastery.isLv5 ? 1.25 : 1.0;
+    const airStun = resonant ? (heroMastery.isLv5 ? 1.75 : 1.5) : 1.1;
+    const rad = Math.round(270 * specMult * radMult);
     engineState.projectiles.forEach(pr => {
       const dx = pr.x - cx;
       const dy = pr.y - cy;
@@ -2829,7 +3042,7 @@ function triggerSpecialFor(p, id) {
         pr.vy = Math.sin(a) * 640;
         pr.color = '#38bdf8';
         pr.accent = '#fb923c';
-        pr.dmg = Math.round(50 * specMult);
+        pr.dmg = Math.round(50 * specMult * barkDmgMult);
         pr.life = Math.max(pr.life, 0.9);
       }
     });
@@ -2838,17 +3051,17 @@ function triggerSpecialFor(p, id) {
       const dx = e.x - cx;
       const dy = e.y - e.h * 0.5 - cy;
       const d2 = dx * dx + dy * dy;
-      const flyR = 290 * specMult;
-      const gndR = 210 * specMult;
+      const flyR = 290 * specMult * radMult;
+      const gndR = 210 * specMult * radMult;
       if (e.flying && d2 < flyR * flyR) {
         e.baseY = Math.max(60, (e.baseY || e.y) - 46);
-        hitEnemy(e, Math.round(34 * specMult), cx, { knock: 460, stun: 1.1, color: '#fb923c', verb: 'ARF!!' });
+        hitEnemy(e, Math.round(34 * specMult * barkDmgMult), cx, { knock: 460, stun: airStun, color: '#fb923c', verb: 'ARF!!' });
       } else if (!e.flying && d2 < gndR * gndR) {
-        hitEnemy(e, Math.round(26 * specMult), cx, { knock: 320, stun: 0.9, color: '#fb923c', verb: 'ARF!!' });
+        hitEnemy(e, Math.round(26 * specMult * barkDmgMult), cx, { knock: 320, stun: resonant ? 1.15 : 0.9, color: '#fb923c', verb: 'ARF!!' });
       }
     });
-    if (boss && boss.hp > 0 && Math.abs(boss.x - cx) < 300 * specMult) {
-      damageBoss(Math.round(30 * specMult), boss.x, boss.y, '#fb923c');
+    if (boss && boss.hp > 0 && Math.abs(boss.x - cx) < 300 * specMult * radMult) {
+      damageBoss(Math.round(30 * specMult * barkDmgMult), boss.x, boss.y, '#fb923c');
     }
     engineState.hazards.forEach(h => {
       if (h.kind === 'rescue_pod' && !h.rescued && Math.hypot(h.x - cx, (h.y - 40) - cy) < rad) {
@@ -2860,9 +3073,12 @@ function triggerSpecialFor(p, id) {
       }
     });
     spawnRing(cx, cy, rad, '#fb923c', 0.45);
-    spawnRing(cx, cy, Math.round(190 * specMult), '#38bdf8', 0.35);
-    spawnComicBurst(cx, p.y - 82, 'ARF!!', '#fb923c');
-    spawnPopup(cx, p.y - 102, 'SONIC BARK!', '#fb923c', 1.1);
+    spawnRing(cx, cy, Math.round(190 * specMult * radMult), '#38bdf8', 0.35);
+    if (resonant) {
+      spawnRing(cx, cy, Math.round(rad * 1.08), '#fde047', 0.52);
+    }
+    spawnComicBurst(cx, p.y - 82, resonant ? 'RESONANT ARF!!' : 'ARF!!', '#fb923c');
+    spawnPopup(cx, p.y - 102, resonant ? '📢 RESONANT SONIC BARK!' : 'SONIC BARK!', '#fb923c', 1.1);
   } else if (id === 'charlie') {
     // TRACKER SURGE: rapid triple-dash + 5s supercharged pickup magnet
     p.surgeDashes = 3;
@@ -2876,6 +3092,7 @@ function triggerSpecialFor(p, id) {
   // High-volume 3-shot signature barrage on Special (projectile heroes)
   if (id !== 'scooby' && id !== 'brigitte') {
     const spec = getHeroProjectileSpec(id);
+    const meganStarBonus = id === 'megan' && heroMastery.passiveUnlocked && heroMastery.isLv5 ? 1.1 : 1;
     const muzzleX = p.x + p.facing * 38;
     const muzzleY = p.y - (id === 'charlie' ? 32 : 50);
     const spread =
@@ -2898,7 +3115,7 @@ function triggerSpecialFor(p, id) {
         vy: Math.sin(s.ang) * (spec.speed + 60),
         friendly: true,
         life: 1.35,
-        dmg: Math.round(spec.dmg * 1.35 * specMult * dmgMult),
+        dmg: Math.round(spec.dmg * 1.35 * specMult * dmgMult * meganStarBonus),
         style: spec.style,
         color: spec.color,
         accent: spec.accent,
@@ -2955,6 +3172,23 @@ function resolveGroundPoundFor(p) {
   const boss = engineState.boss;
   if (boss && boss.hp > 0 && Math.abs(boss.x - cx) < 280 * specMult) {
     damageBoss(Math.round(42 * specMult), boss.x, boss.y, '#f59e0b');
+  }
+
+  // Scooby Mastery Passive: Quake Aftershock (0.26s delayed wider molten shockwave ring!)
+  const pHeroId = p === player2 ? player2.heroId : engineState.selectedHeroId;
+  if (pHeroId === 'scooby') {
+    const scMastery = getSafeHeroMastery('scooby');
+    if (scMastery.passiveUnlocked) {
+      engineState.aftershocks.push({
+        timer: 0.26,
+        x: cx,
+        y: p.y,
+        radius: Math.round(rad * (scMastery.isLv5 ? 1.35 : 1.15)),
+        dmg: Math.round((scMastery.isLv5 ? 46 : 36) * specMult),
+        stun: scMastery.isLv5 ? 2.1 : 1.5,
+        actor: p
+      });
+    }
   }
 }
 
@@ -3198,6 +3432,27 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   if (p.hurtTimer > 0) p.hurtTimer = Math.max(0, p.hurtTimer - dt);
   if (p.splashCd > 0) p.splashCd = Math.max(0, p.splashCd - dt);
   if (p.skidCd > 0) p.skidCd = Math.max(0, p.skidCd - dt);
+  if (p.autoReflectCd > 0) p.autoReflectCd = Math.max(0, p.autoReflectCd - dt);
+  if (p.autoReflectFlash > 0) p.autoReflectFlash = Math.max(0, p.autoReflectFlash - dt);
+  if (p.dashSparkCd > 0) p.dashSparkCd = Math.max(0, p.dashSparkCd - dt);
+
+  const pMastery = getSafeHeroMastery(heroId);
+  if (heroId === 'shep' && pMastery.passiveUnlocked) {
+    if (p.dashCharges === undefined) p.dashCharges = 2;
+    if (p.dashCharges < 2) {
+      const rechargeDur = pMastery.isLv5 ? 0.98 : 1.4;
+      if ((p.dashRechargeTimer || 0) <= 0) {
+        p.dashRechargeTimer = rechargeDur;
+      } else {
+        p.dashRechargeTimer = Math.max(0, p.dashRechargeTimer - dt);
+        if (p.dashRechargeTimer <= 0) {
+          p.dashCharges = Math.min(2, p.dashCharges + 1);
+          p.dashRechargeTimer = p.dashCharges < 2 ? rechargeDur : 0;
+          spawnParticles(p.x, p.y - 42, '#fde047', 6);
+        }
+      }
+    }
+  }
 
   if (p.downed) {
     // Downed co-op hero still obeys gravity so they rest on ground/platform
@@ -3280,6 +3535,25 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
     if (p.dashKind === 'shep' || p.dashKind === 'charlie') {
       const dRect = getPlayerRect(p);
       const specMult = upg.specialMult || 1;
+      if (p.dashKind === 'shep' && pMastery.passiveUnlocked && pMastery.isLv5 && (p.dashSparkCd || 0) <= 0) {
+        p.dashSparkCd = 0.045;
+        spawnParticles(p.x - p.facing * 24, p.y - 34, '#fef08a', 4);
+        const sparkTarget = engineState.enemies.find(
+          e => e.hp > 0 && Math.hypot(e.x - p.x, (e.y - e.h * 0.5) - (p.y - 38)) < 135
+        );
+        if (sparkTarget) {
+          hitEnemy(sparkTarget, Math.round(16 * specMult), p.x, { knock: 140, color: '#facc15', verb: 'SPARK!' });
+          engineState.chainArcs.push({
+            x1: p.x - p.facing * 12,
+            y1: p.y - 36,
+            x2: sparkTarget.x,
+            y2: sparkTarget.y - sparkTarget.h * 0.5,
+            color: '#fef08a',
+            life: 0.16,
+            maxLife: 0.16
+          });
+        }
+      }
       engineState.enemies.forEach(e => {
         if (e.hp > 0 && !p.hitDuringDash?.has(e) && rectsOverlap(dRect, { x: e.x - e.w * 0.45, y: e.y - e.h, w: e.w * 0.9, h: e.h })) {
           p.hitDuringDash?.add(e);
@@ -3355,7 +3629,15 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   const wasGrounded = p.grounded;
   let grav = 1520;
   p.gliding = hero.id === 'megan' && !p.grounded && p.vy > 0 && (inp.up || p.aeroTimer > 0);
-  if (p.gliding) grav = p.aeroTimer > 0 ? 300 : 420;
+  if (p.gliding) {
+    if (pMastery.passiveUnlocked) {
+      const glideFactor = pMastery.isLv5 ? 0.22 : 0.30;
+      grav = Math.round((p.aeroTimer > 0 ? 900 : 1220) * glideFactor);
+      p.vy = Math.min(p.vy, pMastery.isLv5 ? 115 : 155);
+    } else {
+      grav = p.aeroTimer > 0 ? 300 : 420;
+    }
+  }
   if (p.poundPending && p.vy > 0) grav = 3400;
   if (engineState.bonusRoom) grav *= 0.55;
   if (p.jumpCutReady && !inp.up && p.vy < -200) {
@@ -3386,6 +3668,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
       p.vy = 0;
       p.grounded = true;
       p.jumps = 0;
+      p.jumpsLeft = hero.id === 'megan' ? (pMastery.passiveUnlocked ? 3 : 1) : 0;
       if (pl.kind === 'crumble' && pl.crumbleTimer === 0) pl.crumbleTimer = 0.01;
       if (pl.kind === 'conveyor' && pl.conveyorSpeed) {
         p.x = Math.max(40, p.x + pl.conveyorSpeed * dt);
@@ -3410,6 +3693,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
     p.vy = 0;
     p.grounded = true;
     p.jumps = 0;
+    p.jumpsLeft = hero.id === 'megan' ? (pMastery.passiveUnlocked ? 3 : 1) : 0;
   }
 
   if (p.grounded) {
@@ -3471,6 +3755,15 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
 
 export function update(rawDt) {
   if (engineState.gameState !== 'playing') return;
+
+  // #9 Dynamic Manga/Comic Cut-In Slash timer (always animates smoothly even during hit-stop or victory!)
+  if (engineState.cutIn) {
+    engineState.cutIn.timer -= rawDt;
+    engineState.cutIn.elapsed += rawDt;
+    if (engineState.cutIn.timer <= 0) {
+      engineState.cutIn = null;
+    }
+  }
 
   // #8 Hero Victory Poses & Boss-Kill Squad Celebration (1.45s celebratory sequence before scorecard!)
   if (engineState.victorySeq) {
@@ -3596,6 +3889,58 @@ export function update(rawDt) {
   if (engineState.splitToast) {
     engineState.splitToast.timer -= rawDt;
     if (engineState.splitToast.timer <= 0) engineState.splitToast = null;
+  }
+
+  // Scooby Mastery Passive: Quake Aftershock delayed molten shockwave rings
+  if (engineState.aftershocks && engineState.aftershocks.length > 0) {
+    const remaining = [];
+    for (const as of engineState.aftershocks) {
+      as.timer -= dt;
+      if (as.timer > 0) {
+        remaining.push(as);
+      } else {
+        engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.28);
+        audio.sfx('krakoom');
+        vibrate(55);
+        spawnRing(as.x, as.y - 6, as.radius, '#f97316', 0.48);
+        spawnRing(as.x, as.y - 6, Math.round(as.radius * 0.72), '#fde047', 0.38);
+        spawnParticles(as.x, as.y - 8, '#f97316', 24);
+        spawnParticles(as.x, as.y - 8, '#fde047', 12);
+        spawnComicBurst(as.x, as.y - 68, 'AFTERSHOCK!', '#f97316');
+        spawnPopup(as.x, as.y - 104, '🌋 AFTERSHOCK!', '#f97316', 1.2);
+        engineState.enemies.forEach(e => {
+          if (e.hp > 0 && Math.abs(e.x - as.x) < as.radius && Math.abs(e.y - as.y) < 230) {
+            if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
+            hitEnemy(e, as.dmg, as.x, {
+              knock: 320,
+              stun: as.stun,
+              heavy: true,
+              canCrit: true,
+              color: '#f97316',
+              verb: 'AFTERSHOCK!'
+            });
+          }
+        });
+        engineState.hazards.forEach(h => {
+          if (h.kind === 'rescue_pod' && !h.rescued && Math.abs(h.x - as.x) < as.radius) {
+            completeRescuePod(h, as.actor || player);
+            return;
+          }
+          if (h.kind === 'switch' && !h.triggered && Math.abs(h.x - as.x) < as.radius) {
+            triggerStageSwitch(h);
+            return;
+          }
+          if ((h.kind === 'obstacle' || h.destructible || h.kind === 'tesla' || h.kind === 'downed_pole') && !h.destroyed && Math.abs(h.x - as.x) < as.radius) {
+            smashHazard(h, 'AFTERSHOCK!');
+          }
+        });
+        const boss = engineState.boss;
+        if (boss && boss.hp > 0 && Math.abs(boss.x - as.x) < as.radius + 40) {
+          damageBoss(Math.round(as.dmg * 0.85), boss.x, boss.y, '#f97316');
+        }
+      }
+    }
+    engineState.aftershocks = remaining;
   }
 
   // #7 Zero-Gravity Bonus Bone Rush sub-room update
@@ -4019,10 +4364,12 @@ export function update(rawDt) {
     const iw = item.w || 40;
     const ih = item.h || 40;
 
-    // Magnet pull (Charlie innate + Scout Magnet Pulse upgrade for all heroes!)
+    // Magnet pull (Charlie innate + Charlie Lv 5 +70px radar magnet + Scout Magnet Pulse upgrade for all heroes!)
     if (item.kind !== 'flag' && item.kind !== 'vehicle') {
       for (const lp of livePlayers) {
-        const charlieBase = lp.heroId === 'charlie' ? (lp.p.magnetTimer > 0 ? 300 : 95) : 0;
+        const cMastery = lp.heroId === 'charlie' ? getSafeHeroMastery('charlie') : null;
+        const charlieLv5Magnet = cMastery?.passiveUnlocked && cMastery?.isLv5 ? 70 : 0;
+        const charlieBase = lp.heroId === 'charlie' ? (lp.p.magnetTimer > 0 ? 300 : 95) + charlieLv5Magnet : 0;
         const magnetR = charlieBase + (upg.magnetPx || 0);
         if (magnetR > 0) {
           const mdx = lp.p.x - item.x;
@@ -4044,15 +4391,18 @@ export function update(rawDt) {
     for (const lp of livePlayers) {
       if (rectsOverlap(getPlayerRect(lp.p), itemRect)) {
         item.collected = true;
+        const cPickMastery = lp.heroId === 'charlie' ? getSafeHeroMastery('charlie') : null;
+        const pickupScoreMult = cPickMastery?.passiveUnlocked && cPickMastery?.isLv5 ? 1.15 : 1;
         if (isCollectible) {
           engineState.collectiblesFound = Math.min(3, engineState.collectiblesFound + 1);
-          const pts = Math.round(300 * (diff.scoreMult || 1));
+          const pts = Math.round(300 * (diff.scoreMult || 1) * pickupScoreMult);
           engineState.score += pts;
           audio.sfx('collect');
           spawnParticles(item.x, item.y - 20, '#facc15', 18);
           spawnRing(item.x, item.y - 20, 72, '#fde047', 0.42);
           spawnComicBurst(item.x, item.y - 44, 'SECRET!', '#facc15');
           spawnPopup(item.x, item.y - 72, `★ SECRET FOUND! (${engineState.collectiblesFound}/3) +${pts}`, '#fde047', 1.18);
+          awardHeroXp(lp.heroId, 30);
           if (engineState.collectiblesFound >= 3) {
             awardAchievement('bone_hunter');
           }
@@ -4074,14 +4424,14 @@ export function update(rawDt) {
         } else if (item.kind === 'medkit') {
           const healAmt = 35 + (upg.bonusHeal || 0);
           lp.p.hp = Math.min(lp.p.maxHp, lp.p.hp + healAmt);
-          engineState.score += Math.round(100 * (diff.scoreMult || 1));
+          engineState.score += Math.round(100 * (diff.scoreMult || 1) * pickupScoreMult);
           audio.sfx('heal');
           spawnParticles(item.x, item.y - 16, '#22c55e', 14);
           spawnPopup(item.x, item.y - 36, `+${healAmt} HP!`, '#4ade80', 1.1);
         } else if (item.kind === 'cell') {
           const odGain = 35 * (upg.odGainMult || 1);
           player.od = Math.min(100, player.od + odGain);
-          engineState.score += Math.round(120 * (diff.scoreMult || 1));
+          engineState.score += Math.round(120 * (diff.scoreMult || 1) * pickupScoreMult);
           audio.sfx('heal');
           spawnParticles(item.x, item.y - 16, '#38bdf8', 12);
           spawnPopup(item.x, item.y - 36, '+OD CHARGE!', '#38bdf8', 1.0);
@@ -4089,7 +4439,7 @@ export function update(rawDt) {
           player.checkpointX = item.x;
           player.checkpointY = item.y;
           engineState.lastCheckpoint = { x: item.x, y: item.y };
-          engineState.score += Math.round(250 * (diff.scoreMult || 1));
+          engineState.score += Math.round(250 * (diff.scoreMult || 1) * pickupScoreMult);
           audio.sfx('heal');
           spawnParticles(item.x, item.y - 30, '#f59e0b', 16);
           spawnPopup(item.x, item.y - 68, 'CHECKPOINT! +250', '#fb923c', 1.15);
@@ -4958,6 +5308,27 @@ export function update(rawDt) {
         const prRect = { x: pr.x - 11, y: pr.y - 11, w: 22, h: 22 };
         for (const lp of livePlayers) {
           if (rectsOverlap(getPlayerRect(lp.p), prRect)) {
+            // Cody Mastery Passive: Auto-Reflect Aegis (auto-reflects 1 enemy projectile every 6s / 4s at Lv 5!)
+            if (lp.heroId === 'cody' && !lp.p.downed && (lp.p.autoReflectCd || 0) <= 0) {
+              const codyM = getSafeHeroMastery('cody');
+              if (codyM.passiveUnlocked) {
+                pr.friendly = true;
+                pr.fromPlayer = true;
+                pr.vx = Math.abs(pr.vx || 0) > 40 ? -pr.vx * 1.15 : (lp.p.facing || 1) * 680;
+                pr.vy = (pr.vy || 0) * -0.25;
+                pr.dmg = 40;
+                pr.color = '#38bdf8';
+                pr.accent = '#fef08a';
+                pr.life = Math.max(pr.life || 0, 1.35);
+                lp.p.autoReflectFlash = 0.45;
+                lp.p.autoReflectCd = codyM.isLv5 ? 4.0 : 6.0;
+                audio.sfx('shield_clang');
+                spawnRing(lp.p.x, lp.p.y - 42, 86, '#38bdf8', 0.36);
+                spawnParticles(pr.x, pr.y, '#38bdf8', 14);
+                spawnPopup(lp.p.x, lp.p.y - 96, '🛡️ AUTO-REFLECT!', '#38bdf8', 1.15);
+                break;
+              }
+            }
             pr.life = 0;
             damagePlayer(pr.dmg || 15, pr.x - (pr.vx || 0) * 0.05, lp.p);
             break;
@@ -5985,6 +6356,11 @@ export function renderGame() {
     ctx.restore();
   }
 
+  // #9 Dynamic Manga/Comic Cut-In Slash (layered cleanly right before Boss HUD)
+  if (engineState.cutIn && engineState.cutIn.timer > 0) {
+    drawComicCutIn(ctx, w, h, elapsed);
+  }
+
   // 9. Screen-Space Arcade Overlays: AA Named Boss HUD Bar (+ Live Move Telegraph Pill) & Combo Badge
   if (boss && boss.hp > 0 && Math.abs(boss.x - getPrimaryTargetX()) < 1150) {
     const barW = Math.min(500, w - 80);
@@ -6381,6 +6757,123 @@ function drawHeroEntity(ctx, p, heroId, groundY, elapsed, badgeText) {
     ctx.arc(p.x, p.y - 44, vr, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  // Wave 5 (#1) Hero Mastery Passive Live Visuals (Cody Aegis Dome, Shep Dash Pips, Charlie Treasure Sense Radar)
+  if (!p.downed) {
+    const masteryVis = getSafeHeroMastery(heroId);
+    if (heroId === 'cody' && (p.autoReflectFlash > 0 || (masteryVis.passiveUnlocked && (p.autoReflectCd || 0) <= 0))) {
+      ctx.save();
+      const domeY = p.y - 44;
+      if (p.autoReflectFlash > 0) {
+        const f = Math.min(1, p.autoReflectFlash / 0.45);
+        const r = 50 + (1 - f) * 14;
+        const grad = ctx.createRadialGradient(p.x, domeY, 10, p.x, domeY, r);
+        grad.addColorStop(0, `rgba(186, 230, 253, ${0.22 * f})`);
+        grad.addColorStop(0.68, `rgba(56, 189, 248, ${0.48 * f})`);
+        grad.addColorStop(1, `rgba(56, 189, 248, ${0.05 * f})`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, domeY, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(125, 211, 252, ${0.95 * f})`;
+        ctx.lineWidth = 3.6;
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(p.x, domeY, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Subtle armed Aegis shimmer arc showing Auto-Reflect is ready
+        const pulse = 0.45 + Math.sin(elapsed * 5) * 0.2;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${pulse * 0.55})`;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(p.x, domeY, 46, -Math.PI * 0.75, Math.PI * 0.25);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (heroId === 'shep' && masteryVis.passiveUnlocked) {
+      const charges = p.dashCharges ?? 2;
+      const pipY = p.y - targetH - (badgeText ? 26 : 10);
+      ctx.save();
+      for (let ci = 0; ci < 2; ci++) {
+        const px = p.x + (ci === 0 ? -9 : 9);
+        const ready = ci < charges;
+        ctx.fillStyle = ready ? '#facc15' : 'rgba(15, 23, 42, 0.72)';
+        ctx.strokeStyle = '#090d16';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, pipY, ready ? 4.8 : 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (heroId === 'charlie' && masteryVis.passiveUnlocked && !engineState.bonusRoom) {
+      // Treasure Sense Radar: pulsing golden compass chevron arrows pointing to closest Bone / Pod / Portal within 1400px
+      let bestTarget = null;
+      let bestDist = 1400;
+      const ox = p.x;
+      const oy = p.y - 42;
+      for (const item of engineState.pickups) {
+        if (!item.collected && (item.type === 'collectible' || item.kind === 'collectible')) {
+          const d = Math.hypot(item.x - ox, (item.y - 20) - oy);
+          if (d < bestDist) {
+            bestDist = d;
+            bestTarget = { x: item.x, y: item.y - 20, kind: 'bone' };
+          }
+        }
+      }
+      for (const hz of engineState.hazards) {
+        if (hz.kind === 'rescue_pod' && !hz.rescued) {
+          const d = Math.hypot(hz.x - ox, (hz.y - 44) - oy);
+          if (d < bestDist) {
+            bestDist = d;
+            bestTarget = { x: hz.x, y: hz.y - 44, kind: 'pod' };
+          }
+        } else if (hz.kind === 'bonus_portal' && !hz.entered) {
+          const d = Math.hypot(hz.x - ox, (hz.y - 48) - oy);
+          if (d < bestDist) {
+            bestDist = d;
+            bestTarget = { x: hz.x, y: hz.y - 48, kind: 'portal' };
+          }
+        }
+      }
+      if (bestTarget && bestDist > 48) {
+        const ang = Math.atan2(bestTarget.y - oy, bestTarget.x - ox);
+        const pulse = 0.72 + Math.sin(elapsed * 8.5) * 0.28;
+        const orbitR = 54 + Math.sin(elapsed * 7) * 5;
+        ctx.save();
+        ctx.translate(ox, oy);
+        // Subtle radar arc
+        ctx.strokeStyle = `rgba(250, 204, 21, ${0.32 * pulse})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, orbitR - 8, ang - 0.52, ang + 0.52);
+        ctx.stroke();
+        // Twin pulsing golden compass chevrons pointing directly at the treasure
+        ctx.rotate(ang);
+        ctx.shadowColor = '#facc15';
+        ctx.shadowBlur = 10;
+        for (let ci = 0; ci < 2; ci++) {
+          const cxOff = orbitR + ci * 10;
+          const cAlpha = ci === 0 ? pulse : pulse * 0.65;
+          ctx.fillStyle = `rgba(254, 240, 138, ${cAlpha})`;
+          ctx.strokeStyle = `rgba(9, 13, 22, ${0.88 * cAlpha})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(cxOff + 10, 0);
+          ctx.lineTo(cxOff - 4, -8);
+          ctx.lineTo(cxOff, 0);
+          ctx.lineTo(cxOff - 4, 8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
   }
 
   // Crisp "P2" (and optional "P1" in co-op) overhead badge
@@ -7241,6 +7734,15 @@ function updateBossFight(boss, cfg, groundY, livePlayers, dt, elapsed) {
     spawnRing(boss.x, boss.y, 260, '#f43f5e', 0.55);
     spawnComicBurst(boss.x, boss.y - 44, 'ENRAGED!', '#f43f5e');
     spawnPopup(boss.x, boss.y - 78, 'PHASE 2 ENRAGED!', '#f43f5e', 1.35);
+    triggerComicCutIn({
+      speakerId: 'boss',
+      title: 'PHASE 2 ENRAGED!!',
+      subtitle: boss.name || 'BOSS OVERLOAD',
+      color: '#dc2626',
+      accent: '#facc15',
+      isBoss: true,
+      duration: 0.78
+    });
 
     if (cfg.lv === 4) {
       [-150, 150].forEach((dx, i) => {
@@ -10772,6 +11274,7 @@ function completeRescuePod(h, actor = player) {
     addRescues: 1,
     levelRescues: { [cfg.lv]: engineState.rescuesFound }
   });
+  awardHeroXp(actor === player2 ? player2.heroId : engineState.selectedHeroId, 30);
   uiCallbacks.onHudUpdate();
   return true;
 }
@@ -11398,6 +11901,597 @@ function drawRescuePod(ctx, hz, elapsed) {
   ctx.restore();
 }
 
+/* =========================================================================
+   WAVE 5 (#9): DYNAMIC MANGA / COMIC CUT-IN SLASH OVERLAY
+   ========================================================================= */
+function drawComicCutIn(ctx, w, h, elapsed) {
+  const ci = engineState.cutIn;
+  if (!ci || ci.timer <= 0) return;
+
+  const dur = Math.max(0.35, ci.duration || 0.68);
+  const progress = Math.max(0, Math.min(1, (dur - ci.timer) / dur));
+
+  // Snappy slide-in (0..0.18), firm hold (0.18..0.80), snappy slide-out (0.80..1.0)
+  let slideX = 0;
+  let alpha = 1;
+  if (progress < 0.18) {
+    const t = progress / 0.18;
+    const ease = 1 - Math.pow(1 - t, 3);
+    slideX = -(1 - ease) * (w * 0.62);
+    alpha = Math.min(1, t * 2.2);
+  } else if (progress > 0.80) {
+    const t = (progress - 0.80) / 0.20;
+    const ease = t * t * t;
+    slideX = ease * (w * 0.72);
+    alpha = Math.max(0, 1 - t * 1.15);
+  }
+
+  const compact = h < 440;
+  const ribbonH = compact ? Math.max(74, Math.min(92, h * 0.26)) : 108;
+  const cy = compact ? Math.round(h * 0.34) : Math.max(154, Math.min(Math.round(h * 0.34), 220));
+  const halfH = ribbonH * 0.5;
+  const tilt = -0.036; // subtle manga slash angle (~-2.1 deg)
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Brief high-impact entry flash
+  if (progress < 0.14) {
+    const flashA = (1 - progress / 0.14) * 0.22;
+    ctx.fillStyle = ci.isBoss ? `rgba(244, 63, 94, ${flashA})` : `rgba(250, 204, 21, ${flashA})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  ctx.translate(w * 0.5 + slideX, cy);
+  ctx.rotate(tilt);
+
+  const spanW = w + 180;
+  const leftX = -spanW * 0.5;
+
+  // Drop shadow under ribbon
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.58)';
+  ctx.fillRect(leftX, -halfH + 8, spanW, ribbonH);
+
+  // Main angled comic slash ribbon with vibrant gradient
+  const grad = ctx.createLinearGradient(leftX, -halfH, leftX + spanW, halfH);
+  grad.addColorStop(0, '#090d16');
+  grad.addColorStop(0.18, ci.color || '#38bdf8');
+  grad.addColorStop(0.62, ci.isBoss ? '#991b1b' : '#1d4ed8');
+  grad.addColorStop(0.86, ci.accent || '#facc15');
+  grad.addColorStop(1, '#090d16');
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(leftX, -halfH, spanW, ribbonH);
+  ctx.clip();
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(leftX, -halfH, spanW, ribbonH);
+
+  // Subtle halftone comic dots near edges
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.24)';
+  const dotStep = 14;
+  for (let dx = leftX + 20; dx < leftX + spanW - 20; dx += dotStep) {
+    const edgeFactor = Math.abs(dx) / (spanW * 0.5);
+    if (edgeFactor < 0.45 && dx > -w * 0.15) continue;
+    for (let dy = -halfH + 8; dy < halfH - 4; dy += dotStep) {
+      ctx.beginPath();
+      ctx.arc(dx + ((dy / dotStep) % 2) * 5, dy, 2.2 + edgeFactor * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Kinetic horizontal white & gold manga speed lines
+  const speedShift = ((elapsed || ci.elapsed) * 1650) % 260;
+  for (let i = 0; i < 15; i++) {
+    const ly = -halfH + 7 + (i / 14) * (ribbonH - 14);
+    const lineLen = 90 + ((i * 67) % 190);
+    const lx = leftX + (((i * 193) + speedShift) % (spanW + 180)) - 90;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(254, 240, 138, 0.78)' : 'rgba(255, 255, 255, 0.58)';
+    ctx.fillRect(lx, ly, lineLen, i % 4 === 0 ? 3.2 : 1.8);
+  }
+  ctx.restore();
+
+  // Bold #090d16 dark ink borders + bright accent pinstripes
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(leftX, -halfH - 5, spanW, 7);
+  ctx.fillRect(leftX, halfH - 2, spanW, 7);
+  ctx.fillStyle = ci.accent || '#facc15';
+  ctx.fillRect(leftX, -halfH + 2, spanW, 3);
+  ctx.fillRect(leftX, halfH - 5, spanW, 3);
+
+  // Angled ink portrait box on the left
+  const boxSize = Math.round(ribbonH * 1.06);
+  const portraitCenterX = Math.max(-w * 0.34, -330);
+  ctx.save();
+  ctx.translate(portraitCenterX, 0);
+  ctx.transform(1, 0, -0.18, 1, 0, 0); // crisp manga skewX(-10deg)
+
+  // Outer ink plate
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(-boxSize * 0.5 - 6, -boxSize * 0.5 - 6, boxSize + 12, boxSize + 12);
+  ctx.fillStyle = ci.accent || '#facc15';
+  ctx.fillRect(-boxSize * 0.5 - 3, -boxSize * 0.5 - 3, boxSize + 6, boxSize + 6);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-boxSize * 0.5, -boxSize * 0.5, boxSize, boxSize);
+  ctx.clip();
+
+  // Portrait backdrop glow
+  const pBg = ctx.createRadialGradient(0, 0, 8, 0, 0, boxSize * 0.72);
+  pBg.addColorStop(0, ci.isBoss ? '#ef4444' : ci.accent || '#fde047');
+  pBg.addColorStop(1, ci.isBoss ? '#450a0a' : '#0f172a');
+  ctx.fillStyle = pBg;
+  ctx.fillRect(-boxSize * 0.5, -boxSize * 0.5, boxSize, boxSize);
+
+  if (ci.isBoss) {
+    // Fierce glowing crimson-gold boss skull/crown emblem
+    ctx.transform(1, 0, 0.18, 1, 0, 0); // un-skew emblem so it reads crisp
+    const s = boxSize * 0.34;
+    // Golden jagged boss crown
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.95, -s * 0.38);
+    ctx.lineTo(-s * 0.82, -s * 1.12);
+    ctx.lineTo(-s * 0.32, -s * 0.65);
+    ctx.lineTo(0, -s * 1.24);
+    ctx.lineTo(s * 0.32, -s * 0.65);
+    ctx.lineTo(s * 0.82, -s * 1.12);
+    ctx.lineTo(s * 0.95, -s * 0.38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Menacing boss skull dome & jaw
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(0, s * 0.08, s * 0.78, Math.PI, 0, false);
+    ctx.lineTo(s * 0.62, s * 0.72);
+    ctx.lineTo(s * 0.36, s * 0.96);
+    ctx.lineTo(-s * 0.36, s * 0.96);
+    ctx.lineTo(-s * 0.62, s * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing crimson eyes
+    ctx.fillStyle = '#ef4444';
+    ctx.shadowColor = '#f43f5e';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.52, s * 0.02);
+    ctx.lineTo(-s * 0.12, s * 0.18);
+    ctx.lineTo(-s * 0.44, s * 0.34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(s * 0.52, s * 0.02);
+    ctx.lineTo(s * 0.12, s * 0.18);
+    ctx.lineTo(s * 0.44, s * 0.34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Gritted ink teeth
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.4;
+    for (let ti = -1; ti <= 1; ti++) {
+      ctx.beginPath();
+      ctx.moveTo(ti * s * 0.22, s * 0.62);
+      ctx.lineTo(ti * s * 0.22, s * 0.92);
+      ctx.stroke();
+    }
+  } else {
+    // Crisp zoomed hero comic portrait via getHeroPortrait(speakerId)
+    const pImg = getCachedHeroPortraitImg(ci.speakerId);
+    if (pImg && pImg.complete && pImg.naturalWidth > 0) {
+      const iw = pImg.naturalWidth;
+      const ih = pImg.naturalHeight;
+      const zoom = 1.12;
+      const scale = Math.max(boxSize / iw, boxSize / ih) * zoom;
+      const dw = iw * scale;
+      const dh = ih * scale;
+      ctx.drawImage(pImg, -dw * 0.5, -dh * 0.48, dw, dh);
+    } else {
+      const fallbackFrame = getHeroAnimFrame(ci.speakerId, { grounded: true, elapsed: 0 });
+      if (fallbackFrame) {
+        const fw = fallbackFrame.naturalWidth || fallbackFrame.width || 64;
+        const fh = fallbackFrame.naturalHeight || fallbackFrame.height || 64;
+        const sc = Math.min((boxSize * 0.95) / fw, (boxSize * 0.95) / fh);
+        ctx.drawImage(fallbackFrame, -(fw * sc) * 0.5, -(fh * sc) * 0.48, fw * sc, fh * sc);
+      } else {
+        ctx.translate(0, boxSize * 0.35);
+        ctx.scale(0.8, 0.8);
+        drawAnimatedHero(ctx, ci.speakerId, { grounded: true, elapsed: 0 });
+      }
+    }
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // Huge italic skewed comic lettering (title + subtitle tag)
+  const textX = portraitCenterX + boxSize * 0.66;
+  const maxTextW = Math.max(220, w * 0.48 - portraitCenterX - boxSize * 0.72);
+  const titlePx = compact ? 30 : 44;
+
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `italic 900 ${titlePx}px "Impact", "Segoe UI", sans-serif`;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = compact ? 6 : 8;
+  ctx.strokeStyle = '#090d16';
+  const titleY = ci.subtitle ? -13 : 2;
+  ctx.strokeText(ci.title, textX, titleY, maxTextW);
+
+  const tGrad = ctx.createLinearGradient(0, titleY - 22, 0, titleY + 22);
+  tGrad.addColorStop(0, '#ffffff');
+  tGrad.addColorStop(0.55, '#fef08a');
+  tGrad.addColorStop(1, ci.accent || '#facc15');
+  ctx.fillStyle = tGrad;
+  ctx.fillText(ci.title, textX, titleY, maxTextW);
+
+  if (ci.subtitle) {
+    const subPx = compact ? 13 : 16;
+    ctx.font = `italic 900 ${subPx}px "Segoe UI", sans-serif`;
+    const subW = Math.min(maxTextW, ctx.measureText(ci.subtitle).width + 26);
+    const subY = compact ? 18 : 25;
+    ctx.save();
+    ctx.translate(textX, subY);
+    ctx.transform(1, 0, -0.18, 1, 0, 0);
+    ctx.fillStyle = '#090d16';
+    ctx.strokeStyle = ci.accent || '#facc15';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-4, -12, subW, 24, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(ci.subtitle, textX + 8, subY + 1, maxTextW - 14);
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/* =========================================================================
+   WAVE 5 (#8): LIVE 60 FPS ATTRACT-MODE MENU BACKDROP (MAPLE STREET PARADE)
+   ========================================================================= */
+const ATTRACT_SAGA_BG = {
+  1: 'saga1_bg',
+  2: 'saga2_bg_1',
+  3: 'saga3_bg_2',
+  4: 'saga4_bg_1'
+};
+
+const attractState = {
+  t: 0,
+  scrollX: 0,
+  bolts: [],
+  nextBoltTimer: 0.45,
+  preloadedBg: false,
+  heroes: HEROES.map((h, i) => ({
+    id: h.id,
+    color: h.color || '#38bdf8',
+    offsetIdx: i,
+    x: 110 + i * 135,
+    hopPhase: i * 0.95,
+    atkFlash: 0
+  }))
+};
+
+function renderAttractMode(dt) {
+  if (!ctx) return;
+  if (
+    canvas &&
+    canvas.clientWidth > 0 &&
+    canvas.clientHeight > 0 &&
+    (Math.round(canvas.clientWidth) !== _lastCanvasCssW || Math.round(canvas.clientHeight) !== _lastCanvasCssH)
+  ) {
+    resizeCanvas();
+  }
+
+  const { w, h } = getViewSize();
+  const safeDt = Math.min(0.05, Math.max(0.001, dt || FIXED_DT));
+  attractState.t += safeDt;
+  attractState.scrollX += 86 * safeDt;
+  const t = attractState.t;
+
+  // Gently ensure Saga 1 backdrop is warmed so Maple Street Twilight renders crisply on boot
+  if (!attractState.preloadedBg && !assets['saga1_bg']?.img) {
+    attractState.preloadedBg = true;
+    try {
+      preloadSagaAssets(engineState.selectedSagaId || 1);
+    } catch (_) {}
+  }
+
+  ctx.save();
+
+  // 1. Scrolling Selected Saga Backdrop (defaulting to saga1_bg Maple Street Twilight, with rich twilight fallback!)
+  const preferredBgKey = ATTRACT_SAGA_BG[engineState.selectedSagaId] || 'saga1_bg';
+  const bgAsset = assets[preferredBgKey]?.img ? assets[preferredBgKey] : assets['saga1_bg'];
+
+  if (bgAsset && bgAsset.img) {
+    const iw = bgAsset.img.naturalWidth || bgAsset.img.width || 1920;
+    const ih = bgAsset.img.naturalHeight || bgAsset.img.height || 810;
+    const drawW = Math.max(w, h * (iw / Math.max(1, ih)));
+    const scroll = (attractState.scrollX * 0.42) % drawW;
+    for (let x = -scroll; x < w + drawW; x += drawW) {
+      ctx.drawImage(bgAsset.img, x, 0, drawW, h);
+    }
+  } else {
+    // Rich hand-inked Maple Street Twilight sky fallback while assets stream in
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#0b1026');
+    sky.addColorStop(0.46, '#26184c');
+    sky.addColorStop(0.78, '#5b2c6f');
+    sky.addColorStop(1, '#1e1b4b');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Twinkling twilight stars
+    for (let i = 0; i < 36; i++) {
+      const sx = ((i * 197 + 41) % Math.max(1, w));
+      const sy = ((i * 89 + 19) % Math.max(1, Math.round(h * 0.48)));
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(t * 2.1 + i));
+      ctx.fillStyle = `rgba(254, 249, 195, ${tw * 0.8})`;
+      ctx.fillRect(sx, sy, i % 3 === 0 ? 2.6 : 1.8, i % 3 === 0 ? 2.6 : 1.8);
+    }
+
+    // Distant twilight suburban rooftops silhouette scrolling gently
+    const roofSpan = 220;
+    const roofScroll = (attractState.scrollX * 0.38) % roofSpan;
+    const horizonY = Math.round(h * 0.78);
+    ctx.fillStyle = '#121830';
+    for (let rx = -roofScroll - roofSpan; rx < w + roofSpan; rx += roofSpan) {
+      ctx.fillRect(rx + 18, horizonY - 72, 118, 76);
+      ctx.beginPath();
+      ctx.moveTo(rx + 8, horizonY - 70);
+      ctx.lineTo(rx + 77, horizonY - 114);
+      ctx.lineTo(rx + 146, horizonY - 70);
+      ctx.closePath();
+      ctx.fill();
+      // Warm glowing house windows
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.45)';
+      ctx.fillRect(rx + 42, horizonY - 52, 20, 22);
+      ctx.fillRect(rx + 88, horizonY - 52, 20, 22);
+      ctx.fillStyle = '#121830';
+    }
+  }
+
+  // 2. Three Glowing Comic UFOs Hovering & Sweeping Green/Purple Tractor Beams Across the Sky
+  const ufoDefs = [
+    { baseFrac: 0.20, yFrac: 0.22, ampX: 68, ampY: 14, spd: 0.75, scale: 0.88, beam: 'green' },
+    { baseFrac: 0.54, yFrac: 0.16, ampX: 92, ampY: 18, spd: 0.58, scale: 1.06, beam: 'purple' },
+    { baseFrac: 0.83, yFrac: 0.25, ampX: 62, ampY: 13, spd: 0.86, scale: 0.82, beam: 'green' }
+  ];
+  const roadTopY = Math.round(Math.max(h - 92, h * 0.77));
+
+  for (let ui = 0; ui < ufoDefs.length; ui++) {
+    const u = ufoDefs[ui];
+    const ux = w * u.baseFrac + Math.sin(t * u.spd + ui * 2.1) * u.ampX;
+    const uy = h * u.yFrac + Math.cos(t * u.spd * 1.45 + ui) * u.ampY;
+    const sweep = Math.sin(t * (1.2 + ui * 0.35) + ui * 1.7) * 44;
+
+    // Sweeping translucent tractor beam cone
+    ctx.save();
+    const beamH = Math.max(120, roadTopY - uy + 18);
+    const bGrad = ctx.createLinearGradient(ux, uy + 14, ux + sweep, uy + beamH);
+    if (u.beam === 'green') {
+      bGrad.addColorStop(0, 'rgba(74, 222, 128, 0.38)');
+      bGrad.addColorStop(0.55, 'rgba(34, 197, 94, 0.16)');
+      bGrad.addColorStop(1, 'rgba(34, 197, 94, 0)');
+    } else {
+      bGrad.addColorStop(0, 'rgba(192, 132, 252, 0.38)');
+      bGrad.addColorStop(0.55, 'rgba(168, 85, 247, 0.16)');
+      bGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+    }
+    ctx.fillStyle = bGrad;
+    ctx.beginPath();
+    ctx.moveTo(ux - 16 * u.scale, uy + 12 * u.scale);
+    ctx.lineTo(ux + 16 * u.scale, uy + 12 * u.scale);
+    ctx.lineTo(ux + sweep + 64 * u.scale, uy + beamH);
+    ctx.lineTo(ux + sweep - 64 * u.scale, uy + beamH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hand-inked comic saucer hull
+    ctx.translate(ux, uy);
+    ctx.scale(u.scale, u.scale);
+    ctx.rotate(Math.sin(t * 1.8 + ui) * 0.06);
+
+    // Glass dome
+    const domeG = ctx.createLinearGradient(0, -24, 0, 2);
+    domeG.addColorStop(0, u.beam === 'green' ? '#bbf7d0' : '#f3e8ff');
+    domeG.addColorStop(1, u.beam === 'green' ? '#22c55e' : '#a855f7');
+    ctx.fillStyle = domeG;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, -6, 22, 16, 0, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Metallic saucer body
+    const hullG = ctx.createLinearGradient(0, -8, 0, 14);
+    hullG.addColorStop(0, '#94a3b8');
+    hullG.addColorStop(0.5, '#475569');
+    hullG.addColorStop(1, '#1e293b');
+    ctx.fillStyle = hullG;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 46, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Blinking neon saucer rim lights
+    for (let li = -2; li <= 2; li++) {
+      const lit = Math.floor(t * 7 + li + ui) % 3 === 0;
+      ctx.fillStyle = lit ? '#fef08a' : u.beam === 'green' ? '#4ade80' : '#c084fc';
+      ctx.beginPath();
+      ctx.arc(li * 15, 5, lit ? 3.8 : 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 3. Clean Scrolling Asphalt Road Strip Along the Bottom
+  const roadH = Math.max(66, h - roadTopY);
+  const heroGroundY = roadTopY + Math.round(roadH * 0.56);
+
+  ctx.save();
+  // Curb lip
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(0, roadTopY - 7, w, 9);
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, roadTopY - 9, w, 3);
+  ctx.fillRect(0, roadTopY + 1, w, 3);
+
+  // Asphalt body
+  const roadGrad = ctx.createLinearGradient(0, roadTopY, 0, h);
+  roadGrad.addColorStop(0, '#1e293b');
+  roadGrad.addColorStop(0.45, '#111827');
+  roadGrad.addColorStop(1, '#090d16');
+  ctx.fillStyle = roadGrad;
+  ctx.fillRect(0, roadTopY + 2, w, roadH);
+
+  // Scrolling golden dashed road stripes
+  const dashPeriod = 84;
+  const dashShift = (attractState.scrollX * 1.85) % dashPeriod;
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.58)';
+  const stripeY = roadTopY + Math.round(roadH * 0.44);
+  for (let sx = -dashShift; sx < w + dashPeriod; sx += dashPeriod) {
+    ctx.beginPath();
+    ctx.roundRect(sx, stripeY, 44, 5, 2.5);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 4. Lively Parade of All 6 Hand-Drawn Family Heroes Sprinting Left-to-Right, Hopping & Firing Plasma Bolts!
+  const paradeSpan = Math.max(w + 260, 960);
+  const runSpeed = 165;
+  attractState.nextBoltTimer -= safeDt;
+  if (attractState.nextBoltTimer <= 0) {
+    attractState.nextBoltTimer = 0.62 + Math.random() * 0.55;
+    const shooter = attractState.heroes[Math.floor(Math.random() * attractState.heroes.length)];
+    if (shooter && shooter.x > 40 && shooter.x < w - 120) {
+      shooter.atkFlash = 0.24;
+      const isDog = shooter.id === 'scooby' || shooter.id === 'brigitte' || shooter.id === 'charlie';
+      attractState.bolts.push({
+        x: shooter.x + 30,
+        y: heroGroundY - (isDog ? 26 : 44),
+        vx: 620,
+        color: shooter.color,
+        life: 1.4
+      });
+      if (attractState.bolts.length > 18) attractState.bolts.shift();
+    }
+  }
+
+  for (const hItem of attractState.heroes) {
+    hItem.x += runSpeed * safeDt;
+    if (hItem.x > paradeSpan - 90) {
+      hItem.x -= paradeSpan;
+    }
+    if (hItem.atkFlash > 0) hItem.atkFlash = Math.max(0, hItem.atkFlash - safeDt);
+
+    // Rhythmic periodic hops
+    const hopCycle = (t * 1.15 + hItem.hopPhase) % 3.2;
+    const hopping = hopCycle < 0.58;
+    const hopHeight = hopping ? Math.sin((hopCycle / 0.58) * Math.PI) * 52 : 0;
+    const hy = heroGroundY - hopHeight;
+
+    const animState = {
+      vx: runSpeed,
+      vy: hopping ? (hopCycle < 0.29 ? -220 : 180) : 0,
+      grounded: !hopping,
+      walkPhase: t * 11 + hItem.offsetIdx * 1.1,
+      landSquash: 0,
+      atkTimer: hItem.atkFlash,
+      specTimer: 0,
+      odActive: false,
+      gliding: false,
+      elapsed: t
+    };
+
+    const isDog = hItem.id === 'scooby' || hItem.id === 'brigitte' || hItem.id === 'charlie';
+    const baseH = h < 440 ? 52 : 68;
+    const targetH = hItem.id === 'brigitte' ? baseH * 0.78 : isDog ? baseH * 0.90 : hItem.id === 'shep' ? baseH * 1.12 : baseH * 1.2;
+
+    // Ground contact shadow
+    ctx.save();
+    const shScale = Math.max(0.45, 1 - hopHeight / 130);
+    ctx.fillStyle = `rgba(2, 6, 23, ${0.46 * shScale})`;
+    ctx.beginPath();
+    ctx.ellipse(hItem.x, heroGroundY + 3, (isDog ? 26 : 20) * shScale, 5.5 * shScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle comic motion dashes behind sprinting heroes
+    if (!hopping) {
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hItem.x - 28, hy - 14);
+      ctx.lineTo(hItem.x - 46, hy - 14);
+      ctx.moveTo(hItem.x - 24, hy - 26);
+      ctx.lineTo(hItem.x - 38, hy - 26);
+      ctx.stroke();
+    }
+
+    ctx.translate(hItem.x, hy);
+    const frame = getHeroAnimFrame(hItem.id, animState);
+    if (frame) {
+      const sw = frame.naturalWidth || frame.width || 64;
+      const sh = frame.naturalHeight || frame.height || 64;
+      const drawW = targetH * (sw / Math.max(1, sh));
+      const bob = !hopping ? -Math.abs(Math.sin(animState.walkPhase)) * 3.5 : 0;
+      ctx.drawImage(frame, -drawW * 0.5, -targetH + bob, drawW, targetH);
+    } else {
+      ctx.scale(0.86, 0.86);
+      drawAnimatedHero(ctx, hItem.id, animState);
+    }
+    ctx.restore();
+  }
+
+  // Update & draw bright comic plasma bolts
+  for (const b of attractState.bolts) {
+    b.x += b.vx * safeDt;
+    b.life -= safeDt;
+    if (b.life <= 0 || b.x > w + 60) continue;
+    ctx.save();
+    ctx.shadowColor = b.color;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = b.color;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(b.x - 14, b.y - 4.5, 28, 9, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(b.x - 8, b.y - 2, 16, 4, 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  attractState.bolts = attractState.bolts.filter(b => b.life > 0 && b.x <= w + 60);
+
+  // 5. Gentle Soft Atmospheric Vignette so #menu-overlay stays crisp and readable
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, Math.min(w, h) * 0.24, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+  vig.addColorStop(0, 'rgba(11, 17, 32, 0.04)');
+  vig.addColorStop(0.7, 'rgba(9, 13, 22, 0.22)');
+  vig.addColorStop(1, 'rgba(5, 8, 17, 0.52)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.restore();
+}
+
 let physicsAccumulator = 0;
 
 function loop(ts) {
@@ -11417,6 +12511,7 @@ function loop(ts) {
   } else {
     physicsAccumulator = 0;
     if (engineState.gameState === 'comic') renderComicFrame();
+    else if (engineState.gameState === 'menu') renderAttractMode(frameDt);
   }
   requestAnimationFrame(loop);
 }

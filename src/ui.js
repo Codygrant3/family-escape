@@ -5,6 +5,8 @@ import {
   DIFFICULTY_MODES,
   UPGRADES,
   HERO_SKINS,
+  HERO_MASTERY_XP,
+  HERO_PASSIVES,
   FAMILY_PROFILES,
   ACHIEVEMENTS,
   BESTIARY_ENTRIES,
@@ -19,6 +21,7 @@ import {
   getAvailableStars,
   getTotalCollectibles,
   getExBossClearCount,
+  getHeroMastery,
   isSkinUnlocked,
   getHeroSkin,
   isLevelUnlocked,
@@ -360,6 +363,7 @@ function updateHUD() {
   }
 
   const heroEl = document.getElementById('hud-hero');
+  const heroLvEl = document.getElementById('hud-hero-lv');
   const hpFill = document.getElementById('hp-fill');
   const hpText = document.getElementById('hp-text');
   const odFill = document.getElementById('od-fill');
@@ -377,6 +381,18 @@ function updateHUD() {
   const mode = snap?.mode || 'campaign';
 
   if (heroEl) heroEl.textContent = `${hero.name.toUpperCase()}`;
+  if (heroLvEl) {
+    const mastery = snap?.heroMastery || getHeroMastery(hero.id, cachedSave);
+    if (mastery) {
+      heroLvEl.textContent = mastery.isMax ? '★ LV 5' : `LV ${mastery.level}`;
+      heroLvEl.classList.toggle('is-max', Boolean(mastery.isMax));
+      heroLvEl.classList.toggle('passive-on', Boolean(mastery.passiveUnlocked));
+      const p = mastery.passive || HERO_PASSIVES[hero.id];
+      heroLvEl.title = p
+        ? `${hero.name} Mastery Lv ${mastery.level}/5 — ${p.icon} ${p.name} (${mastery.passiveUnlocked ? 'ACTIVE' : `Unlocks Lv ${p.unlockLv || 3}`})`
+        : `${hero.name} Mastery Lv ${mastery.level}/5`;
+    }
+  }
   if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, (hpVal / maxHpVal) * 100))}%`;
   if (hpText) hpText.textContent = `${Math.ceil(Math.max(0, hpVal))}`;
   if (odFill) odFill.style.width = `${Math.max(0, Math.min(100, odVal))}%`;
@@ -1424,12 +1440,15 @@ function pumpAchievementToastQueue() {
 
   achievementToastActive = true;
   const iconEl = document.getElementById('ach-toast-icon');
+  const kickerEl = document.getElementById('ach-toast-kicker');
   const nameEl = document.getElementById('ach-toast-name');
   const descEl = document.getElementById('ach-toast-desc');
 
-  toastEl.classList.remove('tier-gold', 'tier-silver', 'tier-bronze', 'active', 'hidden');
+  toastEl.classList.remove('tier-gold', 'tier-silver', 'tier-bronze', 'toast-levelup', 'active', 'hidden');
   toastEl.classList.add(`tier-${ach.tier || 'gold'}`);
+  if (ach.isLevelUp) toastEl.classList.add('toast-levelup');
   if (iconEl) iconEl.textContent = ach.icon || '🏆';
+  if (kickerEl) kickerEl.textContent = ach.kicker || '🏆 TROPHY UNLOCKED!';
   if (nameEl) nameEl.textContent = ach.name || 'Trophy Unlocked!';
   if (descEl) descEl.textContent = ach.desc || '';
 
@@ -1471,6 +1490,56 @@ function triggerUiAchievement(id) {
     return unlocked;
   } catch (_) {
     return null;
+  }
+}
+
+function handleHeroLevelUp(res) {
+  if (!res || !res.heroId) return;
+  const save = refreshCachedSave();
+  const hero = getHeroById(res.heroId);
+  const mastery = res.mastery || getHeroMastery(res.heroId, save);
+  const passive = mastery?.passive || HERO_PASSIVES[res.heroId] || null;
+  const newLv = Math.max(1, Number(res.newLevel || mastery?.level) || 1);
+
+  spotlightRenderedFor = '';
+  if (engineState.gameState === 'menu') {
+    buildMenuUI();
+  } else {
+    updateHUD();
+    const rosterBadge = document.querySelector(`#hero-grid .roster-card[data-hero="${res.heroId}"] .roster-lv-badge`);
+    if (rosterBadge) {
+      const isMax = Boolean(mastery?.isMax);
+      rosterBadge.textContent = isMax ? '★ LV 5' : `LV ${newLv}`;
+      rosterBadge.classList.toggle('is-max', isMax);
+    }
+    if (res.heroId === engineState.selectedHeroId) {
+      renderSpotlight(true);
+    }
+  }
+
+  let desc = 'Hero Mastery increased!';
+  if (passive && newLv === (passive.unlockLv || 3)) {
+    desc = `Passive Unlocked: ${passive.icon} ${passive.name} — ${passive.desc}`;
+  } else if (newLv >= 5 && passive) {
+    desc = `Max Mastery! ${passive.icon} ${passive.lv5Bonus || passive.name}`;
+  } else if (passive && !mastery?.passiveUnlocked) {
+    desc = `${mastery.xp} / ${mastery.nextLvXp} XP • ${passive.icon} ${passive.name} unlocks at Lv ${passive.unlockLv || 3}`;
+  } else if (mastery && !mastery.isMax) {
+    desc = `${mastery.xp} / ${mastery.nextLvXp} XP toward Lv ${newLv + 1}`;
+  }
+
+  if (!achievementToastActive && achievementToastQueue.length === 0) {
+    showAchievementToast(
+      {
+        icon: hero?.icon || '⭐',
+        kicker: newLv >= 5 ? '★ MAX HERO MASTERY!' : '⬆️ HERO MASTERY LEVEL UP!',
+        name: `${(hero?.name || res.heroId).toUpperCase()} REACHED LV ${newLv}!`,
+        desc,
+        tier: 'gold',
+        isLevelUp: true
+      },
+      false
+    );
   }
 }
 
@@ -2038,8 +2107,10 @@ function renderSpotlight(force = false) {
   const skins = HERO_SKINS[hero.id] || [];
   const activeSkin = getHeroSkin(hero.id, save);
   const ironHeartTier = Number(save.upgrades?.iron_heart) || 0;
+  const mastery = getHeroMastery(hero.id, save);
+  const passive = mastery?.passive || HERO_PASSIVES[hero.id] || null;
 
-  const sig = `${hero.id}|${saga.id}|${hasLoadedHeroArt(hero.id)}|${Boolean(cardArt)}|${activeSkin?.id}|${getTotalStars(save)}|${save.highestLevel}|${Boolean(save.settings?.unlockAll)}|${ironHeartTier}`;
+  const sig = `${hero.id}|${saga.id}|${hasLoadedHeroArt(hero.id)}|${Boolean(cardArt)}|${activeSkin?.id}|${getTotalStars(save)}|${save.highestLevel}|${Boolean(save.settings?.unlockAll)}|${ironHeartTier}|${mastery?.xp || 0}|${mastery?.level || 1}|${Boolean(mastery?.passiveUnlocked)}`;
   if (!force && sig === spotlightRenderedFor) return;
   spotlightRenderedFor = sig;
 
@@ -2114,6 +2185,24 @@ function renderSpotlight(force = false) {
         </div>
         <div class="special-desc">${hero.tactical || hero.desc}</div>
       </div>
+      <div class="mastery-strip ${mastery?.isMax ? 'is-max' : ''}" id="spotlight-mastery">
+        <div class="mastery-top-row">
+          <span class="mastery-lv-pill ${mastery?.isMax ? 'is-max' : ''}">${mastery?.isMax ? '★ LV 5 / 5' : `LV ${mastery?.level || 1} / 5`}</span>
+          <div class="mastery-xp-track" role="progressbar" aria-valuenow="${Math.round(mastery?.pct || 0)}" aria-valuemin="0" aria-valuemax="100" aria-label="Hero Mastery XP progress">
+            <div class="mastery-xp-fill ${mastery?.isMax ? 'is-max' : ''}" data-pct="${Math.max(0, Math.min(100, Math.round(mastery?.pct || 0)))}"></div>
+          </div>
+          <span class="mastery-xp-text ${mastery?.isMax ? 'is-max' : ''}">${mastery?.isMax ? 'MAX MASTERY!' : `${mastery?.xp || 0} / ${mastery?.nextLvXp || HERO_MASTERY_XP[1]} XP`}</span>
+        </div>
+        ${passive ? `
+          <div class="mastery-passive-row" title="${escHtml(passive.desc)}${passive.lv5Bonus ? ` | Lv 5 Bonus: ${escHtml(passive.lv5Bonus)}` : ''}">
+            <span class="mastery-passive-pill ${mastery?.passiveUnlocked ? 'is-unlocked' : 'is-locked'}">
+              <span class="mastery-passive-name">${passive.icon} ${escHtml(passive.name)}</span>
+              <span class="mastery-passive-status ${mastery?.passiveUnlocked ? 'is-active' : 'is-locked'}">${mastery?.passiveUnlocked ? 'ACTIVE' : `🔒 Lv ${passive.unlockLv || 3}`}</span>
+            </span>
+            <span class="mastery-passive-desc">${escHtml(mastery?.isLv5 && passive.lv5Bonus ? `${passive.desc} ★ Lv 5: ${passive.lv5Bonus}` : passive.desc)}</span>
+          </div>
+        ` : ''}
+      </div>
       <div class="skin-picker">
         <span class="skin-picker-label">SKIN</span>
         <div class="skin-pills">${skinPillsHtml}</div>
@@ -2143,7 +2232,7 @@ function renderSpotlight(force = false) {
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        cardEl.querySelectorAll('.stat-fill').forEach(f => {
+        cardEl.querySelectorAll('.stat-fill, .mastery-xp-fill').forEach(f => {
           f.style.width = `${f.dataset.pct}%`;
         });
       });
@@ -2202,8 +2291,12 @@ function buildMenuUI() {
     hg.innerHTML = HEROES.map((h, i) => {
       const portrait = getHeroPortrait(h.id);
       const isSel = h.id === engineState.selectedHeroId;
+      const mastery = getHeroMastery(h.id, save);
+      const isMax = Boolean(mastery?.isMax);
+      const lvLabel = isMax ? '★ LV 5' : `LV ${mastery?.level || 1}`;
       return `
-      <button type="button" class="roster-card ${isSel ? 'selected' : ''}" data-hero="${h.id}" role="option" aria-selected="${isSel}" style="--hero-color:${h.color};" title="${h.name} — ${h.ability}">
+      <button type="button" class="roster-card ${isSel ? 'selected' : ''}" data-hero="${h.id}" role="option" aria-selected="${isSel}" style="--hero-color:${h.color};" title="${h.name} (${lvLabel}) — ${h.ability}">
+        <span class="roster-lv-badge ${isMax ? 'is-max' : ''}">${lvLabel}</span>
         <span class="roster-selected-pill">SELECTED</span>
         <span class="roster-thumb">${portrait ? `<img src="${portrait}" alt="${h.name}" />` : h.icon}</span>
         <span class="roster-meta">
@@ -3026,7 +3119,11 @@ window.__FAMILY_ESCAPE__ = {
   closeMissionsModal,
   getExBossClearCount,
   MINI_BOSS_DEFS,
-  RESCUE_NPCS
+  RESCUE_NPCS,
+  HERO_MASTERY_XP,
+  HERO_PASSIVES,
+  getHeroMastery,
+  handleHeroLevelUp
 };
 
 /* =========================================================================
@@ -3432,7 +3529,8 @@ initEngine({
   onReturnToMenu: buildMenuUI,
   onLevelComplete: summary => openScorecard(summary, false),
   onGameOver: summary => openScorecard(summary, true),
-  onAchievementUnlocked: ach => showAchievementToast(ach, false)
+  onAchievementUnlocked: ach => showAchievementToast(ach, false),
+  onHeroLevelUp: res => handleHeroLevelUp(res)
 });
 
 autoBootAssets(statusText => {

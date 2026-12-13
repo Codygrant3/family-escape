@@ -13,7 +13,9 @@ import {
   BONUS_COMICS,
   PHOTO_STICKERS,
   MINI_BOSS_DEFS,
-  RESCUE_NPCS
+  RESCUE_NPCS,
+  HERO_MASTERY_XP,
+  HERO_PASSIVES
 } from './config.js';
 
 // Canonical data lives in ./config.js — re-exported for consumers & backwards compatibility
@@ -32,7 +34,9 @@ export {
   BONUS_COMICS,
   PHOTO_STICKERS,
   MINI_BOSS_DEFS,
-  RESCUE_NPCS
+  RESCUE_NPCS,
+  HERO_MASTERY_XP,
+  HERO_PASSIVES
 };
 
 export function getHeroById(id) {
@@ -1634,6 +1638,15 @@ const DEFAULT_SKINS = {
   charlie: 'default'
 };
 
+const DEFAULT_HERO_XP = {
+  cody: 0,
+  megan: 0,
+  shep: 0,
+  scooby: 0,
+  brigitte: 0,
+  charlie: 0
+};
+
 function getStorage() {
   try {
     return typeof window !== 'undefined' ? window.localStorage : null;
@@ -1782,6 +1795,19 @@ function cleanSkins(raw) {
       const skinId = raw[heroId];
       if (typeof skinId === 'string' && HERO_SKINS[heroId]?.some(sk => sk.id === skinId)) {
         out[heroId] = skinId;
+      }
+    }
+  }
+  return out;
+}
+
+function cleanHeroXp(raw) {
+  const out = { ...DEFAULT_HERO_XP };
+  if (raw && typeof raw === 'object') {
+    for (const heroId of Object.keys(DEFAULT_HERO_XP)) {
+      const val = Number(raw[heroId]);
+      if (Number.isFinite(val)) {
+        out[heroId] = Math.max(0, Math.round(val));
       }
     }
   }
@@ -1966,6 +1992,7 @@ function loadProgressForProfile(profileId) {
     levelCollectibles: {},
     upgrades: { ...DEFAULT_UPGRADES },
     selectedSkins: { ...DEFAULT_SKINS },
+    heroXp: { ...DEFAULT_HERO_XP },
     bossRushBestTime: null,
     endlessBestScore: 0,
     endlessBestWave: 0,
@@ -2033,6 +2060,7 @@ function loadProgressForProfile(profileId) {
       levelCollectibles: cleanCollectibles,
       upgrades: cleanUpgrades(parsed.upgrades),
       selectedSkins: cleanSkins(parsed.selectedSkins),
+      heroXp: cleanHeroXp(parsed.heroXp),
       bossRushBestTime,
       endlessBestScore: Math.max(0, Math.round(Number(parsed.endlessBestScore) || 0)),
       endlessBestWave: Math.max(0, Math.round(Number(parsed.endlessBestWave) || 0)),
@@ -2170,6 +2198,16 @@ export function saveProgress(patch = {}) {
       }
     }
 
+    const mergedHeroXp = cleanHeroXp(cur.heroXp);
+    if (patch.heroXp && typeof patch.heroXp === 'object') {
+      for (const heroId of Object.keys(DEFAULT_HERO_XP)) {
+        const val = Number(patch.heroXp[heroId]);
+        if (Number.isFinite(val)) {
+          mergedHeroXp[heroId] = Math.max(mergedHeroXp[heroId], Math.max(0, Math.round(val)));
+        }
+      }
+    }
+
     const mergedSettingsInput = {
       ...cur.settings,
       ...(patch.settings || {}),
@@ -2190,6 +2228,7 @@ export function saveProgress(patch = {}) {
       levelCollectibles: mergedCollectibles,
       upgrades: cleanUpgrades({ ...cur.upgrades, ...(patch.upgrades || {}) }),
       selectedSkins: cleanSkins({ ...cur.selectedSkins, ...(patch.selectedSkins || {}) }),
+      heroXp: mergedHeroXp,
       bossRushBestTime: nextBossRushBestTime,
       endlessBestScore: Math.max(cur.endlessBestScore || 0, Math.round(Number(patch.endlessBestScore) || 0)),
       endlessBestWave: Math.max(cur.endlessBestWave || 0, Math.round(Number(patch.endlessBestWave) || 0)),
@@ -2604,6 +2643,65 @@ export function getHeroSkin(heroId, save = null) {
   const found = list.find(sk => sk.id === wantedId);
   if (found && isSkinUnlocked(heroId, found.id, s)) return found;
   return list[0];
+}
+
+export function getHeroMastery(heroId, save = null) {
+  const s = save || loadProgress();
+  const resolvedId = Object.prototype.hasOwnProperty.call(DEFAULT_HERO_XP, heroId) ? heroId : 'cody';
+  const xpMap = cleanHeroXp(s.heroXp);
+  const xp = xpMap[resolvedId] || 0;
+  const maxLevel = HERO_MASTERY_XP.length;
+  let level = 1;
+  for (let i = maxLevel - 1; i >= 0; i--) {
+    if (xp >= HERO_MASTERY_XP[i]) {
+      level = i + 1;
+      break;
+    }
+  }
+  const isMax = level >= maxLevel;
+  const curLvXp = HERO_MASTERY_XP[level - 1] ?? 0;
+  const nextLvXp = isMax
+    ? HERO_MASTERY_XP[maxLevel - 1]
+    : (HERO_MASTERY_XP[level] ?? HERO_MASTERY_XP[maxLevel - 1]);
+  const span = Math.max(1, nextLvXp - curLvXp);
+  const pct = isMax
+    ? 100
+    : Math.max(0, Math.min(99, Math.round(((xp - curLvXp) / span) * 100)));
+  const passive = HERO_PASSIVES[resolvedId] || null;
+  const passiveUnlocked = level >= (passive?.unlockLv || 3) || Boolean(s.settings?.unlockAll);
+  const isLv5 = level >= 5;
+  return {
+    heroId: resolvedId,
+    xp,
+    level,
+    isMax,
+    curLvXp,
+    nextLvXp,
+    pct,
+    passive,
+    passiveUnlocked,
+    isLv5
+  };
+}
+
+export function addHeroXp(heroId, amount = 0) {
+  const resolvedId = Object.prototype.hasOwnProperty.call(DEFAULT_HERO_XP, heroId) ? heroId : 'cody';
+  const rawNum = Number(amount);
+  const gained = Number.isFinite(rawNum) ? Math.max(0, Math.round(rawNum)) : 0;
+  const curSave = loadProgress();
+  const prevMastery = getHeroMastery(resolvedId, curSave);
+  const nextSave = gained > 0
+    ? saveProgress({ heroXp: { [resolvedId]: prevMastery.xp + gained } })
+    : curSave;
+  const mastery = getHeroMastery(resolvedId, nextSave);
+  return {
+    heroId: resolvedId,
+    prevLevel: prevMastery.level,
+    newLevel: mastery.level,
+    leveledUp: mastery.level > prevMastery.level,
+    gained,
+    mastery
+  };
 }
 
 export function getUpgradeBonus(save = null) {
