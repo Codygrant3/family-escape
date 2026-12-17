@@ -16,7 +16,8 @@ import {
   RESCUE_NPCS,
   HERO_MASTERY_XP,
   HERO_PASSIVES,
-  OST_TRACKS
+  OST_TRACKS,
+  STYLE_RANKS
 } from './config.js';
 
 // Canonical data lives in ./config.js — re-exported for consumers & backwards compatibility
@@ -38,7 +39,8 @@ export {
   RESCUE_NPCS,
   HERO_MASTERY_XP,
   HERO_PASSIVES,
-  OST_TRACKS
+  OST_TRACKS,
+  STYLE_RANKS
 };
 
 export function getHeroById(id) {
@@ -1599,6 +1601,7 @@ const LEADERBOARD_KEY = 'family_escape_leaderboard_v1';
 
 const VALID_ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 const VALID_BESTIARY_IDS = new Set(BESTIARY_ENTRIES.map(b => b.id));
+const STYLE_RANK_ORDER = new Map(STYLE_RANKS.map((r, idx) => [r.id, idx]));
 const EX_SAGA_BOSS_KEYS = ['4', '10', '15', '20'];
 const VALID_EX_BOSS_KEYS = new Set([...EX_SAGA_BOSS_KEYS, 'boss_rush']);
 
@@ -1606,6 +1609,7 @@ export const DEFAULT_SETTINGS = {
   musicVolume: 0.8,
   sfxVolume: 0.9,
   musicMode: 'ost',
+  voiceMode: 'studio',
   screenShake: true,
   haptics: true,
   unlockAll: false,
@@ -1754,6 +1758,7 @@ function cleanSettings(raw) {
     if (Number.isFinite(Number(raw.musicVolume))) s.musicVolume = Math.max(0, Math.min(1, Number(raw.musicVolume)));
     if (Number.isFinite(Number(raw.sfxVolume))) s.sfxVolume = Math.max(0, Math.min(1, Number(raw.sfxVolume)));
     s.musicMode = raw.musicMode === 'chiptune' ? 'chiptune' : 'ost';
+    s.voiceMode = raw.voiceMode === 'blips' ? 'blips' : 'studio';
     if (typeof raw.screenShake === 'boolean') s.screenShake = raw.screenShake;
     if (typeof raw.haptics === 'boolean') s.haptics = raw.haptics;
     if (typeof raw.unlockAll === 'boolean') s.unlockAll = raw.unlockAll;
@@ -1982,6 +1987,26 @@ function cleanLevelRescues(raw) {
   return out;
 }
 
+function normalizeStyleRank(rank) {
+  if (typeof rank !== 'string') return null;
+  const upper = rank.trim().toUpperCase();
+  return STYLE_RANK_ORDER.has(upper) ? upper : null;
+}
+
+function cleanLevelBestStyle(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([k, v]) => {
+      const lv = Number(k);
+      const rank = normalizeStyleRank(v);
+      if (lv >= 1 && lv <= 20 && rank) {
+        out[lv] = rank;
+      }
+    });
+  }
+  return out;
+}
+
 function loadProgressForProfile(profileId) {
   const id = normalizeProfileId(profileId);
   const profileBase = FAMILY_PROFILES.find(p => p.id === id) || FAMILY_PROFILES[0];
@@ -1994,6 +2019,7 @@ function loadProgressForProfile(profileId) {
     levelStars: {},
     levelScores: {},
     levelCollectibles: {},
+    levelBestStyle: {},
     upgrades: { ...DEFAULT_UPGRADES },
     selectedSkins: { ...DEFAULT_SKINS },
     heroXp: { ...DEFAULT_HERO_XP },
@@ -2062,6 +2088,7 @@ function loadProgressForProfile(profileId) {
       levelStars: cleanStars,
       levelScores: cleanScores,
       levelCollectibles: cleanCollectibles,
+      levelBestStyle: cleanLevelBestStyle(parsed.levelBestStyle),
       upgrades: cleanUpgrades(parsed.upgrades),
       selectedSkins: cleanSkins(parsed.selectedSkins),
       heroXp: cleanHeroXp(parsed.heroXp),
@@ -2120,6 +2147,21 @@ export function saveProgress(patch = {}) {
         const cnt = Math.max(0, Math.min(3, Math.round(Number(v) || 0)));
         if (lv >= 1 && lv <= 20 && cnt > (mergedCollectibles[lv] || 0)) {
           mergedCollectibles[lv] = cnt;
+        }
+      });
+    }
+
+    const mergedBestStyle = { ...cur.levelBestStyle };
+    if (patch.levelBestStyle && typeof patch.levelBestStyle === 'object') {
+      Object.entries(patch.levelBestStyle).forEach(([k, v]) => {
+        const lv = Number(k);
+        const nextRank = normalizeStyleRank(v);
+        if (!(lv >= 1 && lv <= 20) || !nextRank) return;
+        const prevRank = normalizeStyleRank(mergedBestStyle[lv]);
+        const prevOrder = prevRank != null ? STYLE_RANK_ORDER.get(prevRank) : -1;
+        const nextOrder = STYLE_RANK_ORDER.get(nextRank);
+        if (nextOrder > prevOrder) {
+          mergedBestStyle[lv] = nextRank;
         }
       });
     }
@@ -2230,6 +2272,7 @@ export function saveProgress(patch = {}) {
       levelStars: mergedStars,
       levelScores: mergedScores,
       levelCollectibles: mergedCollectibles,
+      levelBestStyle: mergedBestStyle,
       upgrades: cleanUpgrades({ ...cur.upgrades, ...(patch.upgrades || {}) }),
       selectedSkins: cleanSkins({ ...cur.selectedSkins, ...(patch.selectedSkins || {}) }),
       heroXp: mergedHeroXp,

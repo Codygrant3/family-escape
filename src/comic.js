@@ -281,6 +281,7 @@ function updateComicControlsUI() {
 
 function syncPanelNarrativeUI() {
   stopTypewriter();
+  audio.stopVoiceClip?.();
   const issue = getActiveIssueData();
   const panel = issue.panels[comicState.panelIdx] || issue.panels[0];
 
@@ -291,6 +292,32 @@ function syncPanelNarrativeUI() {
   // Play panel-synced comic sound effect
   if (panel.sfxKind) {
     audio.sfx(panel.sfxKind);
+  }
+
+  // Trigger Studio Voice Acting clip for main Issues #1-#5 (bonus comics stay on retro blips)
+  const mainIssueNum = !issue.isBonus ? Number(issue.issueNum ?? issue.id) : NaN;
+  const isMainIssue = Number.isInteger(mainIssueNum) && mainIssueNum >= 1 && mainIssueNum <= 5;
+  const primarySpeaker = panel.bubbles?.[0]?.heroId || 'narrator';
+  let suppressTypewriterBlips = false;
+  let skipFirstTypewriterBlip = false;
+
+  if (isMainIssue && typeof audio.playVoiceClip === 'function') {
+    const clipKey = `comic_${mainIssueNum}_p${comicState.panelIdx}`;
+    const isStudio = audio.voiceMode === 'studio';
+    suppressTypewriterBlips = isStudio;
+    skipFirstTypewriterBlip = !isStudio;
+    const voicePromise = audio.playVoiceClip(clipKey, primarySpeaker, 2);
+    if (voicePromise && typeof voicePromise.then === 'function') {
+      voicePromise
+        .then(playedStudio => {
+          if (!playedStudio) {
+            suppressTypewriterBlips = false;
+          }
+        })
+        .catch(() => {
+          suppressTypewriterBlips = false;
+        });
+    }
   }
 
   // SFX starburst callout
@@ -366,14 +393,25 @@ function syncPanelNarrativeUI() {
     const cur = queue[qIdx];
     if (spokenIdx !== qIdx) {
       spokenIdx = qIdx;
-      const isDog = DOG_SPEAKERS.has(cur.speakerId);
-      const initSyllables = isDog ? 2 : cur.speakerId === 'narrator' ? 1 : 2;
-      audio.voiceBlip(cur.speakerId, initSyllables);
+      if (!suppressTypewriterBlips) {
+        if (skipFirstTypewriterBlip) {
+          skipFirstTypewriterBlip = false;
+        } else {
+          const isDog = DOG_SPEAKERS.has(cur.speakerId);
+          const initSyllables = isDog ? 2 : cur.speakerId === 'narrator' ? 1 : 2;
+          audio.voiceBlip(cur.speakerId, initSyllables);
+        }
+      }
     }
     charIdx = Math.min(cur.text.length, charIdx + 3);
     cur.el.textContent = cur.text.slice(0, charIdx);
     tickCounter++;
-    if (tickCounter % 7 === 0 && !DOG_SPEAKERS.has(cur.speakerId) && charIdx < cur.text.length) {
+    if (
+      !suppressTypewriterBlips &&
+      tickCounter % 7 === 0 &&
+      !DOG_SPEAKERS.has(cur.speakerId) &&
+      charIdx < cur.text.length
+    ) {
       audio.voiceBlip(cur.speakerId, 1);
     }
     if (charIdx >= cur.text.length) {
@@ -523,6 +561,7 @@ export function prevComicPanel() {
 
 export function closeComicReader() {
   stopTypewriter();
+  audio.stopVoiceClip?.();
   audio.stopComicSoundscape();
   comicState.active = false;
   const comicEl = document.getElementById('comic-overlay');
@@ -1497,7 +1536,11 @@ export function showRadioBanter(eventKeyOrPayload, durationMs = RADIO_CALLOUT_MS
     : payload.text && payload.text.length > 36
       ? 3
       : 2;
-  audio.voiceBlip(speakerId, radioSyllables);
+  if (typeof eventKeyOrPayload === 'string' && typeof audio.playVoiceClip === 'function') {
+    audio.playVoiceClip(`radio_${eventKeyOrPayload}`, speakerId, 2);
+  } else {
+    audio.voiceBlip(speakerId, radioSyllables);
+  }
 
   if (banterDismissTimer) clearTimeout(banterDismissTimer);
   banterDismissTimer = setTimeout(() => {

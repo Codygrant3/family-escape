@@ -12,7 +12,8 @@ const DEFAULT_ASSET_MANIFEST = {
   core: {
     heroes: 'assets/heroes.png',
     heroSelect: 'assets/hero_select.jpg',
-    enemies_anim: 'assets/enemies_anim.png'
+    enemies_anim: 'assets/enemies_anim.png',
+    flyers_anim: 'assets/flyers_anim.png'
   },
   comics: [
     'assets/comics/issue_1_first_contact.jpg',
@@ -218,6 +219,7 @@ export const assets = {}; // key -> { img, slices: [canvas...], grid, dataUrl }
 export const heroSprites = {}; // heroId -> { sprite: canvas, portrait: dataUrl }
 export const heroAnimations = {}; // heroId -> { idle, run: [...], jump, land, attack, special }
 export const enemyAnimations = {}; // enemyId -> { idle, run: [f1, f2], shoot: f3 }
+export const flyerAnimations = {}; // flyerId -> { idle, fly: [f1, f2], shoot: f3 }
 export const heroCardArt = {}; // heroId -> dataUrl (comic full-body art for SELECT YOUR HERO cards)
 
 const inFlightLoads = new Map();
@@ -295,6 +297,21 @@ function buildSlotsFromManifest(manifest) {
         ? manifest.enemies_anim
         : 'assets/enemies_anim.png',
     type: 'enemy_anim_grid',
+    boot: true
+  });
+
+  // Flying Adversaries: master 4x5 transparent comic sprite sheet (auto-loads on boot!)
+  slots.push({
+    key: 'flyers_anim',
+    tab: 'Heroes',
+    label: 'Flying Adversaries Master Sheet (5×4 Animated)',
+    path:
+      typeof manifest.core?.flyers_anim === 'string'
+        ? manifest.core.flyers_anim
+        : typeof manifest.flyers_anim === 'string'
+        ? manifest.flyers_anim
+        : 'assets/flyers_anim.png',
+    type: 'flyer_anim_grid',
     boot: true
   });
 
@@ -1304,6 +1321,89 @@ function processEnemyAnimGrid(img) {
   return { cleanCanvas: c, slices: allSlices };
 }
 
+function processFlyerAnimGrid(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+
+  // If uploaded replacement has an opaque near-white background, border flood-fill it first
+  let hasAlphaBorder = false;
+  for (let x = 0; x < w; x += 4) {
+    if (d[x * 4 + 3] < 20 || d[((h - 1) * w + x) * 4 + 3] < 20) {
+      hasAlphaBorder = true;
+      break;
+    }
+  }
+  if (!hasAlphaBorder) {
+    const { cleanCanvas } = processSpriteSheet(img);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(cleanCanvas, 0, 0);
+  }
+
+  const cleanData = ctx.getImageData(0, 0, w, h).data;
+  const flyerOrder = ['ufo_green', 'ufo_purple', 'aegis_drone', 'shadow_imp', 'void_wraith'];
+  const cellW = w / 4;
+  const cellH = h / 5;
+  const allSlices = [];
+
+  flyerOrder.forEach((flyerId, row) => {
+    const frames = [];
+    for (let col = 0; col < 4; col++) {
+      const x0 = Math.floor(col * cellW);
+      const y0 = Math.floor(row * cellH);
+      const x1 = Math.min(w, Math.ceil((col + 1) * cellW));
+      const y1 = Math.min(h, Math.ceil((row + 1) * cellH));
+
+      let minX = x1;
+      let minY = y1;
+      let maxX = x0;
+      let maxY = y0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          if (cleanData[(y * w + x) * 4 + 3] > 20) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX > minX + 6 && maxY > minY + 6) {
+        const tw = maxX - minX + 1;
+        const th = maxY - minY + 1;
+        const fc = document.createElement('canvas');
+        fc.width = tw;
+        fc.height = th;
+        fc.getContext('2d').drawImage(c, minX, minY, tw, th, 0, 0, tw, th);
+        frames.push(fc);
+        allSlices.push(fc);
+      } else {
+        frames.push(null);
+      }
+    }
+
+    const idle = frames[0] || frames[1];
+    const fly1 = frames[1] || idle;
+    const fly2 = frames[2] || fly1;
+    const shoot = frames[3] || idle;
+    if (idle) {
+      flyerAnimations[flyerId] = {
+        idle,
+        fly: [fly1, fly2],
+        shoot
+      };
+    }
+  });
+
+  return { cleanCanvas: c, slices: allSlices };
+}
+
 function processCodySpriteSheet(img) {
   const sheetBg = sampleSheetBgColor(img);
   const idle = cutTransparentFrame(img, CODY_SPRITE_FRAMES.idle, sheetBg, 44);
@@ -1467,6 +1567,43 @@ export function getGroundEnemyAnimFrame(saga, spriteIdx = 0, state = {}) {
   return anim.idle || null;
 }
 
+export function getFlyingEnemyAnimFrame(saga, spriteIdx = 0, state = {}) {
+  const st = state || {};
+  const idx = Number.isFinite(spriteIdx) ? Math.abs(Math.trunc(spriteIdx)) : 0;
+  let flyerId = null;
+  if (saga === 1 || saga === 2) {
+    flyerId = idx % 2 === 1 ? 'ufo_purple' : 'ufo_green';
+  } else if (saga === 3) {
+    flyerId = 'aegis_drone';
+  } else if (saga === 4) {
+    flyerId = idx % 2 === 0 ? 'shadow_imp' : 'void_wraith';
+  } else {
+    return null;
+  }
+
+  const anim = flyerAnimations[flyerId];
+  if (!anim) return null;
+
+  if ((st.recoil || 0) > 0.22 || st.aiming) {
+    return anim.shoot || anim.idle || null;
+  }
+
+  const hasSpeed = Number.isFinite(st.speed);
+  const speed = hasSpeed ? Math.abs(st.speed) : 0;
+  const flyPhase = Number.isFinite(st.flyPhase) ? st.flyPhase : 0;
+  const isStationary = st.stationary === true || (hasSpeed && speed < 8);
+  if (isStationary) {
+    return anim.idle || null;
+  }
+
+  const flyFrames = anim.fly;
+  if (flyFrames && flyFrames.length > 0) {
+    const frameIdx = Math.floor(Math.abs(flyPhase) / Math.PI) % flyFrames.length;
+    return flyFrames[frameIdx] || anim.idle || null;
+  }
+  return anim.idle || null;
+}
+
 export function getHeroSprite(heroId, heroIdx) {
   // Manual override combined heroes.png takes precedence if explicitly uploaded
   const manualHeroes = assets.heroes;
@@ -1542,6 +1679,9 @@ export function registerAsset(key, img, dataUrl = null, isManualOverride = false
   } else if (slot && slot.type === 'enemy_anim_grid') {
     const { cleanCanvas, slices } = processEnemyAnimGrid(img);
     assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'flyer_anim_grid') {
+    const { cleanCanvas, slices } = processFlyerAnimGrid(img);
+    assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'hero_anim_cody') {
     const slices = processCodySpriteSheet(img);
     assets[key] = { img, slices, grid: [], dataUrl };
@@ -1612,7 +1752,7 @@ export function warmUpSagaGPU(sagaId) {
   const prefix = `saga${sagaId}_`;
 
   Object.keys(assets).forEach(k => {
-    if (k.startsWith(prefix) || k === 'heroes' || k === 'enemies_anim') {
+    if (k.startsWith(prefix) || k === 'heroes' || k === 'enemies_anim' || k === 'flyers_anim') {
       const entry = assets[k];
       if (entry.img) octx.drawImage(entry.img, 0, 0, 256, 144);
       entry.slices.forEach(s => octx.drawImage(s, 0, 0, 64, 64));
@@ -1722,6 +1862,7 @@ export function routeBulkFilename(name, relativePath = '') {
   if (n.includes('issue_4') || n.includes('comic_4')) return 'comic_4';
   if (n.includes('issue_5') || n.includes('comic_5') || n.includes('epilogue')) return 'comic_5';
   if (n.includes('enemies_anim')) return 'enemies_anim';
+  if (n.includes('flyers_anim')) return 'flyers_anim';
   if (n.includes('hero')) return 'heroes';
   if (n.includes('cody')) return 'char_cody';
   if (n.includes('shep_brigitte_megan')) return 'char_shep_brigitte_megan';

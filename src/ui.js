@@ -37,10 +37,21 @@ import {
   loadCustomLevels,
   deleteCustomLevel
 } from './levels.js';
-import { MINI_BOSS_DEFS, RESCUE_NPCS, OST_TRACKS } from './config.js';
+import { MINI_BOSS_DEFS, RESCUE_NPCS, OST_TRACKS, STYLE_RANKS } from './config.js';
 import { renderOverworldMap } from './worldmap.js';
 import { initSandboxEditor } from './sandbox.js';
 import { audio } from './audio.js';
+import {
+  initJukebox,
+  openJukebox,
+  closeJukebox,
+  isJukeboxOpen,
+  stepJukeboxFocus,
+  activateJukeboxFocus,
+  toggleJukeboxPlayPause,
+  updateJukeboxHints,
+  JUKEBOX_CATALOG
+} from './jukebox.js';
 import {
   ASSET_SLOTS,
   assets,
@@ -266,6 +277,8 @@ function updateDynamicInputPrompts() {
       spotTip.innerHTML = `⇄ Swap: <b>${formatKeyCode(kb.swap)}</b>/<b>Tab</b>/<b>1–6</b> • ⚡ Hold <b>${formatKeyCode(kb.attack)}</b> for Charged Shot! • <b>${formatKeyCode(kb.ultimate)}</b> Ultimate!`;
     }
   }
+
+  updateJukeboxHints(activeInputDevice);
 }
 
 function applyInputDeviceUI(device) {
@@ -283,6 +296,102 @@ let lastTagStripHeroId = null;
 let lastTagStripPortraitsReady = false;
 let lastHudAvatarSig = '';
 let lastHudMood = 'normal';
+let lastStyleRankId = '';
+let lastStyleRankIdx = -1;
+let styleRankPopTimer = null;
+
+const STYLE_TIER_CLASSES = STYLE_RANKS.map(r => `tier-${r.id}`);
+
+function formatStyleMult(mult) {
+  const n = Number(mult);
+  if (!Number.isFinite(n) || n <= 1) return '1.0×';
+  if (Math.abs(n - Math.round(n)) < 0.001) return `${Math.round(n)}.0×`;
+  return `${n.toFixed(2).replace(/0$/, '')}×`;
+}
+
+function resolveStyleTier(rankId) {
+  if (!rankId) return null;
+  return STYLE_RANKS.find(r => r.id === rankId) || null;
+}
+
+function updateStyleRankHUD(styleSnap) {
+  const badgeEl = document.getElementById('hud-style-rank');
+  if (!badgeEl) return;
+
+  const inActiveRun = engineState.gameState === 'playing' || engineState.gameState === 'paused';
+  const rankId = inActiveRun && styleSnap && styleSnap.rank ? String(styleSnap.rank) : '';
+
+  if (!rankId) {
+    if (!badgeEl.classList.contains('hidden')) {
+      badgeEl.classList.add('hidden');
+      badgeEl.classList.remove('rank-pop', ...STYLE_TIER_CLASSES);
+    }
+    lastStyleRankId = '';
+    lastStyleRankIdx = -1;
+    return;
+  }
+
+  const rankIdx = STYLE_RANKS.findIndex(r => r.id === rankId);
+  const tier =
+    (rankIdx >= 0 ? STYLE_RANKS[rankIdx] : null) || {
+      id: rankId,
+      minPts: 10,
+      label: styleSnap.label || 'DOING GREAT',
+      mult: styleSnap.mult || 1.0,
+      color: styleSnap.color || '#94a3b8'
+    };
+
+  const color = styleSnap.color || tier.color || '#facc15';
+  const label = styleSnap.label || tier.label || 'DOING GREAT';
+  const mult = styleSnap.mult != null ? styleSnap.mult : tier.mult;
+
+  const letterEl = document.getElementById('hud-style-letter');
+  const mottoEl = document.getElementById('hud-style-motto');
+  const multEl = document.getElementById('hud-style-mult');
+  const fillEl = document.getElementById('hud-style-fill');
+
+  badgeEl.classList.remove('hidden');
+  badgeEl.style.setProperty('--style-color', color);
+
+  const climbed = rankIdx > lastStyleRankIdx || (rankId !== lastStyleRankId && Boolean(styleSnap.flash));
+  if (rankId !== lastStyleRankId) {
+    badgeEl.classList.remove(...STYLE_TIER_CLASSES);
+    badgeEl.classList.add(`tier-${rankId}`);
+    if (letterEl) letterEl.textContent = rankId;
+    if (mottoEl) mottoEl.textContent = label;
+    if (multEl) multEl.textContent = formatStyleMult(mult);
+  } else {
+    if (mottoEl && mottoEl.textContent !== label) mottoEl.textContent = label;
+    const multText = formatStyleMult(mult);
+    if (multEl && multEl.textContent !== multText) multEl.textContent = multText;
+  }
+
+  if (climbed) {
+    badgeEl.classList.remove('rank-pop');
+    void badgeEl.offsetWidth;
+    badgeEl.classList.add('rank-pop');
+    clearTimeout(styleRankPopTimer);
+    styleRankPopTimer = setTimeout(() => {
+      badgeEl.classList.remove('rank-pop');
+    }, 420);
+  }
+
+  lastStyleRankId = rankId;
+  lastStyleRankIdx = rankIdx;
+
+  if (fillEl) {
+    let pctVal = 100;
+    const rawPct = Number(styleSnap.pct);
+    const pts = Number(styleSnap.pts);
+    if (Number.isFinite(rawPct)) {
+      pctVal = Math.max(0, Math.min(100, rawPct));
+    } else if (Number.isFinite(pts)) {
+      const nextMin = rankIdx >= 0 && rankIdx + 1 < STYLE_RANKS.length ? STYLE_RANKS[rankIdx + 1].minPts : null;
+      pctVal = nextMin != null ? Math.max(0, Math.min(100, ((pts - tier.minPts) / Math.max(1, nextMin - tier.minPts)) * 100)) : 100;
+    }
+    fillEl.style.width = `${Math.max(4, Math.min(100, pctVal))}%`;
+  }
+}
 
 function renderHudTagStrip() {
   const strip = document.getElementById('hud-tag-strip');
@@ -447,6 +556,7 @@ function updateHUD() {
   }
 
   renderHudTagStrip();
+  updateStyleRankHUD(snap?.style || null);
 }
 
 /* =========================================================================
@@ -714,6 +824,7 @@ function openScorecard(summary = {}, isDefeat = false) {
   const headlineEl = document.getElementById('sc-headline');
   const subEl = document.getElementById('sc-stage-sub');
   const starsRow = document.getElementById('sc-stars-row');
+  const styleGradeEl = document.getElementById('sc-style-grade');
   const exBadgeEl = document.getElementById('sc-ex-badge');
   const rescueBannerEl = document.getElementById('sc-rescue-banner');
   const recordEl = document.getElementById('sc-record-banner');
@@ -786,6 +897,24 @@ function openScorecard(summary = {}, isDefeat = false) {
       starsRow.innerHTML = [1, 2, 3]
         .map(n => `<span class="sc-star ${n <= earned ? 'lit' : ''}" data-star="${n}">★</span>`)
         .join('');
+    }
+  }
+
+  // Hide live HUD Style Rank badge while scorecard is open
+  updateStyleRankHUD(null);
+
+  // Best Style Rank Stamp (#5)
+  if (styleGradeEl) {
+    styleGradeEl.classList.remove(...STYLE_TIER_CLASSES);
+    const styleTier = resolveStyleTier(summary.maxStyleRank);
+    if (styleTier) {
+      styleGradeEl.style.setProperty('--style-color', styleTier.color);
+      styleGradeEl.classList.add(`tier-${styleTier.id}`);
+      styleGradeEl.innerHTML = `<span class="sc-style-kicker">⚡ STYLE:</span> <span class="sc-style-rank">${escHtml(styleTier.id)}</span> <span class="sc-style-dot">•</span> <span class="sc-style-motto">${escHtml(styleTier.label)}</span>`;
+      styleGradeEl.classList.remove('hidden');
+    } else {
+      styleGradeEl.textContent = '';
+      styleGradeEl.classList.add('hidden');
     }
   }
 
@@ -1228,9 +1357,16 @@ function updatePauseTrackInfo() {
   const info = typeof audio.getNowPlayingInfo === 'function' ? audio.getNowPlayingInfo() : null;
   const fallbackMode = cachedSave?.settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost';
   const mode = info?.mode || fallbackMode;
+  const lockSpec = typeof audio.getJukeboxLock === 'function' ? audio.getJukeboxLock() : audio.jukeboxLock || null;
+  const lockSuffix = lockSpec ? ' • 📌 Locked' : '';
 
-  if (mode === 'chiptune') {
-    infoEl.textContent = '♪ Retro MIDI Sequencer (Low-Pass Filter)';
+  if (audio.soundscape?.theme && !audio.activeOstSource && !audio.timer) {
+    infoEl.textContent = `♪ ${info?.title || `Soundscape — ${audio.soundscape.theme}`}${lockSuffix}`;
+    return;
+  }
+
+  if ((mode === 'chiptune' && !info?.isStudioPlaying) || (audio.timer && !audio.activeOstSource && String(lockSpec || '').startsWith('chiptune:'))) {
+    infoEl.textContent = `♪ Retro MIDI Sequencer (Low-Pass Filter)${lockSuffix}`;
     return;
   }
 
@@ -1244,15 +1380,15 @@ function updatePauseTrackInfo() {
   );
 
   if (info?.isStudioPlaying) {
-    infoEl.textContent = `♪ ${trackTitle || 'Studio Soundtrack'} • Studio OST (Low-Pass Filter)`;
+    infoEl.textContent = `♪ ${trackTitle || 'Studio Soundtrack'} • Studio OST (Low-Pass Filter)${lockSuffix}`;
   } else if (isFallbackMidiOnly) {
     infoEl.textContent = trackTitle
-      ? `♪ ${trackTitle} • Retro MIDI Fallback (Low-Pass Filter)`
-      : '♪ Retro MIDI Sequencer (Low-Pass Filter)';
+      ? `♪ ${trackTitle} • Retro MIDI Fallback (Low-Pass Filter)${lockSuffix}`
+      : `♪ Retro MIDI Sequencer (Low-Pass Filter)${lockSuffix}`;
   } else if (trackTitle) {
-    infoEl.textContent = `♪ ${trackTitle} • Studio OST (Low-Pass Filter)`;
+    infoEl.textContent = `♪ ${trackTitle} • Studio OST (Low-Pass Filter)${lockSuffix}`;
   } else {
-    infoEl.textContent = '♪ Retro MIDI Sequencer (Low-Pass Filter)';
+    infoEl.textContent = `♪ Retro MIDI Sequencer (Low-Pass Filter)${lockSuffix}`;
   }
 }
 
@@ -1308,6 +1444,7 @@ function applySettings(settings, fullSave = null) {
   audio.setMusicVolume(settings.musicVolume);
   audio.setSfxVolume(settings.sfxVolume);
   audio.setMusicMode?.(settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost');
+  audio.setVoiceMode?.(settings?.voiceMode === 'blips' ? 'blips' : 'studio');
   setEngineSettings(settings);
   if (typeof applySavedUpgradesAndSettings === 'function') {
     applySavedUpgradesAndSettings(fullSave || cachedSave);
@@ -1436,6 +1573,22 @@ function syncSettingsUI() {
     modeLabel.textContent = musicMode === 'chiptune' ? '🕹️ Retro Chiptune' : '🎧 Studio OST';
   }
 
+  const voiceMode = s.voiceMode === 'blips' ? 'blips' : 'studio';
+  const studioVoiceBtn = document.getElementById('btn-voice-studio');
+  const blipsVoiceBtn = document.getElementById('btn-voice-blips');
+  const voiceLabel = document.getElementById('set-voice-mode-label');
+  if (studioVoiceBtn) {
+    studioVoiceBtn.classList.toggle('active', voiceMode === 'studio');
+    studioVoiceBtn.setAttribute('aria-pressed', voiceMode === 'studio' ? 'true' : 'false');
+  }
+  if (blipsVoiceBtn) {
+    blipsVoiceBtn.classList.toggle('active', voiceMode === 'blips');
+    blipsVoiceBtn.setAttribute('aria-pressed', voiceMode === 'blips' ? 'true' : 'false');
+  }
+  if (voiceLabel) {
+    voiceLabel.textContent = voiceMode === 'blips' ? '👾 Retro Blips' : '🎙️ Studio Voices';
+  }
+
   renderDifficultyPills(s.difficulty || 'family');
   renderP2HeroDropdown(s.p2HeroId || 'shep');
   renderKeybindsUI(save);
@@ -1517,6 +1670,20 @@ function bindSettingsUI() {
   };
   bindMusicModeBtn('btn-music-ost');
   bindMusicModeBtn('btn-music-chiptune');
+
+  const bindVoiceModeBtn = id => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.voice === 'blips' ? 'blips' : 'studio';
+      audio.init?.();
+      updateSetting({ voiceMode: mode });
+      audio.setVoiceMode?.(mode);
+      audio.sfx('page');
+    });
+  };
+  bindVoiceModeBtn('btn-voice-studio');
+  bindVoiceModeBtn('btn-voice-blips');
 
   const bindToggle = (id, key) => {
     const el = document.getElementById(id);
@@ -2216,6 +2383,16 @@ function closePhotoStudioModal() {
   if (engineState.gameState === 'paused') applyPauseFocus();
 }
 
+/* --- #4 Retro Comic Jukebox & Live Equalizer Modal --- */
+function openJukeboxModal() {
+  updateJukeboxHints(activeInputDevice);
+  openJukebox({ focusGamepad: activeInputDevice === 'xbox' });
+}
+
+function closeJukeboxModal() {
+  closeJukebox();
+}
+
 /* =========================================================================
    AA "CHOOSE YOUR FAMILY HERO" SELECTION SCREEN + SKIN PICKER (#10)
    ========================================================================= */
@@ -2697,6 +2874,18 @@ function bindUI() {
     });
   }
 
+  // Wave 6: Retro Comic Jukebox & Live Equalizer (#4)
+  initJukebox({
+    onClose: () => {
+      if (engineState.gameState === 'paused') {
+        schedulePauseTrackRefresh();
+        applyPauseFocus();
+      }
+    }
+  });
+  document.getElementById('btn-open-jukebox')?.addEventListener('click', openJukeboxModal);
+  document.getElementById('btn-pause-jukebox')?.addEventListener('click', openJukeboxModal);
+
   // Boss Rush & Endless Survival bindings (#12)
   document.getElementById('btn-boss-rush')?.addEventListener('click', () => {
     const save = refreshCachedSave();
@@ -2875,6 +3064,7 @@ function bindUI() {
     const journalOpen = !document.getElementById('journal-overlay')?.classList.contains('hidden');
     const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
     const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
+    const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
 
     if (scorecardOpen) {
       if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
@@ -2894,7 +3084,7 @@ function bindUI() {
       return;
     }
 
-    if (assetOpen || missionsOpen || settingsOpen || upgradesOpen || profilesOpen || trophiesOpen || journalOpen || sandboxOpen || photoOpen) {
+    if (assetOpen || missionsOpen || settingsOpen || upgradesOpen || profilesOpen || trophiesOpen || journalOpen || sandboxOpen || photoOpen || jukeboxOpen) {
       const targetTag = (e.target?.tagName || '').toLowerCase();
       const typingInField = targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select';
       if (e.code === 'Escape') {
@@ -2903,7 +3093,8 @@ function bindUI() {
           e.target.blur();
           return;
         }
-        if (photoOpen) closePhotoStudioModal();
+        if (jukeboxOpen) closeJukeboxModal();
+        else if (photoOpen) closePhotoStudioModal();
         else if (settingsOpen) closeSettings();
         else if (upgradesOpen) closeUpgradesModal();
         else if (profilesOpen) closeProfilesModal();
@@ -2912,6 +3103,26 @@ function bindUI() {
         else if (sandboxOpen) closeSandboxModal();
         else if (missionsOpen) closeMissionsModal();
         else if (assetOpen) document.getElementById('asset-overlay')?.classList.add('hidden');
+      } else if (jukeboxOpen && !typingInField) {
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          e.preventDefault();
+          stepJukeboxFocus(1, 0);
+        } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          e.preventDefault();
+          stepJukeboxFocus(-1, 0);
+        } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+          e.preventDefault();
+          stepJukeboxFocus(0, 1);
+        } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+          e.preventDefault();
+          stepJukeboxFocus(0, -1);
+        } else if (e.code === 'Enter') {
+          e.preventDefault();
+          activateJukeboxFocus();
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          toggleJukeboxPlayPause();
+        }
       } else if (missionsOpen && !typingInField) {
         if (e.code === 'ArrowRight' || e.code === 'KeyD') {
           e.preventDefault();
@@ -3285,6 +3496,13 @@ window.__FAMILY_ESCAPE__ = {
   getHeroMastery,
   handleHeroLevelUp,
   OST_TRACKS,
+  STYLE_RANKS,
+  JUKEBOX_CATALOG,
+  openJukebox,
+  closeJukebox,
+  openJukeboxModal,
+  closeJukeboxModal,
+  updateStyleRankHUD,
   updatePauseTrackInfo
 };
 
@@ -3334,6 +3552,8 @@ function activatePauseFocus() {
 
 function isAnyModalOpen() {
   return (
+    isJukeboxOpen() ||
+    !document.getElementById('jukebox-overlay')?.classList.contains('hidden') ||
     !document.getElementById('photo-overlay')?.classList.contains('hidden') ||
     !document.getElementById('scorecard-overlay')?.classList.contains('hidden') ||
     !document.getElementById('upgrades-overlay')?.classList.contains('hidden') ||
@@ -3348,6 +3568,7 @@ function isAnyModalOpen() {
 }
 
 function stepModalNav(dx, dy) {
+  const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
   const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
   const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
@@ -3357,6 +3578,11 @@ function stepModalNav(dx, dy) {
   const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (jukeboxOpen) {
+    stepJukeboxFocus(dx, dy);
+    return;
+  }
 
   if (photoOpen) {
     const targets = getPhotoNavTargets();
@@ -3474,6 +3700,15 @@ function stepModalNav(dx, dy) {
         audio.sfx('page');
         return;
       }
+      if (row?.dataset?.navType === 'voice-mode') {
+        const curVoice = cachedSave.settings?.voiceMode === 'blips' ? 'blips' : 'studio';
+        const nextVoice = curVoice === 'studio' ? 'blips' : 'studio';
+        audio.init?.();
+        updateSetting({ voiceMode: nextVoice });
+        audio.setVoiceMode?.(nextVoice);
+        audio.sfx('page');
+        return;
+      }
       const range = row?.querySelector?.('input[type="range"]');
       if (range) {
         const nextVal = Math.max(0, Math.min(100, Number(range.value) + dx * 5));
@@ -3497,6 +3732,7 @@ function stepModalNav(dx, dy) {
 }
 
 function activateModalFocus() {
+  const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
   const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
   const upgradesOpen = !document.getElementById('upgrades-overlay')?.classList.contains('hidden');
@@ -3506,6 +3742,11 @@ function activateModalFocus() {
   const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (jukeboxOpen) {
+    activateJukeboxFocus();
+    return;
+  }
 
   if (photoOpen) {
     const targets = getPhotoNavTargets();
@@ -3578,7 +3819,11 @@ function activateModalFocus() {
     );
     const row = rows[Math.max(0, Math.min(rows.length - 1, settingsFocusIdx))];
     if (!row) return;
-    if (row.dataset?.navType === 'difficulty' || row.dataset?.navType === 'music-mode') {
+    if (
+      row.dataset?.navType === 'difficulty' ||
+      row.dataset?.navType === 'music-mode' ||
+      row.dataset?.navType === 'voice-mode'
+    ) {
       stepModalNav(1, 0);
       return;
     }
@@ -3612,6 +3857,11 @@ initGamepad({
   onModalNav: stepModalNav,
   onModalSelect: activateModalFocus,
   onCloseModal: () => {
+    const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
+    if (jukeboxOpen) {
+      closeJukeboxModal();
+      return;
+    }
     const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
     if (photoOpen) {
       closePhotoStudioModal();
@@ -3703,6 +3953,7 @@ initEngine({
   },
   onReturnToMenu: () => {
     menuThemeStartedThisVisit = false;
+    updateStyleRankHUD(null);
     buildMenuUI();
   },
   onLevelComplete: summary => openScorecard(summary, false),

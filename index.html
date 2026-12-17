@@ -57,6 +57,23 @@
     </div>
   </div>
 
+  <!-- Live Arcade Combo Style Rank Badge (#5 — D → SSS!) -->
+  <div id="hud-style-rank" class="style-rank-badge hidden" aria-live="polite">
+    <div class="style-rank-top">
+      <div class="style-rank-letter" id="hud-style-letter">D</div>
+      <div class="style-rank-meta">
+        <div class="style-rank-motto" id="hud-style-motto">DOING GREAT</div>
+        <div class="style-rank-mult-row">
+          <span class="style-rank-kicker">STYLE</span>
+          <span class="style-rank-mult" id="hud-style-mult">1.0×</span>
+        </div>
+      </div>
+    </div>
+    <div class="style-rank-bar-track">
+      <div class="style-rank-bar-fill" id="hud-style-fill"></div>
+    </div>
+  </div>
+
   <!-- Non-Intrusive Top-Corner In-Game Radio Banter (auto-dismisses after 3s) -->
   <div id="radio-banter" class="hidden" aria-live="polite">
     <div id="radio-banter-avatar" class="radio-avatar"></div>
@@ -108,6 +125,7 @@
           <button class="btn btn-trophies menu-util-btn" id="btn-open-trophies" title="Family Trophy Room — 20 Unlockable Achievement Medals">🏆 0/20</button>
           <button class="btn btn-journal menu-util-btn" id="btn-open-journal" title="Shep's Illustrated Survival Journal &amp; Enemy Bestiary">📓 Journal</button>
           <button class="btn btn-sandbox menu-util-btn" id="btn-open-sandbox" title="Maple Street Sandbox — Build &amp; Play Custom Levels">🧱 Builder</button>
+          <button class="btn btn-jukebox menu-util-btn" id="btn-open-jukebox" title="Retro Comic Jukebox — Studio OST, 8-Bit MIDI &amp; Live Equalizer">🎵 Jukebox</button>
           <button class="btn btn-upgrade-bench menu-util-btn" id="btn-open-upgrades" title="Spend Stars to power up all 6 family heroes">⚡ Upgrades</button>
           <button class="btn btn-mode-rush menu-util-btn" id="btn-boss-rush" title="Fight all 4 Saga Bosses back-to-back!">👑 Boss Rush</button>
           <button class="btn btn-mode-endless menu-util-btn" id="btn-endless" title="Survive endless escalating waves on Maple Street!">♾️ Endless</button>
@@ -197,6 +215,7 @@
         <button class="btn btn-primary" id="btn-resume" style="width:100%;">▶ Resume Mission</button>
         <button class="btn" id="btn-restart-lv" style="width:100%;">🔄 Restart Current Level</button>
         <button class="btn btn-photo-mode" id="btn-pause-photo" style="width:100%;">📸 Photo Mode</button>
+        <button class="btn btn-jukebox" id="btn-pause-jukebox" style="width:100%;">🎵 Jukebox</button>
         <button class="btn btn-upgrade-bench" id="btn-pause-upgrades" style="width:100%;">⚡ Family Upgrade Bench</button>
         <button class="btn" id="btn-pause-missions" style="width:100%;">🗺️ Mission Select Map</button>
         <button class="btn" id="btn-pause-settings" style="width:100%;">⚙️ Settings</button>
@@ -246,6 +265,7 @@
         <span class="sc-star" data-star="2">★</span>
         <span class="sc-star" data-star="3">★</span>
       </div>
+      <div class="sc-style-grade hidden" id="sc-style-grade"></div>
       <div class="sc-ex-badge hidden" id="sc-ex-badge">👑 EX BOSS CROWN EARNED!</div>
       <div class="sc-rescue-banner hidden" id="sc-rescue-banner"></div>
       <div class="sc-record-banner hidden" id="sc-record-banner">🏆 NEW PERSONAL BEST!</div>
@@ -299,6 +319,17 @@
             <div class="music-mode-pills" id="music-mode-pills" role="radiogroup" aria-label="Soundtrack Mode">
               <button type="button" class="music-mode-pill active" id="btn-music-ost" data-mode="ost" aria-pressed="true">🎧 Studio OST (Lyria)</button>
               <button type="button" class="music-mode-pill" id="btn-music-chiptune" data-mode="chiptune" aria-pressed="false">🕹️ Retro Chiptune</button>
+            </div>
+          </div>
+          <!-- Voice Acting Mode: Studio Voices vs Retro Blips -->
+          <div class="setting-row setting-block" id="setting-voice-mode-row" data-nav-type="voice-mode">
+            <div class="setting-block-head">
+              <span class="setting-label">🎙️ Voice Acting</span>
+              <span class="setting-value" id="set-voice-mode-label">🎙️ Studio Voices</span>
+            </div>
+            <div class="music-mode-pills voice-mode-pills" id="voice-mode-pills" role="radiogroup" aria-label="Voice Acting Mode">
+              <button type="button" class="music-mode-pill voice-mode-pill active" id="btn-voice-studio" data-voice="studio" aria-pressed="true">🎙️ Studio Voices</button>
+              <button type="button" class="music-mode-pill voice-mode-pill" id="btn-voice-blips" data-voice="blips" aria-pressed="false">👾 Retro Blips</button>
             </div>
           </div>
           <label class="setting-row toggle-row">
@@ -578,6 +609,87 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Retro Comic Jukebox & Live 24-Bar Equalizer Modal (#4) -->
+  <div id="jukebox-overlay" class="overlay hidden">
+    <div class="card jukebox-card" role="dialog" aria-labelledby="jukebox-title">
+      <div class="jukebox-header">
+        <div class="jukebox-title-wrap">
+          <h2 id="jukebox-title">📻 RETRO COMIC JUKEBOX</h2>
+          <div class="jukebox-subtitle">Maple Street Mixtape Deck — Studio OST, 8-Bit MIDI &amp; Ambient Soundscapes</div>
+        </div>
+        <div class="row jukebox-header-right" style="gap:8px;">
+          <span class="jukebox-lock-pill hidden" id="jukebox-lock-status">📌 STAGE LOCKED</span>
+          <button type="button" class="btn" id="btn-close-jukebox">✕ Close</button>
+        </div>
+      </div>
+
+      <!-- Cassette Deck + Live 24-Bar Web Audio Equalizer -->
+      <div class="jukebox-deck" id="jukebox-deck">
+        <div class="jukebox-cassette" id="jukebox-cassette">
+          <div class="cassette-screw tl"></div>
+          <div class="cassette-screw tr"></div>
+          <div class="cassette-screw bl"></div>
+          <div class="cassette-screw br"></div>
+          <div class="cassette-label">
+            <div class="cassette-label-top">
+              <span class="cassette-side-tag" id="jukebox-tape-side">SIDE A • #01</span>
+              <span class="cassette-composer-tag" id="jukebox-composer-tag">Google Lyria 4</span>
+              <span class="cassette-bpm-tag" id="jukebox-bpm-tag">120 BPM</span>
+            </div>
+            <div class="cassette-track-title" id="jukebox-track-title">Maple Street Heroes (Main Theme)</div>
+            <div class="cassette-track-sub" id="jukebox-track-sub">Heroic Graphic Novel Main Menu Theme</div>
+          </div>
+          <div class="cassette-window">
+            <div class="cassette-reel reel-left" aria-hidden="true">
+              <div class="cassette-reel-hub"></div>
+            </div>
+            <div class="cassette-tape-bridge" aria-hidden="true">
+              <div class="cassette-tape-stripe"></div>
+            </div>
+            <div class="cassette-reel reel-right" aria-hidden="true">
+              <div class="cassette-reel-hub"></div>
+            </div>
+          </div>
+          <div class="cassette-bottom-trapezoid" aria-hidden="true">
+            <span class="cassette-hole"></span>
+            <span class="cassette-brand">MAPLE ST. C-90 • HIGH BIAS</span>
+            <span class="cassette-hole"></span>
+          </div>
+        </div>
+
+        <div class="jukebox-eq-panel">
+          <div class="jukebox-eq-head">
+            <span class="jukebox-eq-led" id="jukebox-eq-led"></span>
+            <span class="jukebox-eq-label">LIVE SPECTRUM • 24-BAND EQ</span>
+            <span class="jukebox-eq-state" id="jukebox-eq-state">READY</span>
+          </div>
+          <div class="jukebox-eq-screen">
+            <canvas id="jukebox-eq-canvas" width="560" height="110" aria-label="Live 24-bar audio frequency equalizer"></canvas>
+          </div>
+          <div class="jukebox-transport-bar">
+            <div class="jukebox-transport-group">
+              <button type="button" class="btn jukebox-ctrl-btn" id="btn-jukebox-prev" title="Previous Track">⏮ Prev</button>
+              <button type="button" class="btn btn-start-mission jukebox-play-btn" id="btn-jukebox-play" title="Play / Pause Track">▶ Play</button>
+              <button type="button" class="btn jukebox-ctrl-btn" id="btn-jukebox-next" title="Next Track">⏭ Next</button>
+            </div>
+            <button type="button" class="btn jukebox-lock-btn" id="btn-jukebox-lock" aria-pressed="false" title="Lock this track so it keeps playing across every stage!">📌 Lock as Stage Music</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Category Tabs & Interactive Tracklist -->
+      <div class="jukebox-tabs" id="jukebox-tabs" role="tablist" aria-label="Jukebox Categories">
+        <button type="button" class="jukebox-tab-btn active" id="jukebox-tab-ost" data-jb-cat="ost" role="tab" aria-selected="true">🎧 Studio OST (10)</button>
+        <button type="button" class="jukebox-tab-btn" id="jukebox-tab-chiptune" data-jb-cat="chiptune" role="tab" aria-selected="false">🕹️ Retro Chiptune (4)</button>
+        <button type="button" class="jukebox-tab-btn" id="jukebox-tab-soundscape" data-jb-cat="soundscape" role="tab" aria-selected="false">🌧️ Soundscapes (5)</button>
+      </div>
+
+      <div class="jukebox-track-list" id="jukebox-track-list" role="listbox" aria-label="Available tracks"></div>
+
+      <div class="jukebox-footer-hint" id="jukebox-controls-hint">↑↓←→ Navigate • Enter Select • Space Play/Pause • Esc Close</div>
     </div>
   </div>
 </div>

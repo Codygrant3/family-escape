@@ -5732,3 +5732,1204 @@ body[data-input="touch"] .ult-key-hint {
     display: none;
   }
 }
+
+
+/* =========================================================================
+   WAVE 6 UI POLISH
+   #1 Studio Voices / Retro Blips Toggle
+   #4 Retro Comic Jukebox & Live 24-Bar Frequency Equalizer
+   #5 Combo Style Rank HUD Badge (D → SSS!) & Scorecard Grade Stamp
+   ========================================================================= */
+
+/* #1 Voice Acting Settings Toggle Pills */
+.voice-mode-pill[data-voice="studio"].active {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #090d16;
+  border-color: #090d16;
+  box-shadow: 2px 2px 0 #090d16, 0 0 12px rgba(74, 222, 128, 0.45);
+}
+
+.voice-mode-pill[data-voice="blips"].active {
+  background: linear-gradient(180deg, #e879f9, #9333ea);
+  color: #ffffff;
+  border-color: #090d16;
+  box-shadow: 2px 2px 0 #090d16, 0 0 12px rgba(217, 70, 239, 0.48);
+}
+
+/* #4 Jukebox Entry Button (Main Menu Topbar & Pause Menu) */
+.btn-jukebox {
+  background: linear-gradient(135deg, #db2777, #7c3aed);
+  border-color: #f9a8d4;
+  color: #ffffff;
+}
+
+.btn-jukebox:hover {
+  background: linear-gradient(135deg, #be185d, #6d28d9);
+}
+
+/* Keep Main Menu topbar crisp on a single row at desktop 1280×720 with Jukebox added */
+@media (max-width: 1360px) {
+  .menu-topbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .menu-topbar-left {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .menu-topbar-actions {
+    flex-wrap: nowrap;
+    gap: 4px !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .menu-topbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .menu-topbar .menu-util-btn {
+    padding: 4px 7.5px;
+    font-size: 11px;
+  }
+}
+
+/* =========================================================================
+   #4 RETRO COMIC JUKEBOX MODAL & LIVE 24-BAR EQUALIZER
+   ========================================================================= */
+#jukebox-overlay {
+  z-index: 52;
+  padding: 14px;
+}
+
+.jukebox-card {
+  max-width: 860px;
+  padding: 16px 20px 14px;
+  background:
+    radial-gradient(circle at 2px 2px, rgba(250, 204, 21, 0.055) 1px, transparent 0) 0 0 / 14px 14px,
+    linear-gradient(165deg, rgba(15, 23, 42, 0.98) 0%, rgba(26, 16, 56, 0.97) 58%, rgba(9, 13, 22, 0.98) 100%);
+  border: 3px solid #090d16;
+  box-shadow:
+    0 0 0 2px rgba(244, 114, 182, 0.65),
+    8px 8px 0 #090d16,
+    0 24px 60px rgba(0, 0, 0, 0.82);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.jukebox-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid rgba(148, 163, 184, 0.24);
+}
+
+.jukebox-title-wrap h2 {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #fde047;
+  text-shadow: 2px 2px 0 #090d16;
+}
+
+.jukebox-subtitle {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+.jukebox-lock-pill {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #090d16;
+  border: 2px solid #090d16;
+  box-shadow: 2.5px 2.5px 0 #090d16, 0 0 14px rgba(250, 204, 21, 0.55);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+}
+
+/* Deck Layout: Cassette Shell + Live EQ Spectrum */
+.jukebox-deck {
+  --jb-accent: #38bdf8;
+  display: grid;
+  grid-template-columns: minmax(265px, 0.95fr) minmax(0, 1.25fr);
+  gap: 13px;
+  align-items: stretch;
+}
+
+/* Retro Graphic-Novel Cassette Shell */
+.jukebox-cassette {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 13px 8px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #273244 0%, #151c2c 55%, #0c1220 100%);
+  border: 3px solid #090d16;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.65),
+    4px 4px 0 #090d16,
+    0 0 22px color-mix(in srgb, var(--jb-accent) 26%, transparent);
+}
+
+.cassette-screw {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #94a3b8, #334155);
+  border: 1px solid #090d16;
+  opacity: 0.85;
+}
+
+.cassette-screw.tl { top: 5px; left: 6px; }
+.cassette-screw.tr { top: 5px; right: 6px; }
+.cassette-screw.bl { bottom: 5px; left: 6px; }
+.cassette-screw.br { bottom: 5px; right: 6px; }
+
+.cassette-label {
+  background: linear-gradient(180deg, #faf1dc 0%, #f1e1be 100%);
+  color: #0f172a;
+  border: 2.5px solid #090d16;
+  border-top: 5px solid var(--jb-accent, #facc15);
+  border-radius: 8px;
+  padding: 6px 9px 7px;
+  box-shadow: 2px 2px 0 #090d16;
+}
+
+.cassette-label-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.cassette-side-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  color: #090d16;
+  background: #fde047;
+  border: 1.5px solid #090d16;
+  border-radius: 5px;
+  padding: 0 5px;
+}
+
+.cassette-composer-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #7dd3fc;
+  border: 1.5px solid #090d16;
+}
+
+.cassette-composer-tag[data-cat="ost"] {
+  background: #1e1b4b;
+  color: #fde047;
+}
+
+.cassette-composer-tag[data-cat="chiptune"] {
+  background: #082f49;
+  color: #38bdf8;
+}
+
+.cassette-composer-tag[data-cat="soundscape"] {
+  background: #064e3b;
+  color: #6ee7b7;
+}
+
+.cassette-bpm-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #475569;
+  letter-spacing: 0.4px;
+}
+
+.cassette-track-title {
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.15;
+  color: #090d16;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cassette-track-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Transparent Tape Window & Spinning Cassette Reels */
+.cassette-window {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 18px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #060913 0%, #0f172a 100%);
+  border: 2.5px solid #090d16;
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(148, 163, 184, 0.25);
+}
+
+.cassette-reel {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 2.5px solid #090d16;
+  background:
+    repeating-conic-gradient(
+      from 0deg,
+      #f8fafc 0deg 26deg,
+      #334155 26deg 60deg
+    );
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--jb-accent) 65%, #475569),
+    inset 0 0 6px rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: cassetteReelSpin 2.2s linear infinite;
+  animation-play-state: paused;
+}
+
+.cassette-reel.reel-right {
+  animation-duration: 1.85s;
+}
+
+.jukebox-deck.is-playing .cassette-reel,
+.jukebox-cassette.is-playing .cassette-reel {
+  animation-play-state: running;
+}
+
+.cassette-reel-hub {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #090d16;
+  border: 2px solid #facc15;
+  box-shadow: inset 0 0 4px rgba(250, 204, 21, 0.6);
+}
+
+@keyframes cassetteReelSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.cassette-tape-bridge {
+  flex: 1;
+  height: 20px;
+  border-radius: 6px;
+  background: #040710;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.cassette-tape-stripe {
+  width: 200%;
+  height: 6px;
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--jb-accent) 75%, #facc15) 0 12px,
+    rgba(15, 23, 42, 0.9) 12px 24px
+  );
+  opacity: 0.72;
+  animation: cassetteTapeMove 1.1s linear infinite;
+  animation-play-state: paused;
+}
+
+.jukebox-deck.is-playing .cassette-tape-stripe,
+.jukebox-cassette.is-playing .cassette-tape-stripe {
+  animation-play-state: running;
+}
+
+@keyframes cassetteTapeMove {
+  from { transform: translateX(0); }
+  to { transform: translateX(-24px); }
+}
+
+.cassette-bottom-trapezoid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 18px;
+  margin: 0 14px;
+  border-radius: 6px 6px 2px 2px;
+  background: rgba(9, 13, 22, 0.72);
+  border: 1.5px solid rgba(148, 163, 184, 0.2);
+}
+
+.cassette-hole {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #050811;
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+}
+
+.cassette-brand {
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  color: #94a3b8;
+}
+
+/* Live 24-Bar Equalizer & Transport Unit */
+.jukebox-eq-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(9, 13, 22, 0.86);
+  border: 2.5px solid #090d16;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(56, 189, 248, 0.28);
+}
+
+.jukebox-eq-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #94a3b8;
+}
+
+.jukebox-eq-led {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 1.5px solid #090d16;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.6);
+  flex-shrink: 0;
+}
+
+.jukebox-eq-led.is-live {
+  background: #4ade80;
+  box-shadow: 0 0 10px #4ade80;
+  animation: jbLedPulse 1.1s ease-in-out infinite alternate;
+}
+
+.jukebox-eq-led.is-muted {
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+  animation: none;
+}
+
+@keyframes jbLedPulse {
+  from { opacity: 0.7; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1.15); }
+}
+
+.jukebox-eq-state {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+}
+
+.jukebox-eq-screen {
+  background: #040814;
+  border: 2.5px solid #090d16;
+  border-radius: 9px;
+  padding: 3px;
+  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(56, 189, 248, 0.28);
+  overflow: hidden;
+}
+
+#jukebox-eq-canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 560 / 110;
+  display: block;
+  border-radius: 6px;
+}
+
+.jukebox-transport-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jukebox-transport-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jukebox-ctrl-btn {
+  padding: 6px 11px;
+  font-size: 12px;
+  border: 2px solid #090d16;
+  box-shadow: 2.5px 2.5px 0 #090d16;
+}
+
+.jukebox-play-btn {
+  padding: 6px 16px;
+  font-size: 12.5px;
+  border-width: 2.5px;
+  box-shadow: 3px 3px 0 #090d16, 0 0 14px rgba(250, 204, 21, 0.45);
+  animation: none;
+}
+
+.jukebox-lock-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  border: 2px solid rgba(250, 204, 21, 0.5);
+  background: rgba(30, 41, 59, 0.92);
+  color: #fde68a;
+  box-shadow: 2.5px 2.5px 0 #090d16;
+  white-space: nowrap;
+}
+
+.jukebox-lock-btn:hover {
+  border-color: #fde047;
+  color: #ffffff;
+}
+
+.jukebox-lock-btn.is-locked {
+  background: linear-gradient(135deg, #facc15, #22c55e);
+  color: #090d16;
+  border-color: #090d16;
+  box-shadow: 3px 3px 0 #090d16, 0 0 18px rgba(74, 222, 128, 0.65);
+}
+
+/* Category Tabs */
+.jukebox-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.jukebox-tab-btn {
+  cursor: pointer;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 2px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  text-align: center;
+  white-space: nowrap;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.jukebox-tab-btn:hover:not(.active) {
+  border-color: #facc15;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.jukebox-tab-btn.active {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #090d16;
+  border-color: #090d16;
+  box-shadow: 3px 3px 0 #090d16, 0 0 14px rgba(250, 204, 21, 0.4);
+}
+
+.jukebox-tab-btn[data-jb-cat="chiptune"].active {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  box-shadow: 3px 3px 0 #090d16, 0 0 14px rgba(56, 189, 248, 0.45);
+}
+
+.jukebox-tab-btn[data-jb-cat="soundscape"].active {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  box-shadow: 3px 3px 0 #090d16, 0 0 14px rgba(74, 222, 128, 0.45);
+}
+
+/* Interactive Tracklist */
+.jukebox-track-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 2px 4px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(250, 204, 21, 0.55) rgba(15, 23, 42, 0.85);
+}
+
+.jukebox-track-item {
+  --jb-accent: #38bdf8;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 2px solid rgba(148, 163, 184, 0.22);
+  border-left: 4.5px solid var(--jb-accent);
+  color: #f8fafc;
+  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.jukebox-track-item:hover {
+  background: rgba(30, 41, 59, 0.94);
+  border-color: #facc15;
+  transform: translateY(-1px);
+}
+
+.jukebox-track-item.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--jb-accent) 22%, #0f172a), rgba(15, 23, 42, 0.96));
+  border-color: var(--jb-accent);
+  box-shadow: 0 0 0 1px var(--jb-accent), 0 4px 14px color-mix(in srgb, var(--jb-accent) 32%, transparent);
+}
+
+.jukebox-track-item.is-locked {
+  border-color: #facc15;
+}
+
+.jb-track-num {
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(9, 13, 22, 0.8);
+  border: 1.5px solid rgba(148, 163, 184, 0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #94a3b8;
+}
+
+.jukebox-track-item.active .jb-track-num {
+  border-color: var(--jb-accent);
+  color: #fde047;
+}
+
+/* Tiny animated 3-bar EQ inside currently playing track row */
+.jb-mini-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.jb-mini-eq i {
+  display: block;
+  width: 3px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--jb-accent, #fde047);
+  animation: jbMiniEqBounce 0.55s ease-in-out infinite alternate;
+}
+
+.jb-mini-eq i:nth-child(2) {
+  animation-delay: 0.18s;
+  height: 10px;
+}
+
+.jb-mini-eq i:nth-child(3) {
+  animation-delay: 0.34s;
+  height: 7px;
+}
+
+@keyframes jbMiniEqBounce {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
+}
+
+.jb-track-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.jb-track-name {
+  font-size: 12px;
+  font-weight: 900;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jb-track-meta {
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jb-track-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.jb-pin-badge {
+  font-size: 12px;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.85));
+}
+
+.jb-tag-pill {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+  white-space: nowrap;
+}
+
+.jb-bpm-pill {
+  font-size: 9px;
+  font-weight: 800;
+  color: #cbd5e1;
+  background: rgba(9, 13, 22, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 5px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.jukebox-footer-hint {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+/* =========================================================================
+   #5 COMBO STYLE RANK HUD BADGE (D → SSS!) & SCORECARD GRADE STAMP
+   ========================================================================= */
+.style-rank-badge {
+  --style-color: #94a3b8;
+  position: absolute;
+  top: 56px;
+  right: 16px;
+  z-index: 23;
+  pointer-events: none;
+  min-width: 178px;
+  max-width: 224px;
+  padding: 7px 12px 7px 11px;
+  border-radius: 13px;
+  background:
+    radial-gradient(circle at 2px 2px, rgba(255, 255, 255, 0.06) 1px, transparent 0) 0 0 / 8px 8px,
+    linear-gradient(145deg, rgba(9, 13, 22, 0.93), rgba(20, 27, 48, 0.9));
+  border: 2.5px solid #090d16;
+  box-shadow:
+    0 0 0 2px var(--style-color),
+    4px 4px 0 #090d16,
+    0 0 20px color-mix(in srgb, var(--style-color) 48%, transparent);
+  backdrop-filter: blur(6px);
+  transform: skewX(-6deg);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+/* Guarantee zero overlap when #radio-banter appears while Style Rank badge is active */
+#hud-style-rank:not(.hidden) + #radio-banter {
+  top: 138px;
+}
+
+.style-rank-badge.rank-pop {
+  animation: styleRankPop 0.38s cubic-bezier(0.22, 1.55, 0.36, 1);
+}
+
+@keyframes styleRankPop {
+  0% { transform: skewX(-6deg) scale(0.76) rotate(-4deg); }
+  52% { transform: skewX(-6deg) scale(1.2) rotate(2deg); }
+  100% { transform: skewX(-6deg) scale(1) rotate(0deg); }
+}
+
+.style-rank-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.style-rank-letter {
+  font-size: 38px;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.88;
+  letter-spacing: -1.5px;
+  color: var(--style-color);
+  -webkit-text-stroke: 2px #090d16;
+  text-shadow:
+    3px 3px 0 #090d16,
+    0 0 16px color-mix(in srgb, var(--style-color) 85%, transparent);
+  min-width: 34px;
+  text-align: center;
+}
+
+.style-rank-badge.tier-SS .style-rank-letter {
+  font-size: 34px;
+  letter-spacing: -2px;
+}
+
+.style-rank-badge.tier-SSS {
+  box-shadow:
+    0 0 0 2.5px #fde047,
+    4px 4px 0 #090d16,
+    0 0 28px rgba(253, 224, 71, 0.85),
+    0 0 42px rgba(236, 72, 153, 0.45);
+  animation: styleSssGlow 1.1s ease-in-out infinite alternate;
+}
+
+.style-rank-badge.tier-SSS.rank-pop {
+  animation: styleRankPop 0.38s cubic-bezier(0.22, 1.55, 0.36, 1);
+}
+
+.style-rank-badge.tier-SSS .style-rank-letter {
+  font-size: 30px;
+  letter-spacing: -2.2px;
+  background: linear-gradient(180deg, #ffffff 0%, #fef08a 42%, #f97316 88%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(2.5px 2.5px 0 #090d16) drop-shadow(0 0 12px rgba(253, 224, 71, 0.9));
+}
+
+@keyframes styleSssGlow {
+  from {
+    box-shadow: 0 0 0 2.5px #fde047, 4px 4px 0 #090d16, 0 0 20px rgba(253, 224, 71, 0.72);
+  }
+  to {
+    box-shadow: 0 0 0 2.5px #f97316, 4px 4px 0 #090d16, 0 0 32px rgba(253, 224, 71, 1), 0 0 46px rgba(236, 72, 153, 0.65);
+  }
+}
+
+.style-rank-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.style-rank-motto {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+  color: #f8fafc;
+  text-shadow: 1.5px 1.5px 0 #090d16;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.style-rank-mult-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.style-rank-kicker {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #94a3b8;
+}
+
+.style-rank-mult {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--style-color);
+  color: #090d16;
+  border: 1.5px solid #090d16;
+  box-shadow: 1.5px 1.5px 0 #090d16;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+}
+
+.style-rank-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid #090d16;
+  overflow: hidden;
+}
+
+.style-rank-bar-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--style-color), #ffffff);
+  box-shadow: 0 0 10px var(--style-color);
+  transition: width 0.1s linear;
+}
+
+/* Scorecard Best Style Rank Stamp (#sc-style-grade) */
+.sc-style-grade {
+  --style-color: #facc15;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 16px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), color-mix(in srgb, var(--style-color) 24%, #090d16));
+  border: 2.5px solid #090d16;
+  box-shadow:
+    0 0 0 2px var(--style-color),
+    4px 4px 0 #090d16,
+    0 0 20px color-mix(in srgb, var(--style-color) 55%, transparent);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  transform: rotate(-1.2deg) skewX(-5deg);
+  animation: scStyleStamp 0.42s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+.sc-style-kicker {
+  color: #cbd5e1;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.sc-style-rank {
+  font-size: 19px;
+  font-style: italic;
+  line-height: 1;
+  color: var(--style-color);
+  -webkit-text-stroke: 1px #090d16;
+  text-shadow: 2px 2px 0 #090d16, 0 0 12px var(--style-color);
+}
+
+.sc-style-dot {
+  opacity: 0.6;
+}
+
+.sc-style-motto {
+  color: var(--style-color);
+  text-shadow: 1.5px 1.5px 0 #090d16;
+}
+
+.sc-style-grade.tier-SSS {
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.62), rgba(157, 23, 77, 0.55), rgba(15, 23, 42, 0.95));
+  box-shadow:
+    0 0 0 2.5px #fde047,
+    4px 4px 0 #090d16,
+    0 0 28px rgba(253, 224, 71, 0.88);
+}
+
+@keyframes scStyleStamp {
+  0% { opacity: 0; transform: scale(1.7) rotate(-8deg) skewX(-5deg); }
+  72% { opacity: 1; transform: scale(0.95) rotate(1deg) skewX(-5deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-1.2deg) skewX(-5deg); }
+}
+
+/* =========================================================================
+   WAVE 6 COMPACT MOBILE LANDSCAPE OVERRIDES (@media max-height: 480px)
+   ========================================================================= */
+@media (max-width: 720px) {
+  .jukebox-deck {
+    grid-template-columns: 1fr;
+  }
+
+  .jukebox-track-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 480px) {
+  /* Keep Pause Menu compact with all 9 buttons cleanly inside mobile landscape */
+  #pause-overlay {
+    padding: 6px 10px;
+  }
+
+  #pause-overlay .card {
+    max-width: 520px !important;
+    padding: 10px 14px;
+    max-height: calc(100dvh - 12px);
+    overflow-y: auto;
+  }
+
+  #pause-overlay .card h2 {
+    font-size: 16px;
+    margin-bottom: 2px !important;
+  }
+
+  #pause-track-info {
+    font-size: 10px !important;
+    margin-bottom: 8px !important;
+  }
+
+  #pause-overlay .card .row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px !important;
+  }
+
+  #pause-overlay #btn-resume {
+    grid-column: 1 / -1;
+  }
+
+  #pause-overlay .btn {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+
+  .pause-controls-hint {
+    margin-top: 6px;
+    font-size: 9.5px;
+  }
+
+  /* Compact Style Rank HUD Badge (zero overlap with #radio-banter or touch buttons) */
+  .style-rank-badge {
+    top: 34px;
+    right: max(10px, env(safe-area-inset-right));
+    min-width: 132px;
+    max-width: 164px;
+    padding: 4px 8px 4px 7px;
+    border-radius: 9px;
+    border-width: 2px;
+    gap: 3px;
+  }
+
+  #hud-style-rank:not(.hidden) + #radio-banter {
+    top: 86px;
+  }
+
+  .style-rank-top {
+    gap: 6px;
+  }
+
+  .style-rank-letter {
+    font-size: 24px;
+    min-width: 24px;
+    -webkit-text-stroke: 1.5px #090d16;
+  }
+
+  .style-rank-badge.tier-SS .style-rank-letter {
+    font-size: 21px;
+  }
+
+  .style-rank-badge.tier-SSS .style-rank-letter {
+    font-size: 18px;
+  }
+
+  .style-rank-motto {
+    font-size: 8.5px;
+  }
+
+  .style-rank-kicker {
+    font-size: 7.5px;
+  }
+
+  .style-rank-mult {
+    font-size: 8.5px;
+    padding: 0 5px;
+  }
+
+  .style-rank-bar-track {
+    height: 4px;
+  }
+
+  .sc-style-grade {
+    padding: 3px 11px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+
+  .sc-style-rank {
+    font-size: 14px;
+  }
+
+  /* Compact Retro Comic Jukebox Modal for Mobile Landscape */
+  #jukebox-overlay {
+    padding: 6px 10px;
+  }
+
+  .jukebox-card {
+    padding: 8px 12px;
+    gap: 6px;
+    max-height: calc(100dvh - 12px);
+    overflow: hidden;
+  }
+
+  .jukebox-header {
+    padding-bottom: 5px;
+    gap: 6px;
+  }
+
+  .jukebox-title-wrap h2 {
+    font-size: 15px;
+  }
+
+  .jukebox-subtitle {
+    display: none;
+  }
+
+  .jukebox-lock-pill {
+    font-size: 9.5px;
+    padding: 2px 8px;
+    max-width: 180px;
+  }
+
+  #btn-close-jukebox {
+    padding: 4px 9px;
+    font-size: 11px;
+  }
+
+  .jukebox-deck {
+    grid-template-columns: minmax(210px, 0.9fr) minmax(0, 1.3fr);
+    gap: 8px;
+  }
+
+  .jukebox-cassette {
+    padding: 6px 8px 5px;
+    gap: 4px;
+  }
+
+  .cassette-label {
+    padding: 4px 6px;
+  }
+
+  .cassette-side-tag,
+  .cassette-composer-tag,
+  .cassette-bpm-tag {
+    font-size: 8px;
+  }
+
+  .cassette-track-title {
+    font-size: 11.5px;
+  }
+
+  .cassette-track-sub,
+  .cassette-bottom-trapezoid {
+    display: none;
+  }
+
+  .cassette-window {
+    padding: 4px 12px;
+  }
+
+  .cassette-reel {
+    width: 28px;
+    height: 28px;
+  }
+
+  .cassette-reel-hub {
+    width: 11px;
+    height: 11px;
+  }
+
+  .jukebox-eq-panel {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+
+  .jukebox-eq-head {
+    font-size: 8.5px;
+  }
+
+  #jukebox-eq-canvas {
+    max-height: 56px;
+  }
+
+  .jukebox-ctrl-btn,
+  .jukebox-play-btn,
+  .jukebox-lock-btn {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+
+  .jukebox-tabs {
+    gap: 5px;
+  }
+
+  .jukebox-tab-btn {
+    padding: 4px 6px;
+    font-size: 10.5px;
+  }
+
+  .jukebox-track-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    max-height: calc(100dvh - 205px);
+  }
+
+  .jukebox-track-item {
+    padding: 4px 7px;
+    gap: 6px;
+  }
+
+  .jb-track-num {
+    flex-basis: 19px;
+    height: 19px;
+    font-size: 9px;
+  }
+
+  .jb-track-name {
+    font-size: 10.5px;
+  }
+
+  .jb-track-meta {
+    display: none;
+  }
+
+  .jb-tag-pill,
+  .jb-bpm-pill {
+    font-size: 8px;
+    padding: 0 4px;
+  }
+
+  .jukebox-footer-hint {
+    display: none;
+  }
+}

@@ -1154,3 +1154,16 @@ export const OST_TRACKS = {
     bpm: 108
   }
 };
+
+/* =========================================================================
+   COMBO STYLE RANK TIERS (#5 — Arcade Style Meter D → SSS!)
+   ========================================================================= */
+export const STYLE_RANKS = [
+  { id: 'D', minPts: 10, label: 'DOING GREAT', mult: 1.0, color: '#94a3b8' },
+  { id: 'C', minPts: 24, label: 'COMIC CLASH', mult: 1.1, color: '#38bdf8' },
+  { id: 'B', minPts: 42, label: 'BOLD RESCUE', mult: 1.25, color: '#22c55e' },
+  { id: 'A', minPts: 62, label: 'AWESOME!', mult: 1.45, color: '#facc15' },
+  { id: 'S', minPts: 82, label: 'SUPER SQUAD!', mult: 1.65, color: '#f97316' },
+  { id: 'SS', minPts: 104, label: 'SENSATIONAL!!', mult: 1.85, color: '#ec4899' },
+  { id: 'SSS', minPts: 128, label: 'FAMILY LEGEND!!', mult: 2.0, color: '#fde047' }
+];

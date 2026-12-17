@@ -54,6 +54,8 @@ export class MidiAudioEngine {
     this.musicVolume = 0.8;
     this.sfxVolume = 0.9;
     this.filter = null;
+    this.analyser = null;
+    this._analyserBuf = null;
     this.muted = false;
     this.playing = false;
     this.paused = false;
@@ -84,6 +86,18 @@ export class MidiAudioEngine {
     this.ostRequestId = 0;
     this._fadingOstEntries = new Set();
     this._midiFallbackTimer = null;
+
+    // Jukebox Lock (#4)
+    this.jukeboxLock = null;
+
+    // Studio Voice Acting Player (#1)
+    this.voiceMode = 'studio'; // 'studio' | 'blips'
+    this.voiceCache = new Map(); // clipKey -> AudioBuffer | null (negative cache)
+    this._voiceLoadingPromises = new Map(); // clipKey -> Promise<AudioBuffer|null>
+    this.activeVoiceSource = null;
+    this._voiceRequestId = 0;
+    this.duckTimer = null;
+    this._voiceDuckFactor = 1.0;
   }
 
   get overdrive() {
@@ -124,13 +138,13 @@ export class MidiAudioEngine {
   }
 
   _isStudioGainActive() {
-    return this.musicMode === 'ost' && Boolean(this.activeOstSource);
+    return Boolean(this.activeOstSource);
   }
 
   _getTargetMusicGain() {
     if (this.muted) return 0;
     const scale = this._isStudioGainActive() ? OST_MUSIC_GAIN_SCALE : MIDI_MUSIC_GAIN_SCALE;
-    return scale * this.musicVolume;
+    return scale * this.musicVolume * this._voiceDuckFactor;
   }
 
   _syncMusicGain(timeConstant = 0.05) {
@@ -418,7 +432,16 @@ export class MidiAudioEngine {
 
     this.musicGain = this.ctx.createGain();
     this.musicGain.gain.value = this._getTargetMusicGain();
-    this.musicGain.connect(this.filter);
+    if (typeof this.ctx.createAnalyser === 'function') {
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 128;
+      this.analyser.smoothingTimeConstant = 0.78;
+      this.musicGain.connect(this.analyser);
+      this.analyser.connect(this.filter);
+    } else {
+      this.analyser = null;
+      this.musicGain.connect(this.filter);
+    }
 
     // Dedicated SFX bus (bypasses the pause low-pass so menus stay crisp)
     this.sfxGain = this.ctx.createGain();
@@ -431,6 +454,265 @@ export class MidiAudioEngine {
         this.preloadTrackKey(trackKey).catch(() => null);
       }
     }
+  }
+
+  /* =======================================================================
+     LIVE EQUALIZER ANALYSER & JUKEBOX LOCK (#4)
+     ======================================================================= */
+  getAnalyserData(outArray = null) {
+    const binCount = this.analyser?.frequencyBinCount || 64;
+    let target = outArray;
+    if (!(target instanceof Uint8Array)) {
+      if (!this._analyserBuf || this._analyserBuf.length !== binCount) {
+        this._analyserBuf = new Uint8Array(binCount);
+      }
+      target = this._analyserBuf;
+    }
+    if (!this.analyser || !this.ctx || this.muted || typeof this.analyser.getByteFrequencyData !== 'function') {
+      target.fill(0);
+      return target;
+    }
+    try {
+      this.analyser.getByteFrequencyData(target);
+    } catch (_) {
+      target.fill(0);
+    }
+    return target;
+  }
+
+  _parseJukeboxLock(lockSpec) {
+    if (!lockSpec || typeof lockSpec !== 'string') return null;
+    const spec = lockSpec.trim();
+    if (!spec) return null;
+    if (OST_TRACKS[spec]) {
+      return { raw: spec, kind: 'ost', trackKey: spec };
+    }
+    if (spec.startsWith('ost:')) {
+      const key = spec.slice(4).trim();
+      if (OST_TRACKS[key]) {
+        return { raw: spec, kind: 'ost', trackKey: key };
+      }
+      return null;
+    }
+    if (spec.startsWith('chiptune:')) {
+      const sagaNum = Math.round(Number(spec.slice(9)));
+      if (Number.isFinite(sagaNum) && sagaNum >= 1 && sagaNum <= 4) {
+        return { raw: `chiptune:${sagaNum}`, kind: 'chiptune', sagaId: sagaNum };
+      }
+      return null;
+    }
+    if (spec.startsWith('soundscape:')) {
+      const theme = spec.slice(11).trim().toLowerCase();
+      const validThemes = new Set(['suburbs', 'storm', 'cyber', 'rift', 'dawn']);
+      if (validThemes.has(theme)) {
+        return { raw: `soundscape:${theme}`, kind: 'soundscape', theme };
+      }
+      return null;
+    }
+    return null;
+  }
+
+  setJukeboxLock(lockSpec) {
+    if (!lockSpec) {
+      this.jukeboxLock = null;
+      return null;
+    }
+    const parsed = this._parseJukeboxLock(lockSpec);
+    this.jukeboxLock = parsed ? parsed.raw : null;
+    return this.jukeboxLock;
+  }
+
+  getJukeboxLock() {
+    return this.jukeboxLock;
+  }
+
+  /* =======================================================================
+     STUDIO VOICE ACTING PLAYER (#1)
+     Plays pre-rendered MP3 voiceovers via sfxGain with 32% music ducking,
+     negative-caching missing clips, and seamless fallback to voiceBlip().
+     ======================================================================= */
+  setVoiceMode(mode) {
+    const next = mode === 'blips' ? 'blips' : 'studio';
+    this.voiceMode = next;
+    if (next === 'blips') {
+      this.stopVoiceClip();
+    }
+    return this.voiceMode;
+  }
+
+  _clearVoiceDuckTimer() {
+    if (this.duckTimer) {
+      clearTimeout(this.duckTimer);
+      this.duckTimer = null;
+    }
+  }
+
+  _restoreVoiceDuck(timeConstant = 0.16) {
+    this._clearVoiceDuckTimer();
+    if (this._voiceDuckFactor !== 1.0) {
+      this._voiceDuckFactor = 1.0;
+      this._syncMusicGain(timeConstant);
+    }
+  }
+
+  stopVoiceClip() {
+    this._voiceRequestId++;
+    this._clearVoiceDuckTimer();
+    const src = this.activeVoiceSource;
+    this.activeVoiceSource = null;
+    if (src) {
+      try {
+        src.onended = null;
+      } catch (_) {}
+      try {
+        src.stop();
+      } catch (_) {}
+      try {
+        src.disconnect();
+      } catch (_) {}
+    }
+    this._restoreVoiceDuck(0.14);
+  }
+
+  async _loadVoiceBuffer(clipKey) {
+    if (this.voiceCache.has(clipKey)) {
+      return this.voiceCache.get(clipKey);
+    }
+    if (this._voiceLoadingPromises.has(clipKey)) {
+      return this._voiceLoadingPromises.get(clipKey);
+    }
+    const task = (async () => {
+      try {
+        if (typeof fetch !== 'function' || !this.ctx) return null;
+        const url = this._resolveTrackUrl(`./assets/audio/voices/${clipKey}.mp3`);
+        const res = await fetch(url);
+        if (!res || !res.ok) {
+          this.voiceCache.set(clipKey, null);
+          return null;
+        }
+        const raw = await res.arrayBuffer();
+        if (!raw || raw.byteLength === 0) {
+          this.voiceCache.set(clipKey, null);
+          return null;
+        }
+        const copy = typeof raw.slice === 'function' ? raw.slice(0) : raw;
+        const decoded = await this._decodeAudioBuffer(copy);
+        if (decoded) {
+          this.voiceCache.set(clipKey, decoded);
+          return decoded;
+        }
+        this.voiceCache.set(clipKey, null);
+        return null;
+      } catch (_) {
+        this.voiceCache.set(clipKey, null);
+        return null;
+      } finally {
+        this._voiceLoadingPromises.delete(clipKey);
+      }
+    })();
+    this._voiceLoadingPromises.set(clipKey, task);
+    return task;
+  }
+
+  _playDecodedVoiceBuffer(buffer) {
+    if (!this.ctx || !buffer) return false;
+    // Stop any previous voice clip cleanly without dropping ducking between back-to-back clips
+    this._clearVoiceDuckTimer();
+    const prev = this.activeVoiceSource;
+    this.activeVoiceSource = null;
+    if (prev) {
+      try {
+        prev.onended = null;
+      } catch (_) {}
+      try {
+        prev.stop();
+      } catch (_) {}
+      try {
+        prev.disconnect();
+      } catch (_) {}
+    }
+
+    const dest = this.sfxGain || this.master;
+    if (!dest) return false;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(dest);
+
+    const finish = () => {
+      if (this.activeVoiceSource === src) {
+        this.activeVoiceSource = null;
+        this._restoreVoiceDuck(0.18);
+      }
+      try {
+        src.disconnect();
+      } catch (_) {}
+    };
+
+    src.onended = finish;
+    this.activeVoiceSource = src;
+
+    // Gently duck music gain by 32% while speaking
+    this._voiceDuckFactor = 0.68;
+    this._syncMusicGain(0.08);
+
+    try {
+      src.start(this.ctx.currentTime);
+    } catch (_) {
+      finish();
+      return false;
+    }
+
+    // Safety timer to restore music gain even if an environment skips onended
+    const durSec = Number.isFinite(buffer.duration) && buffer.duration > 0 ? buffer.duration : 4.0;
+    this.duckTimer = setTimeout(() => {
+      this.duckTimer = null;
+      if (this.activeVoiceSource === src) {
+        finish();
+      }
+    }, Math.round((durSec + 0.35) * 1000));
+    if (typeof this.duckTimer?.unref === 'function') {
+      this.duckTimer.unref();
+    }
+    return true;
+  }
+
+  playVoiceClip(clipKey, fallbackSpeakerId = 'narrator', syllables = 2) {
+    if (this.muted || this.sfxVolume <= 0) return Promise.resolve(false);
+    const key = typeof clipKey === 'string' ? clipKey.trim() : '';
+    if (this.voiceMode !== 'studio' || !key) {
+      this.voiceBlip(fallbackSpeakerId, syllables);
+      return Promise.resolve(false);
+    }
+
+    this.init();
+    if (!this.ctx) return Promise.resolve(false);
+
+    const reqId = ++this._voiceRequestId;
+
+    // Fast synchronous path if already cached (positive or negative)
+    if (this.voiceCache.has(key)) {
+      const cached = this.voiceCache.get(key);
+      if (cached) {
+        return Promise.resolve(this._playDecodedVoiceBuffer(cached));
+      }
+      this.voiceBlip(fallbackSpeakerId, syllables);
+      return Promise.resolve(false);
+    }
+
+    return this._loadVoiceBuffer(key).then(buffer => {
+      if (reqId !== this._voiceRequestId) return false;
+      if (this.muted || this.sfxVolume <= 0) return false;
+      if (this.voiceMode !== 'studio') {
+        this.voiceBlip(fallbackSpeakerId, syllables);
+        return false;
+      }
+      if (buffer) {
+        return this._playDecodedVoiceBuffer(buffer);
+      }
+      this.voiceBlip(fallbackSpeakerId, syllables);
+      return false;
+    });
   }
 
   async preloadTrackKey(trackKey) {
@@ -516,12 +798,78 @@ export class MidiAudioEngine {
     return this.musicMode;
   }
 
-  playTrackKey(trackKey, { crossfadeSec = 1.0, syncTime = false } = {}) {
-    const resolvedKey = OST_TRACKS[trackKey] ? trackKey : sagaDefaultTrack(this.sagaId);
+  playTrackKey(trackKey, { crossfadeSec = 1.0, syncTime = false, force = false, _forceStudio = false } = {}) {
+    // Honor Jukebox Lock on automatic stage/menu/boss calls unless force: true from Jukebox itself
+    if (!force && this.jukeboxLock) {
+      const locked = this._parseJukeboxLock(this.jukeboxLock);
+      if (locked) {
+        if (OST_TRACKS[trackKey] && trackKey !== 'boss_phase1' && trackKey !== 'boss_phase2') {
+          this.lastStageTrackKey = trackKey;
+        }
+        if (locked.kind === 'ost') {
+          return this.playTrackKey(locked.trackKey, {
+            crossfadeSec,
+            syncTime: false,
+            force: true,
+            _forceStudio: true
+          });
+        }
+        return this.playTrackKey(locked.raw, { crossfadeSec, syncTime: false, force: true });
+      }
+    }
+
+    // Support direct Jukebox specs: 'chiptune:1..4' and 'soundscape:<theme>'
+    if (typeof trackKey === 'string' && trackKey.startsWith('chiptune:')) {
+      if (typeof this.currentTrackKey === 'string' && this.currentTrackKey.startsWith('soundscape:')) {
+        this.stopComicSoundscape();
+      }
+      const parsed = this._parseJukeboxLock(trackKey);
+      const sagaNum = parsed?.sagaId || Math.max(1, Math.min(4, Number(this.sagaId) || 1));
+      const fallbackKey = sagaDefaultTrack(sagaNum);
+      this.sagaId = sagaNum;
+      this.bossMode = false;
+      this.bossPhase = 1;
+      this.currentTrackKey = fallbackKey;
+      this.ostRequestId++;
+      this._clearMidiFallbackTimer();
+      this.init();
+      if (!this.ctx) return Promise.resolve(false);
+      if (this.activeOstSource) {
+        this._stopActiveOst(Math.min(0.45, Math.max(0.15, Number(crossfadeSec) || 0.45)));
+      }
+      this._startMidiScheduler();
+      this._syncMusicGain(0.06);
+      return Promise.resolve(false);
+    }
+
+    if (typeof trackKey === 'string' && trackKey.startsWith('soundscape:')) {
+      const parsed = this._parseJukeboxLock(trackKey);
+      const theme = parsed?.theme || 'suburbs';
+      this.ostRequestId++;
+      this._clearMidiFallbackTimer();
+      this._stopMidiScheduler();
+      if (this.activeOstSource) {
+        this._stopActiveOst(Math.min(0.45, Math.max(0.15, Number(crossfadeSec) || 0.45)));
+      }
+      this.playing = true;
+      this.bossMode = false;
+      this.bossPhase = 1;
+      this.currentTrackKey = `soundscape:${theme}`;
+      this.startComicSoundscape(theme);
+      return Promise.resolve(true);
+    }
+
+    if (typeof this.currentTrackKey === 'string' && this.currentTrackKey.startsWith('soundscape:')) {
+      this.stopComicSoundscape();
+    }
+
+    const normalizedKey =
+      typeof trackKey === 'string' && trackKey.startsWith('ost:') ? trackKey.slice(4).trim() : trackKey;
+    const resolvedKey = OST_TRACKS[normalizedKey] ? normalizedKey : sagaDefaultTrack(this.sagaId);
     const meta = OST_TRACKS[resolvedKey];
 
     this.currentTrackKey = resolvedKey;
-    if (resolvedKey !== 'boss_phase1' && resolvedKey !== 'boss_phase2') {
+    if (resolvedKey !== 'boss_phase1' && resolvedKey !== 'boss_phase2' && !this.jukeboxLock) {
       this.lastStageTrackKey = resolvedKey;
       this._preBossSagaId = null;
     }
@@ -532,7 +880,8 @@ export class MidiAudioEngine {
     this.init();
     if (!this.ctx) return Promise.resolve(false);
 
-    if (this.musicMode === 'chiptune') {
+    const useStudio = Boolean(_forceStudio || this.musicMode === 'ost');
+    if (!useStudio) {
       this.ostRequestId++;
       this._clearMidiFallbackTimer();
       if (this.activeOstSource) {
@@ -568,7 +917,7 @@ export class MidiAudioEngine {
         if (
           reqId === this.ostRequestId &&
           this.playing &&
-          this.musicMode === 'ost' &&
+          (_forceStudio || this.musicMode === 'ost') &&
           !this.activeOstSource &&
           this.ctx?.state === 'running'
         ) {
@@ -584,7 +933,7 @@ export class MidiAudioEngine {
     return this.preloadTrackKey(resolvedKey).then(buffer => {
       if (reqId !== this.ostRequestId) return false;
       this._clearMidiFallbackTimer();
-      if (!this.playing || this.musicMode !== 'ost') return false;
+      if (!this.playing || (!_forceStudio && this.musicMode !== 'ost')) return false;
 
       if (buffer) {
         return this._startStudioBuffer(resolvedKey, buffer, { crossfadeSec, syncTime });
@@ -604,13 +953,22 @@ export class MidiAudioEngine {
     const trackKey = this.activeOstTrackKey || this.currentTrackKey || null;
     const meta = trackKey ? OST_TRACKS[trackKey] : null;
     const saga = SAGAS[this.sagaId - 1] || SAGAS[0];
-    const isStudioPlaying = Boolean(this.activeOstSource && this.musicMode === 'ost');
-    const title = meta?.title || (this.bossMode ? `${saga.title} Boss` : saga.title);
+    const isStudioPlaying = Boolean(this.activeOstSource);
+    const soundscapeTheme = this.soundscape?.theme || null;
+    const title =
+      meta?.title ||
+      (soundscapeTheme && !this.activeOstSource && !this.timer
+        ? `Soundscape — ${soundscapeTheme[0].toUpperCase()}${soundscapeTheme.slice(1)}`
+        : this.bossMode
+          ? `${saga.title} Boss`
+          : saga.title);
     return {
       trackKey,
       title,
       mode: this.musicMode,
-      isStudioPlaying
+      isStudioPlaying,
+      soundscape: soundscapeTheme,
+      jukeboxLock: this.jukeboxLock
     };
   }
 
@@ -640,6 +998,9 @@ export class MidiAudioEngine {
 
   toggleMute() {
     this.muted = !this.muted;
+    if (this.muted) {
+      this.stopVoiceClip();
+    }
     this._syncMusicGain(0.05);
     if (this.sfxGain && this.ctx) {
       this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
@@ -648,6 +1009,9 @@ export class MidiAudioEngine {
   }
 
   setBossMusicMode(active, phase = 1) {
+    if (this.jukeboxLock) {
+      return;
+    }
     const nextActive = Boolean(active);
     const nextPhase = nextActive ? Math.max(1, Number(phase) || 1) : 1;
     const wasBoss =
@@ -707,6 +1071,13 @@ export class MidiAudioEngine {
   setTrack(sagaId = 1) {
     const resolvedSaga = Math.max(1, Math.min(4, Number(sagaId) || 1));
     const trackKey = sagaDefaultTrack(resolvedSaga);
+    if (this.jukeboxLock) {
+      this.lastStageTrackKey = trackKey;
+      if (this.playing) {
+        this.playTrackKey(trackKey, { crossfadeSec: 0.9, syncTime: false });
+      }
+      return;
+    }
     this.sagaId = resolvedSaga;
     this.bossMode = false;
     this.bossPhase = 1;
@@ -746,16 +1117,20 @@ export class MidiAudioEngine {
     this.stopComicSoundscape();
   }
 
-  startMusic(sagaId = 1) {
+  startMusic(sagaId = 1, { force = false } = {}) {
     const resolvedSaga = Math.max(1, Math.min(4, Number(sagaId) || 1));
     const trackKey = sagaDefaultTrack(resolvedSaga);
+    if (!force && this.jukeboxLock) {
+      this.playTrackKey(trackKey, { crossfadeSec: 0.9, syncTime: false });
+      return;
+    }
     this.sagaId = resolvedSaga;
     this.bossMode = false;
     this.bossPhase = 1;
     this.lastStageTrackKey = trackKey;
     this._preBossSagaId = null;
     if (this.musicMode === 'ost') {
-      this.playTrackKey(trackKey, { crossfadeSec: 0.9, syncTime: false });
+      this.playTrackKey(trackKey, { crossfadeSec: 0.9, syncTime: false, force });
       return;
     }
     this.currentTrackKey = trackKey;
@@ -768,7 +1143,7 @@ export class MidiAudioEngine {
 
   scheduler() {
     if (!this.playing || !this.ctx || this.muted) return;
-    if (this.musicMode === 'ost' && this.activeOstSource) {
+    if (this.activeOstSource) {
       this._stopMidiScheduler();
       return;
     }
@@ -1286,6 +1661,49 @@ export class MidiAudioEngine {
       this.trigNoiseBurst(t + 0.045, 0.032, 3100, 0.17);
       trigVoice(160, t + 0.045, 0.038, 'triangle', 0.1, 65);
       trigVoice(2400, t + 0.07, 0.09, 'sine', 0.035, 3600);
+      return;
+    }
+
+    if (kind === 'finisher_slowmo') {
+      // Dramatic low time-warp bass drop for Final Strike slow-motion shatter
+      trigVoice(190, t, 0.65, 'sine', 0.36, 30);
+      trigVoice(520, t, 0.58, 'sawtooth', 0.16, 68, 950);
+      trigVoice(980, t + 0.02, 0.42, 'triangle', 0.09, 220);
+      this.trigNoiseBurst(t, 0.38, 900, 0.18);
+      return;
+    }
+
+    if (kind === 'rank_up') {
+      // Sparkling ascending arcade style-rank fanfare (D5 -> F#5 -> A5 -> D6 + F#6 shimmer)
+      const notes = [587.33, 739.99, 880.0, 1174.66];
+      notes.forEach((hz, idx) => {
+        const nt = t + idx * 0.042;
+        const isLast = idx === notes.length - 1;
+        trigVoice(hz, nt, isLast ? 0.34 : 0.11, 'triangle', isLast ? 0.19 : 0.14);
+        trigVoice(hz * 2, nt, isLast ? 0.26 : 0.08, 'sine', isLast ? 0.09 : 0.055);
+      });
+      trigVoice(1479.98, t + 0.14, 0.3, 'sine', 0.095);
+      return;
+    }
+
+    if (kind === 'bounce_coop') {
+      // Playful comic spring boing for 2P Co-Op Shoulder Bounce
+      const springOsc = this.ctx.createOscillator();
+      const springGain = this.ctx.createGain();
+      springOsc.type = 'triangle';
+      springOsc.frequency.setValueAtTime(195, t);
+      springOsc.frequency.exponentialRampToValueAtTime(620, t + 0.085);
+      springOsc.frequency.exponentialRampToValueAtTime(420, t + 0.155);
+      springOsc.frequency.exponentialRampToValueAtTime(740, t + 0.25);
+      springGain.gain.setValueAtTime(0.001, t);
+      springGain.gain.linearRampToValueAtTime(0.22, t + 0.015);
+      springGain.gain.exponentialRampToValueAtTime(0.001, t + 0.27);
+      springOsc.connect(springGain);
+      springGain.connect(dest);
+      springOsc.start(t);
+      springOsc.stop(t + 0.28);
+      trigVoice(390, t + 0.02, 0.19, 'sine', 0.1, 980);
+      trigVoice(260, t, 0.055, 'sine', 0.14, 520);
       return;
     }
 

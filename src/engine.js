@@ -29,11 +29,12 @@ import {
   HERO_MASTERY_XP,
   HERO_PASSIVES,
   getHeroMastery,
-  addHeroXp
+  addHeroXp,
+  STYLE_RANKS
 } from './levels.js';
 import { audio } from './audio.js';
 import { gamepadState, rumbleGamepad } from './gamepad.js';
-import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, getGroundEnemyAnimFrame, getHeroPortrait, preloadSagaAssets } from './assets.js';
+import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, getGroundEnemyAnimFrame, getFlyingEnemyAnimFrame, getHeroPortrait, preloadSagaAssets } from './assets.js';
 import { drawAnimatedHero } from './heroes.js';
 import {
   comicState,
@@ -125,8 +126,17 @@ export function triggerComicCutIn({
   color = '#38bdf8',
   accent = '#facc15',
   isBoss = false,
-  duration = 0.68
+  duration = 0.68,
+  priority = 'normal'
 } = {}) {
+  if (
+    priority !== 'finisher' &&
+    engineState.cutIn &&
+    engineState.cutIn.priority === 'finisher' &&
+    engineState.cutIn.timer > 0
+  ) {
+    return engineState.cutIn;
+  }
   const sid = speakerId || engineState.selectedHeroId || 'cody';
   if (!isBoss) getCachedHeroPortraitImg(sid);
   const dur = Math.max(0.35, Number(duration) || 0.68);
@@ -137,6 +147,7 @@ export function triggerComicCutIn({
     color: color || '#38bdf8',
     accent: accent || '#facc15',
     isBoss: Boolean(isBoss),
+    priority,
     duration: dur,
     timer: dur,
     elapsed: 0
@@ -179,6 +190,113 @@ export function awardHeroXp(heroId, xpAmt) {
   } catch (_) {
     return null;
   }
+}
+
+/* =========================================================================
+   WAVE 6 (#5): COMBO STYLE RANK METER (D → C → B → A → S → SS → SSS!)
+   ========================================================================= */
+const FALLBACK_STYLE_RANKS = [
+  { id: 'D', minPts: 10, label: 'DOING GREAT', mult: 1.0, color: '#94a3b8' },
+  { id: 'C', minPts: 24, label: 'COMIC CLASH', mult: 1.1, color: '#38bdf8' },
+  { id: 'B', minPts: 42, label: 'BOLD RESCUE', mult: 1.25, color: '#22c55e' },
+  { id: 'A', minPts: 62, label: 'AWESOME!', mult: 1.45, color: '#facc15' },
+  { id: 'S', minPts: 82, label: 'SUPER SQUAD!', mult: 1.65, color: '#f97316' },
+  { id: 'SS', minPts: 104, label: 'SENSATIONAL!!', mult: 1.85, color: '#ec4899' },
+  { id: 'SSS', minPts: 128, label: 'FAMILY LEGEND!!', mult: 2.0, color: '#fde047' }
+];
+const STYLE_MAX_PTS = 160;
+const STYLE_HIGH_RANKS = new Set(['A', 'S', 'SS', 'SSS']);
+
+function getStyleRanksList() {
+  return Array.isArray(STYLE_RANKS) && STYLE_RANKS.length > 0 ? STYLE_RANKS : FALLBACK_STYLE_RANKS;
+}
+
+function getStyleTierForPoints(pts) {
+  const val = Math.max(0, Number(pts) || 0);
+  const ranks = getStyleRanksList();
+  for (let i = ranks.length - 1; i >= 0; i--) {
+    if (val >= ranks[i].minPts) return ranks[i];
+  }
+  return null;
+}
+
+function getStyleRankIndex(rankId) {
+  if (!rankId) return -1;
+  return getStyleRanksList().findIndex(r => r.id === rankId);
+}
+
+export function getStyleSnapshot() {
+  const ranks = getStyleRanksList();
+  const pts = Math.max(0, Number(engineState.stylePoints) || 0);
+  const tier = getStyleTierForPoints(pts);
+  const idx = tier ? getStyleRankIndex(tier.id) : -1;
+  let pct = 0;
+  if (!tier) {
+    pct = Math.max(0, Math.min(100, Math.round((pts / Math.max(1, ranks[0].minPts)) * 100)));
+  } else if (idx < ranks.length - 1) {
+    const nextMin = ranks[idx + 1].minPts;
+    pct = Math.max(0, Math.min(100, Math.round(((pts - tier.minPts) / Math.max(1, nextMin - tier.minPts)) * 100)));
+  } else {
+    pct = Math.max(20, Math.min(100, Math.round(20 + 80 * ((pts - tier.minPts) / Math.max(1, STYLE_MAX_PTS - tier.minPts)))));
+  }
+  return {
+    rank: tier ? tier.id : null,
+    label: tier ? tier.label : '',
+    mult: tier ? tier.mult : 1.0,
+    color: tier ? tier.color : '#94a3b8',
+    pts: Math.round(pts),
+    pct,
+    flash: (engineState.styleFlashTimer || 0) > 0,
+    maxRank: engineState.maxStyleRank || null
+  };
+}
+
+function resetStyleMeter() {
+  engineState.stylePoints = 0;
+  engineState.styleRank = null;
+  engineState.maxStyleRank = null;
+  engineState.styleDecayTimer = 0;
+  engineState.lastStyleTag = null;
+  engineState.styleFlashTimer = 0;
+}
+
+function applyStyleDamagePenalty() {
+  engineState.stylePoints = Math.max(0, (engineState.stylePoints || 0) - 32);
+  const tier = getStyleTierForPoints(engineState.stylePoints);
+  engineState.styleRank = tier ? tier.id : null;
+  if (engineState.stylePoints <= 0) {
+    engineState.lastStyleTag = null;
+  }
+}
+
+export function addStylePoints(pts, actionTag = 'shot') {
+  const base = Number(pts) || 0;
+  if (base <= 0) return getStyleSnapshot();
+  const tag = String(actionTag || 'shot');
+  const hasVariety = Boolean(engineState.lastStyleTag && engineState.lastStyleTag !== tag);
+  const gained = hasVariety ? Math.round(base * 1.35 * 10) / 10 : base;
+  const prevIdx = getStyleRankIndex(engineState.styleRank);
+
+  engineState.stylePoints = Math.min(STYLE_MAX_PTS, Math.max(0, (engineState.stylePoints || 0) + gained));
+  engineState.styleDecayTimer = 2.8;
+  engineState.lastStyleTag = tag;
+
+  const tier = getStyleTierForPoints(engineState.stylePoints);
+  const nextRank = tier ? tier.id : null;
+  const nextIdx = getStyleRankIndex(nextRank);
+  engineState.styleRank = nextRank;
+
+  if (nextIdx > getStyleRankIndex(engineState.maxStyleRank)) {
+    engineState.maxStyleRank = nextRank;
+  }
+
+  if (nextIdx > prevIdx && nextRank) {
+    engineState.styleFlashTimer = 0.65;
+    if (STYLE_HIGH_RANKS.has(nextRank)) {
+      audio.sfx('rank_up');
+    }
+  }
+  return getStyleSnapshot();
 }
 
 function recordProfileLeaderboard(key, data = {}) {
@@ -264,6 +382,11 @@ function createPlayerState(overrides = {}) {
     dashCharges: 2,
     dashRechargeTimer: 0,
     dashSparkCd: 0,
+    bounceCd: 0,
+    tossTimer: 0,
+    tossHitSet: null,
+    tossTrail: [],
+    bonusAirJumps: 0,
     ...overrides
   };
 }
@@ -361,6 +484,14 @@ export const engineState = {
   combo: 0,
   maxCombo: 0,
   comboTimer: 0,
+  stylePoints: 0,
+  styleRank: null,
+  maxStyleRank: null,
+  styleDecayTimer: 0,
+  lastStyleTag: null,
+  styleFlashTimer: 0,
+  finisherSlowMo: 0,
+  finisherShatter: null,
   hitStop: 0,
   levelDeaths: 0,
   damageTaken: 0,
@@ -415,6 +546,7 @@ export const engineState = {
     showGhost: initialSave.settings?.showGhost !== false,
     exBossMode: Boolean(initialSave.settings?.exBossMode),
     musicMode: initialSave.settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost',
+    voiceMode: initialSave.settings?.voiceMode === 'blips' ? 'blips' : 'studio',
     keybinds: {
       jump: 'Space',
       attack: 'KeyJ',
@@ -528,6 +660,11 @@ function syncCoopPlayer2(resetPos = false) {
     player2.dashCharges = 2;
     player2.dashRechargeTimer = 0;
     player2.dashSparkCd = 0;
+    player2.bounceCd = 0;
+    player2.tossTimer = 0;
+    player2.tossHitSet = null;
+    player2.tossTrail = [];
+    player2.bonusAirJumps = 0;
   } else {
     player2.hp = player2.downed ? 0 : Math.max(1, Math.min(newMaxHp, Math.round(prevRatio * newMaxHp)));
   }
@@ -550,10 +687,17 @@ export function setEngineSettings(s = {}) {
       s.musicMode !== undefined
         ? (s.musicMode === 'chiptune' ? 'chiptune' : 'ost')
         : engineState.settings.musicMode,
+    voiceMode:
+      s.voiceMode !== undefined
+        ? (s.voiceMode === 'blips' ? 'blips' : 'studio')
+        : engineState.settings.voiceMode,
     keybinds: s.keybinds ? { ...engineState.settings.keybinds, ...s.keybinds } : engineState.settings.keybinds
   };
   if (s.musicMode !== undefined || audio.musicMode !== engineState.settings.musicMode) {
     audio.setMusicMode?.(engineState.settings.musicMode);
+  }
+  if (s.voiceMode !== undefined || audio.voiceMode !== engineState.settings.voiceMode) {
+    audio.setVoiceMode?.(engineState.settings.voiceMode);
   }
   if (prevCoop !== engineState.settings.coopEnabled || prevP2 !== engineState.settings.p2HeroId) {
     syncCoopPlayer2(!prevCoop && engineState.settings.coopEnabled);
@@ -571,6 +715,7 @@ export function applySavedUpgradesAndSettings(save = null) {
     setEngineSettings(s.settings);
   } else {
     audio.setMusicMode?.(engineState.settings.musicMode);
+    audio.setVoiceMode?.(engineState.settings.voiceMode);
   }
   const hero = getHeroById(engineState.selectedHeroId);
   const newMaxHp = hero.hp + engineState.upgrades.bonusHp;
@@ -994,6 +1139,9 @@ export function returnToMenu() {
   engineState.splitToast = null;
   engineState.victorySeq = null;
   engineState.cutIn = null;
+  engineState.finisherSlowMo = 0;
+  engineState.finisherShatter = null;
+  resetStyleMeter();
   engineState.aftershocks = [];
   engineState.surfaceFx = [];
   engineState.chainArcs = [];
@@ -1001,7 +1149,17 @@ export function returnToMenu() {
   player.charging = false;
   player.chargeTime = 0;
   player.chargeReadyPlayed = false;
+  player.bounceCd = 0;
+  player.tossTimer = 0;
+  player.tossHitSet = null;
+  player.tossTrail = [];
+  player.bonusAirJumps = 0;
   player2.vehicle = null;
+  player2.bounceCd = 0;
+  player2.tossTimer = 0;
+  player2.tossHitSet = null;
+  player2.tossTrail = [];
+  player2.bonusAirJumps = 0;
   closeComicReader();
   clearRadioBanter();
   syncAudioDynamicState({ overdrive: false, tension: false, danger: false });
@@ -1090,10 +1248,17 @@ function buildLevelFromConfig(cfg, opts = {}) {
         save.settings.musicMode !== undefined
           ? (save.settings.musicMode === 'chiptune' ? 'chiptune' : 'ost')
           : engineState.settings.musicMode,
+      voiceMode:
+        save.settings.voiceMode !== undefined
+          ? (save.settings.voiceMode === 'blips' ? 'blips' : 'studio')
+          : engineState.settings.voiceMode,
       keybinds: { ...engineState.settings.keybinds, ...(save.settings.keybinds || {}) }
     };
     if (audio.musicMode !== engineState.settings.musicMode) {
       audio.setMusicMode?.(engineState.settings.musicMode);
+    }
+    if (audio.voiceMode !== engineState.settings.voiceMode) {
+      audio.setVoiceMode?.(engineState.settings.voiceMode);
     }
   }
   const upg = engineState.upgrades;
@@ -1160,6 +1325,11 @@ function buildLevelFromConfig(cfg, opts = {}) {
   player.dashCharges = 2;
   player.dashRechargeTimer = 0;
   player.dashSparkCd = 0;
+  player.bounceCd = 0;
+  player.tossTimer = 0;
+  player.tossHitSet = null;
+  player.tossTrail = [];
+  player.bonusAirJumps = 0;
 
   syncCoopPlayer2(true);
   player2.lastCombatHitTime = -999;
@@ -1175,6 +1345,11 @@ function buildLevelFromConfig(cfg, opts = {}) {
   player2.dashCharges = 2;
   player2.dashRechargeTimer = 0;
   player2.dashSparkCd = 0;
+  player2.bounceCd = 0;
+  player2.tossTimer = 0;
+  player2.tossHitSet = null;
+  player2.tossTrail = [];
+  player2.bonusAirJumps = 0;
   if (keptP2Hp !== null && player2.active) {
     player2.hp = Math.min(player2.maxHp, keptP2Hp);
   }
@@ -1191,6 +1366,9 @@ function buildLevelFromConfig(cfg, opts = {}) {
     engineState.levelDeaths = 0;
   }
   engineState.comboTimer = 0;
+  resetStyleMeter();
+  engineState.finisherSlowMo = 0;
+  engineState.finisherShatter = null;
   engineState.hitStop = 0;
   engineState.levelStartScore = engineState.score;
   engineState.collectiblesFound = 0;
@@ -1297,6 +1475,8 @@ function buildLevelFromConfig(cfg, opts = {}) {
     engineState.boss.maxHp = scaledHp;
     engineState.boss.hp = scaledHp;
     engineState.boss.introShown = false;
+    engineState.boss.finisherWindowActive = false;
+    engineState.boss.finisherDone = false;
     if (engineState.settings.exBossMode) {
       engineState.boss.isEx = true;
       engineState.boss.phase = 2;
@@ -1412,9 +1592,10 @@ function registerEnemyKill(e, verb = null) {
   if (engineState.combo >= 10) awardAchievement('combo_10');
   engineState.comboTimer = 3.2 + (upg.comboBonusSec || 0);
   const scoreCombo = Math.min(10, engineState.combo);
+  const styleMult = getStyleTierForPoints(engineState.stylePoints)?.mult || 1.0;
   const pts = e.isMiniBoss
-    ? Math.round((e.miniBossScore || 1000) * (diff.scoreMult || 1))
-    : Math.round(150 * scoreCombo * (diff.scoreMult || 1));
+    ? Math.round((e.miniBossScore || 1000) * (diff.scoreMult || 1) * styleMult)
+    : Math.round(150 * scoreCombo * (diff.scoreMult || 1) * styleMult);
   engineState.score += pts;
   player.od = Math.min(100, player.od + (e.isMiniBoss ? 28 : 16) * (upg.odGainMult || 1));
   engineState.hitStop = Math.max(engineState.hitStop, e.isMiniBoss ? 0.06 : 0.04);
@@ -1584,6 +1765,7 @@ function shatterRiotShield(e) {
     duration: 0.62
   });
   awardHeroXp(engineState.selectedHeroId, 28);
+  addStylePoints(24, 'shield_break');
   return true;
 }
 
@@ -1809,6 +1991,7 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
       levelScores: { [cfg.lv]: levelEarned },
       levelCollectibles: { [cfg.lv]: engineState.collectiblesFound },
       levelRescues: engineState.rescuesFound > 0 ? { [cfg.lv]: engineState.rescuesFound } : undefined,
+      levelBestStyle: engineState.maxStyleRank ? { [cfg.lv]: engineState.maxStyleRank } : undefined,
       ...exPatch
     });
 
@@ -1931,7 +2114,9 @@ function handleEnemyPitFall(e, cfg, groundY) {
   e.hp = 0;
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const diff = engineState.difficulty || DEFAULT_DIFFICULTY;
-  const pts = Math.round(150 * (diff.scoreMult || 1));
+  addStylePoints(20, 'pitfall');
+  const styleMult = getStyleTierForPoints(engineState.stylePoints)?.mult || 1.0;
+  const pts = Math.round(150 * (diff.scoreMult || 1) * styleMult);
   engineState.score += pts;
   player.od = Math.min(100, player.od + 12 * (upg.odGainMult || 1));
   if (e.isMiniBoss) {
@@ -2037,6 +2222,9 @@ function hitEnemy(e, dmg, srcX, opts = {}) {
     kbTimer: opts.kbTimer
   });
   if (opts.stun) e.stunTimer = Math.max(e.stunTimer || 0, opts.stun);
+  if (opts.styleTag !== 'none') {
+    addStylePoints(opts.stylePts ?? 5, opts.styleTag || 'shot');
+  }
   spawnParticles(e.x, e.y - e.h * 0.5, opts.color || '#facc15', crit ? 16 : 10);
   if (crit) {
     spawnComicBurst(e.x, e.y - e.h - 12, 'POW!', '#f472b6');
@@ -2073,18 +2261,19 @@ function smashHazard(h, verb = 'SMASH!') {
     spawnParticles(h.x, hy, '#fde047', 14);
     spawnComicBurst(h.x, hy - 34, 'BOOM!', '#f97316');
     spawnPopup(h.x, hy - 68, `CAR BOOM! +${pts}`, '#fb923c', 1.2);
+    addStylePoints(20, 'car_boom');
     // 75 blast damage to all nearby enemies & boss!
     let carHitAny = false;
     engineState.enemies.forEach(e => {
       if (e.hp > 0 && Math.abs(e.x - h.x) < 220 && Math.abs(e.y - h.y) < 180) {
-        if (hitEnemy(e, 75, h.x, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.7, heavy: true, color: '#f97316', verb: 'BOOM!' })) {
+        if (hitEnemy(e, 75, h.x, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.7, heavy: true, color: '#f97316', verb: 'BOOM!', styleTag: 'none' })) {
           carHitAny = true;
         }
       }
     });
     const boss = engineState.boss;
     if (boss && boss.hp > 0 && Math.hypot(boss.x - h.x, boss.y - hy) < 250) {
-      if (damageBoss(75, boss.x, boss.y, '#f97316')) {
+      if (damageBoss(75, boss.x, boss.y, '#f97316', { styleTag: 'none' })) {
         carHitAny = true;
       }
     }
@@ -2145,7 +2334,85 @@ function startDashFor(p, duration, speed, kind) {
   p.dashKind = kind;
 }
 
-function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
+function spawnFinisherShatter(boss) {
+  if (!boss) return null;
+  const cx = boss.x;
+  const cy = boss.y + (boss.yOffset || 0);
+  const bw = boss.w || 180;
+  const bh = boss.h || 120;
+  const cracks = [];
+  for (let i = 0; i < 8; i++) {
+    const baseAng = (i * Math.PI * 2) / 8 + (i % 2 === 0 ? 0.12 : -0.14);
+    const len = Math.max(bw, bh) * (0.72 + (i % 3) * 0.22);
+    cracks.push({
+      ang: baseAng,
+      len,
+      midBend: (i % 2 === 0 ? 1 : -1) * (16 + (i % 3) * 8)
+    });
+  }
+  const shards = [];
+  for (let i = 0; i < 6; i++) {
+    const ang = (i * Math.PI * 2) / 6 + 0.35;
+    shards.push({
+      ang,
+      spd: 140 + (i % 3) * 65,
+      rot: ang,
+      vrot: (i % 2 === 0 ? 1 : -1) * (4.5 + i * 0.6),
+      w: 26 + (i % 3) * 10,
+      h: 18 + (i % 2) * 10,
+      color: i % 2 === 0 ? '#fde047' : '#f97316'
+    });
+  }
+  engineState.finisherShatter = {
+    x: cx,
+    y: cy,
+    w: bw,
+    h: bh,
+    timer: 1.05,
+    duration: 1.05,
+    elapsed: 0,
+    beat: 1,
+    cracks,
+    shards
+  };
+  // Beat 1 immediate comic shatter burst
+  spawnExplosion(cx, cy, 175);
+  spawnRing(cx, cy, 185, '#fde047', 0.45);
+  spawnParticles(cx, cy, '#fde047', 26);
+  spawnComicBurst(cx, cy - 42, 'FINAL STRIKE!!', '#fde047');
+  return engineState.finisherShatter;
+}
+
+function updateFinisherShatter(rawDt) {
+  const sh = engineState.finisherShatter;
+  if (!sh) return;
+  sh.timer -= rawDt;
+  sh.elapsed += rawDt;
+  if (sh.beat === 1 && sh.elapsed >= 0.22) {
+    sh.beat = 2;
+    engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.36);
+    audio.sfx('hit');
+    spawnExplosion(sh.x - sh.w * 0.32, sh.y - sh.h * 0.22, 138);
+    spawnExplosion(sh.x + sh.w * 0.34, sh.y + sh.h * 0.18, 132);
+    spawnRing(sh.x, sh.y, 210, '#facc15', 0.42);
+    spawnParticles(sh.x, sh.y, '#f97316', 24);
+  } else if (sh.beat === 2 && sh.elapsed >= 0.48) {
+    sh.beat = 3;
+    engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.5);
+    audio.sfx('krakoom');
+    spawnExplosion(sh.x, sh.y, 225);
+    spawnExplosion(sh.x - sh.w * 0.38, sh.y + sh.h * 0.24, 150);
+    spawnExplosion(sh.x + sh.w * 0.38, sh.y - sh.h * 0.28, 150);
+    spawnRing(sh.x, sh.y, 265, '#fde047', 0.55);
+    spawnParticles(sh.x, sh.y, '#fde047', 34);
+    spawnComicBurst(sh.x, sh.y - 16, 'SHATTER!!', '#f97316');
+  }
+  if (sh.timer <= 0) {
+    engineState.finisherShatter = null;
+  }
+}
+
+export function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
   const boss = engineState.boss;
   if (!boss || boss.hp <= 0) return false;
   if (boss.shielded && !opts.bypassShield) {
@@ -2157,10 +2424,68 @@ function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
   if (!opts.fromAssist) {
     player.lastCombatHitTime = engineState.levelElapsed;
   }
-  boss.hp = Math.max(0, boss.hp - dmg);
-  boss.hitFlash = 0.14;
+
+  const finisherThreshold = Math.max(18, boss.maxHp * 0.05);
+  const nextHp = Math.max(0, boss.hp - dmg);
+  let triggeredFinalStrike = false;
+
+  if (!boss.finisherWindowActive && !boss.finisherDone && nextHp <= finisherThreshold) {
+    // Wave 6 (#3): Enter Interactive Boss Finisher ("Final Strike" Slow-Mo Window!)
+    boss.hp = Math.max(1, nextHp);
+    boss.finisherWindowActive = true;
+    boss.shielded = false;
+    boss.hitFlash = 0.16;
+    engineState.finisherSlowMo = 0.95;
+    engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.25);
+    audio.sfx('finisher_slowmo');
+    vibrate(65);
+    if (opts.styleTag !== 'none') {
+      addStylePoints(opts.stylePts ?? 5, opts.styleTag || 'shot');
+    }
+    spawnRing(boss.x, boss.y, Math.max(boss.w || 180, boss.h || 120) * 0.95, '#facc15', 0.55);
+    spawnParticles(hitX, hitY, '#fde047', 18);
+    spawnPopup(boss.x, boss.y - (boss.h || 120) * 0.65, '⚡ FINISH IT!', '#fde047', 1.35);
+    return true;
+  }
+
+  if (
+    boss.finisherWindowActive &&
+    !boss.finisherDone &&
+    ((engineState.finisherSlowMo > 0 && opts.isFinisherMove) || nextHp <= 0)
+  ) {
+    // Wave 6 (#3): Execute FINAL STRIKE!! Slow-Mo Shatter!
+    boss.finisherDone = true;
+    boss.finisherWindowActive = false;
+    engineState.finisherSlowMo = 0;
+    boss.hp = 0;
+    boss.hitFlash = 0.18;
+    triggeredFinalStrike = true;
+  } else {
+    boss.hp = nextHp;
+    boss.hitFlash = 0.14;
+    if (opts.styleTag !== 'none') {
+      addStylePoints(opts.stylePts ?? 5, opts.styleTag || 'shot');
+    }
+  }
+
   spawnParticles(hitX, hitY, color, 12);
   if (boss.hp <= 0) {
+    if (triggeredFinalStrike) {
+      const activeHero = getHeroById(engineState.selectedHeroId);
+      addStylePoints(40, 'finisher');
+      engineState.score += 1000;
+      triggerComicCutIn({
+        speakerId: engineState.selectedHeroId,
+        title: '💥 FINAL STRIKE!!',
+        subtitle: `${String(boss.name || 'BOSS').toUpperCase()} SHATTERED! +1000`,
+        color: activeHero?.color || '#facc15',
+        accent: '#fde047',
+        duration: 0.92,
+        priority: 'finisher'
+      });
+      spawnFinisherShatter(boss);
+      spawnPopup(boss.x, boss.y - 98, '💥 FINAL STRIKE! +1000 STYLE!', '#fde047', 1.32);
+    }
     const diff = engineState.difficulty || DEFAULT_DIFFICULTY;
     const pts = Math.round(1200 * (diff.scoreMult || 1));
     engineState.score += pts;
@@ -2272,6 +2597,7 @@ function buildRunSummary(cfg, extra = {}) {
     stars: extra.stars ?? 0,
     timeSec: engineState.mode === 'boss_rush' ? engineState.bossRushTimer : engineState.levelElapsed,
     maxCombo: engineState.maxCombo,
+    maxStyleRank: engineState.maxStyleRank || null,
     damageTaken: Math.round(engineState.damageTaken),
     collectiblesFound: engineState.collectiblesFound,
     rescuesFound: engineState.rescuesFound || 0,
@@ -2397,6 +2723,7 @@ export function damagePlayer(amt, srcX = null, target = player) {
   target.invuln = 1.05;
   target.hurtTimer = 0.55;
   engineState.damageTaken += scaledAmt;
+  applyStyleDamagePenalty();
   if (!isP2) {
     engineState.combo = 0;
     engineState.comboTimer = 0;
@@ -2456,10 +2783,11 @@ function tryConsumeJumpFor(p, heroId) {
   const hasTripleAir = Boolean(mastery?.passiveUnlocked);
   const maxJumps = hero.id === 'megan' ? (hasTripleAir ? 4 : 2) : 1;
   const canGroundJump = (p.grounded || p.coyoteTimer > 0) && p.jumps === 0;
+  const hasBonusAir = (p.bonusAirJumps || 0) > 0;
   const canAirJump =
     !p.grounded &&
     !canGroundJump &&
-    (hasTripleAir ? (p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps : p.jumps >= 1 && p.jumps < maxJumps);
+    (hasBonusAir || (hasTripleAir ? (p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps : p.jumps >= 1 && p.jumps < maxJumps));
   if (!canGroundJump && !canAirJump) return false;
 
   const vehJumpMult =
@@ -2471,10 +2799,16 @@ function tryConsumeJumpFor(p, heroId) {
   p.coyoteTimer = 0;
   if (canGroundJump) {
     p.jumps = 1;
+    p.bonusAirJumps = 0;
     if (hero.id === 'megan') p.jumpsLeft = hasTripleAir ? 3 : 1;
   } else {
-    p.jumps = p.jumps + 1;
-    if (hero.id === 'megan') p.jumpsLeft = Math.max(0, (p.jumpsLeft ?? 1) - 1);
+    if (hasBonusAir && !(hasTripleAir ? (p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps : p.jumps >= 1 && p.jumps < maxJumps)) {
+      p.bonusAirJumps = Math.max(0, (p.bonusAirJumps || 1) - 1);
+    } else {
+      p.jumps = p.jumps + 1;
+      if (hero.id === 'megan') p.jumpsLeft = Math.max(0, (p.jumpsLeft ?? 1) - 1);
+      if (hasBonusAir) p.bonusAirJumps = Math.max(0, (p.bonusAirJumps || 1) - 1);
+    }
   }
   p.jumpBuffer = 0;
   p.jumpCutReady = true;
@@ -2608,6 +2942,7 @@ function triggerTagAssistStrike(outgoingHeroId) {
 
   audio.sfx('assist');
   awardAchievement('tag_assist');
+  addStylePoints(22, 'assist');
   engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.16);
   vibrate(40);
   spawnRing(ax, ay - 36, 95, '#facc15', 0.35);
@@ -2631,7 +2966,7 @@ function triggerTagAssistStrike(outgoingHeroId) {
       const ahead = (e.x - ax) * dir;
       if (e.hp > 0 && ahead > -25 && ahead < 165 * specMult && Math.abs(e.y - ay) < 120) {
         if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
-        hitEnemy(e, Math.round(48 * specMult * dmgMult), ax, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.55, heavy: true, color: '#38bdf8', verb: 'ASSIST!', fromAssist: true });
+        hitEnemy(e, Math.round(48 * specMult * dmgMult), ax, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.55, heavy: true, color: '#38bdf8', verb: 'ASSIST!', fromAssist: true, styleTag: 'none' });
       }
     });
     engineState.hazards.forEach(h => {
@@ -2645,7 +2980,7 @@ function triggerTagAssistStrike(outgoingHeroId) {
       }
     });
     if (boss && boss.hp > 0 && Math.abs(boss.x - ax) < 220 * specMult) {
-      damageBoss(Math.round(42 * specMult * dmgMult), boss.x, boss.y, '#38bdf8', { fromAssist: true });
+      damageBoss(Math.round(42 * specMult * dmgMult), boss.x, boss.y, '#38bdf8', { fromAssist: true, isFinisherMove: true, styleTag: 'none' });
     }
     spawnRing(ax + dir * 40, ay - 36, 115, '#38bdf8', 0.34);
   } else if (outgoingHeroId === 'megan') {
@@ -2657,6 +2992,7 @@ function triggerTagAssistStrike(outgoingHeroId) {
         vx: Math.cos(ang) * dir * 740,
         vy: Math.sin(ang) * 740,
         friendly: true,
+        fromAssist: true,
         life: 1.3,
         dmg: Math.round(38 * specMult * dmgMult),
         style: 'star',
@@ -2675,6 +3011,7 @@ function triggerTagAssistStrike(outgoingHeroId) {
         vx: dir * 860,
         vy: 0,
         friendly: true,
+        fromAssist: true,
         life: 1.2,
         dmg: Math.round(44 * specMult * dmgMult),
         style: 'lightning',
@@ -2685,10 +3022,10 @@ function triggerTagAssistStrike(outgoingHeroId) {
     });
     const nearEnemy = engineState.enemies.find(e => e.hp > 0 && Math.abs(e.x - ax) < 320);
     if (nearEnemy) {
-      hitEnemy(nearEnemy, Math.round(40 * specMult * dmgMult), ax, { knock: 260, stun: 0.5, color: '#fde047', verb: 'ZAP!', fromAssist: true });
+      hitEnemy(nearEnemy, Math.round(40 * specMult * dmgMult), ax, { knock: 260, stun: 0.5, color: '#fde047', verb: 'ZAP!', fromAssist: true, styleTag: 'none' });
       spawnParticles(nearEnemy.x, nearEnemy.y - nearEnemy.h * 0.5, '#fde047', 14);
     } else if (boss && boss.hp > 0 && Math.abs(boss.x - ax) < 420) {
-      damageBoss(Math.round(40 * specMult * dmgMult), boss.x, boss.y, '#fde047', { fromAssist: true });
+      damageBoss(Math.round(40 * specMult * dmgMult), boss.x, boss.y, '#fde047', { fromAssist: true, isFinisherMove: true, styleTag: 'none' });
     }
   } else if (outgoingHeroId === 'scooby') {
     // Seismic Stun Ring
@@ -2697,11 +3034,11 @@ function triggerTagAssistStrike(outgoingHeroId) {
     spawnParticles(ax, ay - 8, '#fb923c', 18);
     engineState.enemies.forEach(e => {
       if (e.hp > 0 && Math.abs(e.x - ax) < rad && Math.abs(e.y - ay) < 210) {
-        hitEnemy(e, Math.round(44 * specMult * dmgMult), ax, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 1.25, heavy: true, color: '#f59e0b', verb: 'QUAKE!', fromAssist: true });
+        hitEnemy(e, Math.round(44 * specMult * dmgMult), ax, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 1.25, heavy: true, color: '#f59e0b', verb: 'QUAKE!', fromAssist: true, styleTag: 'none' });
       }
     });
     if (boss && boss.hp > 0 && Math.abs(boss.x - ax) < 250 * specMult) {
-      damageBoss(Math.round(38 * specMult * dmgMult), boss.x, boss.y, '#f59e0b', { fromAssist: true });
+      damageBoss(Math.round(38 * specMult * dmgMult), boss.x, boss.y, '#f59e0b', { fromAssist: true, isFinisherMove: true, styleTag: 'none' });
     }
   } else if (outgoingHeroId === 'brigitte') {
     // Mini Sonic Bark clearing enemy projectiles & stunning foes
@@ -2716,7 +3053,7 @@ function triggerTagAssistStrike(outgoingHeroId) {
     });
     engineState.enemies.forEach(e => {
       if (e.hp > 0 && Math.hypot(e.x - ax, e.y - e.h * 0.5 - (ay - 28)) < rad) {
-        hitEnemy(e, Math.round(32 * specMult * dmgMult), ax, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.85, heavy: true, color: '#fb923c', verb: 'ARF!', fromAssist: true });
+        hitEnemy(e, Math.round(32 * specMult * dmgMult), ax, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.85, heavy: true, color: '#fb923c', verb: 'ARF!', fromAssist: true, styleTag: 'none' });
       }
     });
   } else if (outgoingHeroId === 'charlie') {
@@ -2728,6 +3065,7 @@ function triggerTagAssistStrike(outgoingHeroId) {
         vx: Math.cos(ang) * dir * 760,
         vy: Math.sin(ang) * 760,
         friendly: true,
+        fromAssist: true,
         life: 1.25,
         dmg: Math.round(34 * specMult * dmgMult),
         style: 'plasma',
@@ -2852,7 +3190,8 @@ export function getHudSnapshot() {
     bossRushTime: engineState.bossRushTimer,
     endlessWave: engineState.endlessWave,
     ultReady: player.od >= 100 && !engineState.ultimate,
-    heroMastery: getSafeHeroMastery(engineState.selectedHeroId)
+    heroMastery: getSafeHeroMastery(engineState.selectedHeroId),
+    style: getStyleSnapshot()
   };
 }
 
@@ -3229,9 +3568,15 @@ function triggerSpecialFor(p, id) {
       const ahead = (e.x - p.x) * p.facing;
       if (e.hp > 0 && ahead > -20 && ahead < 140 * specMult && Math.abs(e.y - p.y) < 110) {
         if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
-        hitEnemy(e, Math.round(60 * specMult * codyLv5Mult), p.x, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.6, heavy: true, canCrit: true, color: '#38bdf8', verb: 'BASH!' });
+        hitEnemy(e, Math.round(60 * specMult * codyLv5Mult), p.x, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 0.6, heavy: true, canCrit: true, color: '#38bdf8', verb: 'BASH!', styleTag: 'special', stylePts: 16 });
       }
     });
+    if (boss && boss.hp > 0) {
+      const aheadB = (boss.x - p.x) * p.facing;
+      if (aheadB > -30 && aheadB < 185 * specMult && Math.abs(boss.y - (p.y - 36)) < 145) {
+        damageBoss(Math.round(52 * specMult * codyLv5Mult), boss.x, boss.y, '#38bdf8', { isFinisherMove: true, styleTag: 'special', stylePts: 16 });
+      }
+    }
     spawnRing(p.x + p.facing * 40, p.y - 36, Math.round(90 * specMult), '#38bdf8', 0.3);
     spawnComicBurst(p.x + p.facing * 52, p.y - 68, 'BASH!', '#38bdf8');
   } else if (id === 'megan') {
@@ -3279,20 +3624,24 @@ function triggerSpecialFor(p, id) {
     const barkDmgMult = resonant && heroMastery.isLv5 ? 1.25 : 1.0;
     const airStun = resonant ? (heroMastery.isLv5 ? 1.75 : 1.5) : 1.1;
     const rad = Math.round(270 * specMult * radMult);
+    let barkReflected = false;
     engineState.projectiles.forEach(pr => {
       const dx = pr.x - cx;
       const dy = pr.y - cy;
       if (!pr.friendly && dx * dx + dy * dy < rad * rad) {
         const a = Math.atan2(dy, dx);
         pr.friendly = true;
+        pr.isSpecial = true;
         pr.vx = Math.cos(a) * 640;
         pr.vy = Math.sin(a) * 640;
         pr.color = '#38bdf8';
         pr.accent = '#fb923c';
         pr.dmg = Math.round(50 * specMult * barkDmgMult);
         pr.life = Math.max(pr.life, 0.9);
+        barkReflected = true;
       }
     });
+    let barkHit = false;
     engineState.enemies.forEach(e => {
       if (e.hp <= 0) return;
       const dx = e.x - cx;
@@ -3302,13 +3651,19 @@ function triggerSpecialFor(p, id) {
       const gndR = 210 * specMult * radMult;
       if (e.flying && d2 < flyR * flyR) {
         e.baseY = Math.max(60, (e.baseY || e.y) - 46);
-        hitEnemy(e, Math.round(34 * specMult * barkDmgMult), cx, { knock: 460, stun: airStun, color: '#fb923c', verb: 'ARF!!' });
+        hitEnemy(e, Math.round(34 * specMult * barkDmgMult), cx, { knock: 460, stun: airStun, color: '#fb923c', verb: 'ARF!!', styleTag: 'special', stylePts: 16 });
+        barkHit = true;
       } else if (!e.flying && d2 < gndR * gndR) {
-        hitEnemy(e, Math.round(26 * specMult * barkDmgMult), cx, { knock: 380, knockY: -340, kbTimer: 0.55, stun: resonant ? 1.15 : 0.9, heavy: true, color: '#fb923c', verb: 'ARF!!' });
+        hitEnemy(e, Math.round(26 * specMult * barkDmgMult), cx, { knock: 380, knockY: -340, kbTimer: 0.55, stun: resonant ? 1.15 : 0.9, heavy: true, color: '#fb923c', verb: 'ARF!!', styleTag: 'special', stylePts: 16 });
+        barkHit = true;
       }
     });
     if (boss && boss.hp > 0 && Math.abs(boss.x - cx) < 300 * specMult * radMult) {
-      damageBoss(Math.round(30 * specMult * barkDmgMult), boss.x, boss.y, '#fb923c');
+      damageBoss(Math.round(30 * specMult * barkDmgMult), boss.x, boss.y, '#fb923c', { isFinisherMove: true, styleTag: 'special', stylePts: 16 });
+      barkHit = true;
+    }
+    if (barkReflected && !barkHit) {
+      addStylePoints(16, 'special');
     }
     engineState.hazards.forEach(h => {
       if (h.kind === 'rescue_pod' && !h.rescued && Math.hypot(h.x - cx, (h.y - 40) - cy) < rad) {
@@ -3361,6 +3716,7 @@ function triggerSpecialFor(p, id) {
         vx: Math.cos(s.ang) * p.facing * (spec.speed + 60),
         vy: Math.sin(s.ang) * (spec.speed + 60),
         friendly: true,
+        isSpecial: true,
         life: 1.35,
         dmg: Math.round(spec.dmg * 1.35 * specMult * dmgMult * meganStarBonus),
         style: spec.style,
@@ -3373,7 +3729,40 @@ function triggerSpecialFor(p, id) {
   }
 }
 
+/* =========================================================================
+   WAVE 6 (#6): 2P CO-OP TEAM-UP MOVE — "RESCUE TOSS"
+   ========================================================================= */
+export function triggerRescueToss() {
+  if (engineState.gameState !== 'playing') return false;
+  if (!player2.active || player.downed || player2.downed) return false;
+  if ((player2.tossTimer || 0) > 0) return false;
+  if (Math.abs(player.x - player2.x) >= 64 || Math.abs(player.y - player2.y) >= 52) return false;
+
+  const dir = player.facing || 1;
+  player2.facing = dir;
+  player2.vx = dir * 560;
+  player2.vy = -390;
+  player2.grounded = false;
+  player2.jumpCutReady = false;
+  player2.tossTimer = 0.72;
+  player2.invuln = Math.max(player2.invuln || 0, 1.0);
+  player2.tossHitSet = new Set();
+  player2.tossTrail = [{ x: player2.x, y: player2.y - 38 }];
+  player.specTimer = Math.max(player.specTimer || 0, 0.32);
+
+  audio.sfx('bounce_coop');
+  addStylePoints(16, 'coop');
+  engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.18);
+  vibrate(55);
+  spawnRing(player.x + dir * 24, player.y - 44, 92, '#facc15', 0.38);
+  spawnParticles(player2.x, player2.y - 42, '#fde047', 18);
+  spawnComicBurst(player.x + dir * 26, player.y - 96, '🚀 RESCUE TOSS!', '#facc15');
+  spawnPopup(player2.x, player2.y - 96, '🚀 RESCUE TOSS!', '#fde047', 1.2);
+  return true;
+}
+
 export function triggerSpecial() {
+  if (triggerRescueToss()) return;
   triggerSpecialFor(player, engineState.selectedHeroId);
 }
 
@@ -3400,7 +3789,7 @@ function resolveGroundPoundFor(p) {
   engineState.enemies.forEach(e => {
     if (e.hp > 0 && Math.abs(e.x - cx) < rad && Math.abs(e.y - p.y) < 230) {
       if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
-      hitEnemy(e, Math.round(55 * specMult), cx, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 1.6, heavy: true, canCrit: true, color: '#f59e0b', verb: 'QUAKE!' });
+      hitEnemy(e, Math.round(55 * specMult), cx, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 1.6, heavy: true, canCrit: true, color: '#f59e0b', verb: 'QUAKE!', styleTag: 'special', stylePts: 16 });
     }
   });
   engineState.hazards.forEach(h => {
@@ -3418,7 +3807,7 @@ function resolveGroundPoundFor(p) {
   });
   const boss = engineState.boss;
   if (boss && boss.hp > 0 && Math.abs(boss.x - cx) < 280 * specMult) {
-    damageBoss(Math.round(42 * specMult), boss.x, boss.y, '#f59e0b');
+    damageBoss(Math.round(42 * specMult), boss.x, boss.y, '#f59e0b', { isFinisherMove: true, styleTag: 'special', stylePts: 16 });
   }
 
   // Scooby Mastery Passive: Quake Aftershock (0.26s delayed wider molten shockwave ring!)
@@ -3687,6 +4076,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   if (p.autoReflectCd > 0) p.autoReflectCd = Math.max(0, p.autoReflectCd - dt);
   if (p.autoReflectFlash > 0) p.autoReflectFlash = Math.max(0, p.autoReflectFlash - dt);
   if (p.dashSparkCd > 0) p.dashSparkCd = Math.max(0, p.dashSparkCd - dt);
+  if (p.bounceCd > 0) p.bounceCd = Math.max(0, p.bounceCd - dt);
 
   const pMastery = getSafeHeroMastery(heroId);
   if (heroId === 'shep' && pMastery.passiveUnlocked) {
@@ -3733,7 +4123,8 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
         p.chargeReadyPlayed = false;
         if (p.atkTimer <= 0) triggerAttackFor(p, heroId);
       } else {
-        p.chargeTime = Math.min(0.65, (p.chargeTime || 0) + dt);
+        const chargeDt = engineState.finisherSlowMo > 0 ? Math.min(0.05, dt / 0.24) : dt;
+        p.chargeTime = Math.min(0.65, (p.chargeTime || 0) + chargeDt);
         if (p.chargeTime >= 0.6 && !p.chargeReadyPlayed) {
           p.chargeReadyPlayed = true;
           audio.sfx('charge_ready');
@@ -3794,7 +4185,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
           e => e.hp > 0 && Math.hypot(e.x - p.x, (e.y - e.h * 0.5) - (p.y - 38)) < 135
         );
         if (sparkTarget) {
-          hitEnemy(sparkTarget, Math.round(16 * specMult), p.x, { knock: 140, color: '#facc15', verb: 'SPARK!' });
+          hitEnemy(sparkTarget, Math.round(16 * specMult), p.x, { knock: 140, color: '#facc15', verb: 'SPARK!', styleTag: 'special', stylePts: 16 });
           engineState.chainArcs.push({
             x1: p.x - p.facing * 12,
             y1: p.y - 36,
@@ -3816,7 +4207,9 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
             heavy: true,
             canCrit: true,
             color: dashCol,
-            verb: 'ZAP!'
+            verb: 'ZAP!',
+            styleTag: 'special',
+            stylePts: 16
           });
         }
       });
@@ -3830,6 +4223,19 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
       });
     }
     if (p.dashTimer <= 0) p.dashKind = null;
+  } else if ((p.tossTimer || 0) > 0) {
+    // Wave 6 (#6): 2P Co-Op Rescue Toss golden comet trajectory
+    p.tossTimer = Math.max(0, p.tossTimer - dt);
+    const cometDir = Math.sign(p.vx || p.facing || 1) || 1;
+    p.facing = cometDir;
+    p.vx = cometDir * Math.max(460, Math.abs(p.vx) * Math.pow(0.88, dt));
+    if (!Array.isArray(p.tossTrail)) p.tossTrail = [];
+    p.tossTrail.push({ x: p.x, y: p.y - 38 });
+    if (p.tossTrail.length > 14) p.tossTrail.shift();
+    spawnParticles(p.x - cometDir * 16, p.y - 36, Math.random() < 0.5 ? '#fde047' : '#f97316', 2);
+    if (p.tossTimer <= 0) {
+      p.tossHitSet = null;
+    }
   } else if (p.knockTimer > 0) {
     p.vx = p.knockVx;
     p.knockVx *= 0.86;
@@ -3894,6 +4300,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
     }
   }
   if (p.poundPending && p.vy > 0) grav = 3400;
+  if ((p.tossTimer || 0) > 0) grav = 1120;
   if (engineState.bonusRoom) grav *= 0.55;
   if (p.jumpCutReady && !inp.up && p.vy < -200) {
     p.vy *= 0.5;
@@ -3923,6 +4330,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
       p.vy = 0;
       p.grounded = true;
       p.jumps = 0;
+      p.bonusAirJumps = 0;
       p.jumpsLeft = hero.id === 'megan' ? (pMastery.passiveUnlocked ? 3 : 1) : 0;
       if (pl.kind === 'crumble' && pl.crumbleTimer === 0) pl.crumbleTimer = 0.01;
       if (pl.kind === 'conveyor' && pl.conveyorSpeed) {
@@ -3948,6 +4356,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
     p.vy = 0;
     p.grounded = true;
     p.jumps = 0;
+    p.bonusAirJumps = 0;
     p.jumpsLeft = hero.id === 'megan' ? (pMastery.passiveUnlocked ? 3 : 1) : 0;
   }
 
@@ -4018,6 +4427,11 @@ export function update(rawDt) {
     if (engineState.cutIn.timer <= 0) {
       engineState.cutIn = null;
     }
+  }
+
+  // Wave 6 (#3): 3-beat comic multi-panel shatter crack & cascading explosion chain
+  if (engineState.finisherShatter) {
+    updateFinisherShatter(rawDt);
   }
 
   // #8 Hero Victory Poses & Boss-Kill Squad Celebration (1.45s celebratory sequence before scorecard!)
@@ -4124,6 +4538,16 @@ export function update(rawDt) {
     }
   }
 
+  // Wave 6 (#3): Interactive Boss Finisher Slow-Mo (0.24x dramatic slow-motion for up to 0.95s real-time!)
+  if (engineState.finisherSlowMo > 0) {
+    engineState.finisherSlowMo = Math.max(0, engineState.finisherSlowMo - rawDt);
+    if (!engineState.boss || engineState.boss.hp <= 0) {
+      engineState.finisherSlowMo = 0;
+    } else {
+      dt = Math.min(dt, rawDt * 0.24);
+    }
+  }
+
   // Micro hit-stop for weighty arcade impacts while keeping explosions/popups smooth
   if (engineState.hitStop > 0) {
     engineState.hitStop = Math.max(0, engineState.hitStop - rawDt);
@@ -4174,7 +4598,9 @@ export function update(rawDt) {
               heavy: true,
               canCrit: true,
               color: '#f97316',
-              verb: 'AFTERSHOCK!'
+              verb: 'AFTERSHOCK!',
+              styleTag: 'special',
+              stylePts: 16
             });
           }
         });
@@ -4193,7 +4619,7 @@ export function update(rawDt) {
         });
         const boss = engineState.boss;
         if (boss && boss.hp > 0 && Math.abs(boss.x - as.x) < as.radius + 40) {
-          damageBoss(Math.round(as.dmg * 0.85), boss.x, boss.y, '#f97316');
+          damageBoss(Math.round(as.dmg * 0.85), boss.x, boss.y, '#f97316', { isFinisherMove: true, styleTag: 'special', stylePts: 16 });
         }
       }
     }
@@ -4357,12 +4783,12 @@ export function update(rawDt) {
       engineState.enemies.forEach(e => {
         if (e.hp > 0 && Math.abs(e.x - camCenter) < 1100) {
           if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
-          hitEnemy(e, ultDmg, camCenter, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 1.5, heavy: true, color: '#facc15', verb: 'FAMILY!' });
+          hitEnemy(e, ultDmg, camCenter, { knock: 380, knockY: -340, kbTimer: 0.55, stun: 1.5, heavy: true, color: '#facc15', verb: 'FAMILY!', styleTag: 'special', stylePts: 16 });
           spawnComicBurst(e.x, e.y - e.h - 14, words[idx++ % words.length], '#facc15');
         }
       });
       if (engineState.boss && engineState.boss.hp > 0 && Math.abs(engineState.boss.x - camCenter) < 1200) {
-        damageBoss(ultDmg, engineState.boss.x, engineState.boss.y, '#facc15', { bypassShield: true });
+        damageBoss(ultDmg, engineState.boss.x, engineState.boss.y, '#facc15', { bypassShield: true, isFinisherMove: true, styleTag: 'special', stylePts: 16 });
         spawnComicBurst(engineState.boss.x, engineState.boss.y - 44, 'WHAM!', '#facc15');
       }
       engineState.hazards.forEach(h => {
@@ -4480,6 +4906,21 @@ export function update(rawDt) {
     if (engineState.comboTimer <= 0) engineState.combo = 0;
   }
 
+  // Wave 6 (#5): Combo Style Rank gentle decay (-10/s after 2.8s without combat)
+  if (engineState.styleFlashTimer > 0) {
+    engineState.styleFlashTimer = Math.max(0, engineState.styleFlashTimer - rawDt);
+  }
+  if (engineState.styleDecayTimer > 0) {
+    engineState.styleDecayTimer = Math.max(0, engineState.styleDecayTimer - dt);
+  } else if (engineState.stylePoints > 0) {
+    engineState.stylePoints = Math.max(0, engineState.stylePoints - 10 * dt);
+    const decayedTier = getStyleTierForPoints(engineState.stylePoints);
+    engineState.styleRank = decayedTier ? decayedTier.id : null;
+    if (engineState.stylePoints <= 0) {
+      engineState.lastStyleTag = null;
+    }
+  }
+
   if (player.swapCooldown > 0) player.swapCooldown = Math.max(0, player.swapCooldown - dt);
   if (player.swapFlashTimer > 0) player.swapFlashTimer = Math.max(0, player.swapFlashTimer - dt);
   if (engineState.shakeTimer > 0) engineState.shakeTimer -= dt;
@@ -4563,6 +5004,93 @@ export function update(rawDt) {
         spawnParticles(player2.x, player2.y - 34, '#4ade80', 18);
         spawnPopup(player2.x, player2.y - 88, '💚 P2 REVIVED!', '#4ade80', 1.2);
       }
+    }
+
+    // Wave 6 (#6): 2P Co-Op Shoulder Bounce (check both P1-on-P2 and P2-on-P1!)
+    if (!player.downed && !player2.downed) {
+      const tryShoulderBounce = (top, base) => {
+        if (
+          top.vy > 60 &&
+          Math.abs(top.x - base.x) < 42 &&
+          top.y >= base.y - 98 &&
+          top.y <= base.y - 38 &&
+          (top.bounceCd || 0) <= 0
+        ) {
+          top.vy = -760;
+          top.grounded = false;
+          top.jumpCutReady = false;
+          top.jumps = Math.max(0, (top.jumps || 1) - 1);
+          top.jumpsLeft = (top.jumpsLeft || 0) + 1;
+          top.bonusAirJumps = Math.min(1, (top.bonusAirJumps || 0) + 1);
+          top.bounceCd = 0.45;
+          base.landSquash = Math.max(base.landSquash || 0, 0.85);
+          audio.sfx('bounce_coop');
+          addStylePoints(16, 'coop');
+          spawnRing(base.x, base.y - 54, 72, '#facc15', 0.34);
+          spawnParticles(base.x, base.y - 54, '#fde047', 14);
+          spawnComicBurst(top.x, top.y - 86, '🤝 BOUNCE!', '#facc15');
+          spawnPopup(top.x, top.y - 118, '🤝 BOUNCE!', '#fde047', 1.15);
+          vibrate(40);
+          return true;
+        }
+        return false;
+      };
+      if (!tryShoulderBounce(player, player2)) {
+        tryShoulderBounce(player2, player);
+      }
+    }
+
+    // Wave 6 (#6): 2P Co-Op Rescue Toss Golden Comet Collisions (95 dmg + heavy knockback + "WHAM!" starburst!)
+    if (!player2.downed && (player2.tossTimer || 0) > 0) {
+      if (!player2.tossHitSet) player2.tossHitSet = new Set();
+      const cometRect = { x: player2.x - 42, y: player2.y - 86, w: 84, h: 88 };
+      for (const e of engineState.enemies) {
+        if (
+          e.hp > 0 &&
+          !player2.tossHitSet.has(e) &&
+          rectsOverlap(cometRect, { x: e.x - e.w * 0.5, y: e.y - e.h, w: e.w, h: e.h })
+        ) {
+          player2.tossHitSet.add(e);
+          if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
+          hitEnemy(e, 95, player2.x - (player2.facing || 1) * 40, {
+            knock: 420,
+            knockY: -360,
+            kbTimer: 0.58,
+            stun: 0.9,
+            heavy: true,
+            canCrit: true,
+            color: '#facc15',
+            verb: 'WHAM!',
+            styleTag: 'coop',
+            stylePts: 16
+          });
+          spawnComicBurst(e.x, e.y - e.h - 14, 'WHAM!', '#facc15');
+          spawnRing(e.x, e.y - e.h * 0.5, 96, '#fde047', 0.36);
+          audio.sfx('hit');
+        }
+      }
+      for (const h of engineState.hazards) {
+        if (
+          h.kind === 'rescue_pod' &&
+          !h.rescued &&
+          rectsOverlap(cometRect, { x: h.x - (h.w || 64) * 0.55, y: h.y - (h.h || 86), w: (h.w || 64) * 1.1, h: h.h || 86 })
+        ) {
+          completeRescuePod(h, player2);
+          spawnComicBurst(h.x, h.y - (h.h || 86) - 18, 'WHAM!', '#facc15');
+        }
+      }
+      if (
+        boss &&
+        boss.hp > 0 &&
+        !player2.tossHitSet.has(boss) &&
+        rectsOverlap(cometRect, { x: boss.x - boss.w * 0.5, y: boss.y - boss.h * 0.5, w: boss.w, h: boss.h })
+      ) {
+        player2.tossHitSet.add(boss);
+        damageBoss(95, player2.x, player2.y - 36, '#facc15', { isFinisherMove: true, styleTag: 'coop', stylePts: 16 });
+        spawnComicBurst(boss.x, boss.y - 36, 'WHAM!', '#facc15');
+      }
+    } else if (Array.isArray(player2.tossTrail) && player2.tossTrail.length > 0) {
+      player2.tossTrail.shift();
     }
   }
 
@@ -5738,6 +6266,7 @@ export function update(rawDt) {
 
     const eRect = { x: e.x - e.w * 0.42, y: e.y - e.h * 0.9, w: e.w * 0.84, h: e.h * 0.9 };
     for (const lp of livePlayers) {
+      if ((lp.p.tossTimer || 0) > 0) continue;
       const lpPrevY = lp.isP2 ? p2PrevY : p1PrevY;
       if (rectsOverlap(getPlayerRect(lp.p), eRect)) {
         if (lp.p.vy > 80 && lpPrevY <= e.y - e.h * 0.45) {
@@ -5860,14 +6389,18 @@ export function update(rawDt) {
                 heavy: true,
                 knock: pr.knock ?? 320,
                 knockY: -260,
-                kbTimer: 0.45
+                kbTimer: 0.45,
+                styleTag: 'charged',
+                stylePts: 18
               }
             : {
                 canCrit: true,
                 color: pr.color || '#38bdf8',
                 heavy: false,
                 knock: 95,
-                knockY: 0
+                knockY: 0,
+                styleTag: pr.fromAssist ? 'none' : pr.isSpecial ? 'special' : 'shot',
+                stylePts: pr.isSpecial ? 16 : 5
               };
           if (pr.chargedKind === 'shock_bark') {
             hitOpts.stun = pr.stun ?? 1.6;
@@ -5888,7 +6421,7 @@ export function update(rawDt) {
               .slice(0, 2);
             for (const item of nearby) {
               if (item.ally.specialist === 'riot' && item.ally.shieldHp > 0) shatterRiotShield(item.ally);
-              hitEnemy(item.ally, Math.round((pr.dmg || 54) * 0.78), e.x, { knock: 240, knockY: -180, kbTimer: 0.35, heavy: true, stun: 0.45, color: '#facc15', verb: 'CHAIN!' });
+              hitEnemy(item.ally, Math.round((pr.dmg || 54) * 0.78), e.x, { knock: 240, knockY: -180, kbTimer: 0.35, heavy: true, stun: 0.45, color: '#facc15', verb: 'CHAIN!', styleTag: 'charged', stylePts: 6 });
               engineState.chainArcs.push({
                 x1: e.x,
                 y1: e.y - e.h * 0.5,
@@ -5989,7 +6522,12 @@ export function update(rawDt) {
         Math.abs(pr.x - boss.x) < Math.max(84, boss.w * 0.46) &&
         Math.abs(pr.y - boss.y) < Math.max(58, boss.h * 0.62)
       ) {
-        const hit = damageBoss(pr.dmg || 36, pr.x, pr.y, pr.color || '#38bdf8');
+        const hit = damageBoss(pr.dmg || 36, pr.x, pr.y, pr.color || '#38bdf8', {
+          isFinisherMove: Boolean(pr.charged || pr.isSpecial || pr.fromAssist),
+          fromAssist: Boolean(pr.fromAssist),
+          styleTag: pr.charged ? 'charged' : pr.fromAssist ? 'none' : pr.isSpecial ? 'special' : 'shot',
+          stylePts: pr.charged ? 18 : pr.isSpecial ? 16 : 5
+        });
         if (!hit && boss.shielded) {
           pr.vx = -pr.vx * 0.7;
           pr.vy = -180;
@@ -6007,7 +6545,7 @@ export function update(rawDt) {
               .slice(0, 2);
             for (const item of nearby) {
               if (item.ally.specialist === 'riot' && item.ally.shieldHp > 0) shatterRiotShield(item.ally);
-              hitEnemy(item.ally, Math.round((pr.dmg || 54) * 0.78), boss.x, { stun: 0.45, color: '#facc15', verb: 'CHAIN!' });
+              hitEnemy(item.ally, Math.round((pr.dmg || 54) * 0.78), boss.x, { stun: 0.45, color: '#facc15', verb: 'CHAIN!', styleTag: 'charged', stylePts: 6 });
               engineState.chainArcs.push({
                 x1: boss.x,
                 y1: boss.y,
@@ -6628,18 +7166,70 @@ export function renderGame() {
       }
     } else if (e.flying) {
       const sputter = e.isCrashAlien ? Math.sin(elapsed * 18 + phase) * 0.16 + 0.14 : 0;
-      const bank = Math.sin(phase * 0.7) * 0.12 + sputter - recoil * 0.16;
-      const wingSquash = 1 + Math.sin(phase * 1.9) * 0.06;
-      ctx.translate(hitJitter - recoil * 6, e.isCrashAlien ? Math.sin(elapsed * 14 + phase) * 3 : 0);
-      ctx.rotate(bank);
-      ctx.scale(1 / wingSquash, wingSquash);
-      if (sl) {
-        ctx.drawImage(sl, -e.w * 0.65, -e.h * 1.15, e.w * 1.3, e.h * 1.15);
-      } else {
-        ctx.fillStyle = saga.palette.accent;
+      const flyAnimFrame =
+        !e.isMiniBoss && typeof getFlyingEnemyAnimFrame === 'function'
+          ? getFlyingEnemyAnimFrame(cfg.saga, e.spriteIdx || 0, {
+              flyPhase: phase,
+              recoil,
+              aiming: (e.sniperAimTimer || 0) > 0,
+              speed: Math.abs(e.vx || 0)
+            })
+          : null;
+
+      if (flyAnimFrame) {
+        const bank = Math.sin(phase * 0.5) * 0.08 + sputter - recoil * 0.14;
+        ctx.translate(hitJitter - recoil * 6, e.isCrashAlien ? Math.sin(elapsed * 14 + phase) * 3 : 0);
+        ctx.rotate(bank);
+
+        // Wave 6 (#2): Crisp thruster / wing energy glow behind animated flying adversary
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const glowPulse = 0.86 + Math.sin(elapsed * 14 + phase) * 0.14;
+        const glowCol =
+          cfg.saga === 1 || cfg.saga === 2
+            ? (e.spriteIdx || 0) % 2 === 1
+              ? 'rgba(192, 132, 252, 0.58)'
+              : 'rgba(74, 222, 128, 0.58)'
+            : cfg.saga === 3
+              ? 'rgba(34, 211, 238, 0.62)'
+              : 'rgba(168, 85, 247, 0.65)';
+        const glowX = cfg.saga === 4 ? -e.w * 0.12 : -e.w * 0.24;
+        const glowY = cfg.saga === 1 || cfg.saga === 2 ? -e.h * 0.34 : -e.h * 0.48;
+        const glowR = Math.max(e.w, e.h) * 0.54 * glowPulse;
+        const gGrad = ctx.createRadialGradient(glowX, glowY, 4, glowX, glowY, glowR);
+        gGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+        gGrad.addColorStop(0.45, glowCol);
+        gGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = gGrad;
         ctx.beginPath();
-        ctx.arc(0, -e.h * 0.5, e.w * 0.48, 0, Math.PI * 2);
+        ctx.arc(glowX, glowY, glowR, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+
+        const fw = flyAnimFrame.naturalWidth || flyAnimFrame.width || e.w;
+        const fh = flyAnimFrame.naturalHeight || flyAnimFrame.height || e.h;
+        const aspect = fw / Math.max(1, fh);
+        let dw = e.w * 1.28;
+        let dh = dw / Math.max(0.25, aspect);
+        if (dh > e.h * 1.38) {
+          dh = e.h * 1.38;
+          dw = dh * aspect;
+        }
+        ctx.drawImage(flyAnimFrame, -dw * 0.5, -e.h * 0.56 - dh * 0.5, dw, dh);
+      } else {
+        const bank = Math.sin(phase * 0.7) * 0.12 + sputter - recoil * 0.16;
+        const wingSquash = 1 + Math.sin(phase * 1.9) * 0.06;
+        ctx.translate(hitJitter - recoil * 6, e.isCrashAlien ? Math.sin(elapsed * 14 + phase) * 3 : 0);
+        ctx.rotate(bank);
+        ctx.scale(1 / wingSquash, wingSquash);
+        if (sl) {
+          ctx.drawImage(sl, -e.w * 0.65, -e.h * 1.15, e.w * 1.3, e.h * 1.15);
+        } else {
+          ctx.fillStyle = saga.palette.accent;
+          ctx.beginPath();
+          ctx.arc(0, -e.h * 0.5, e.w * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     } else {
       // #5 & #6 Stride-locked ground enemy rendering: 4-frame animated sprite + articulated 2-band fallback!
@@ -6912,6 +7502,11 @@ export function renderGame() {
   const boss = engineState.boss;
   if (boss && boss.hp > 0) {
     drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, h, elapsed);
+  }
+
+  // Wave 6 (#3): 3-Beat Comic Multi-Panel Shatter Crack & Fractured Shards in World Space
+  if (engineState.finisherShatter && engineState.finisherShatter.timer > 0) {
+    drawFinisherShatterWorld(ctx, engineState.finisherShatter, elapsed);
   }
 
   // 6b. Falling Sky Hazards: Saga 2 Magma Boulders & Saga 4 Hand-Inked Void Meteors (zero sprite-box edges)
@@ -7260,6 +7855,11 @@ export function renderGame() {
     ctx.restore();
   }
 
+  // Wave 6 (#3): Interactive Boss Finisher Slow-Mo Golden Focus Lines & "⚡ FINISH IT!" Spotlight Reticle
+  if (engineState.finisherSlowMo > 0 && boss && boss.hp > 0) {
+    drawFinisherSlowMoOverlay(ctx, boss, w, h, cameraX, elapsed);
+  }
+
   // #9 Dynamic Manga/Comic Cut-In Slash (layered cleanly right before Boss HUD)
   if (engineState.cutIn && engineState.cutIn.timer > 0) {
     drawComicCutIn(ctx, w, h, elapsed);
@@ -7461,7 +8061,39 @@ function drawHeroEntity(ctx, p, heroId, groundY, elapsed, badgeText) {
     ctx.restore();
   }
 
-  if (p.invuln > 0 && p.swapFlashTimer <= 0 && !p.downed && Math.floor(p.invuln * 16) % 2 === 0) {
+  // Wave 6 (#6): Blazing Golden Comet Trail behind P2 during Co-Op Rescue Toss!
+  if ((p.tossTimer || 0) > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const trail = Array.isArray(p.tossTrail) ? p.tossTrail : [];
+    for (let i = 0; i < trail.length; i++) {
+      const pt = trail[i];
+      const frac = (i + 1) / Math.max(1, trail.length);
+      const r = 10 + frac * 28;
+      const g = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, r);
+      g.addColorStop(0, `rgba(255, 255, 255, ${0.75 * frac})`);
+      g.addColorStop(0.42, `rgba(253, 224, 71, ${0.65 * frac})`);
+      g.addColorStop(0.78, `rgba(249, 115, 22, ${0.38 * frac})`);
+      g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const headPulse = 1 + Math.sin(elapsed * 28) * 0.12;
+    const headR = 54 * headPulse;
+    const hg = ctx.createRadialGradient(p.x, p.y - 38, 6, p.x, p.y - 38, headR);
+    hg.addColorStop(0, 'rgba(255, 255, 255, 0.82)');
+    hg.addColorStop(0.45, 'rgba(250, 204, 21, 0.62)');
+    hg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - 38, headR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (p.invuln > 0 && p.swapFlashTimer <= 0 && !(p.tossTimer > 0) && !p.downed && Math.floor(p.invuln * 16) % 2 === 0) {
     return;
   }
 
@@ -12179,6 +12811,7 @@ function completeRescuePod(h, actor = player) {
     levelRescues: { [cfg.lv]: engineState.rescuesFound }
   });
   awardHeroXp(actor === player2 ? player2.heroId : engineState.selectedHeroId, 30);
+  addStylePoints(15, 'rescue');
   uiCallbacks.onHudUpdate();
   return true;
 }
@@ -13129,6 +13762,205 @@ function drawComicCutIn(ctx, w, h, elapsed) {
 }
 
 /* =========================================================================
+   WAVE 6 (#3): INTERACTIVE BOSS FINISHER SLOW-MO FOCUS & SHATTER RENDERERS
+   ========================================================================= */
+function drawFinisherSlowMoOverlay(ctx, boss, w, h, cameraX, elapsed) {
+  const slowFrac = Math.max(0, Math.min(1, (engineState.finisherSlowMo || 0) / 0.95));
+  const bsx = Math.max(72, Math.min(w - 72, boss.x - cameraX));
+  const bsy = Math.max(78, Math.min(h - 78, boss.y + (boss.yOffset || 0)));
+  const maxR = Math.hypot(w, h) * 0.92;
+  const spotR = Math.max(92, Math.max(boss.w || 180, boss.h || 120) * 0.68);
+  const pulse = 1 + Math.sin(elapsed * 26) * 0.08;
+
+  ctx.save();
+
+  // 1. Dramatic golden-noir radial spotlight vignette focusing onto the boss
+  const vig = ctx.createRadialGradient(bsx, bsy, spotR * 0.65, bsx, bsy, maxR * 0.78);
+  vig.addColorStop(0, 'rgba(250, 204, 21, 0.08)');
+  vig.addColorStop(0.32, 'rgba(15, 23, 42, 0.24)');
+  vig.addColorStop(0.7, 'rgba(9, 13, 22, 0.56)');
+  vig.addColorStop(1, 'rgba(2, 6, 23, 0.72)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Converging radial golden manga speed focus lines
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const rayCount = 28;
+  for (let i = 0; i < rayCount; i++) {
+    const ang = (i * Math.PI * 2) / rayCount + Math.sin(elapsed * 4 + i) * 0.018;
+    const innerR = spotR * (0.98 + ((i * 37) % 10) * 0.03) * pulse;
+    const outerR = maxR;
+    const spread = (i % 3 === 0 ? 0.022 : 0.011);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(254, 240, 138, 0.44)' : 'rgba(250, 204, 21, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(bsx + Math.cos(ang) * innerR, bsy + Math.sin(ang) * innerR);
+    ctx.lineTo(bsx + Math.cos(ang - spread) * outerR, bsy + Math.sin(ang - spread) * outerR);
+    ctx.lineTo(bsx + Math.cos(ang + spread) * outerR, bsy + Math.sin(ang + spread) * outerR);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 3. Pulsing golden-crimson spotlight targeting reticle around the boss
+  const retR = spotR * 0.88 * pulse;
+  ctx.save();
+  ctx.translate(bsx, bsy);
+
+  // Glowing golden halo ring
+  ctx.shadowColor = '#facc15';
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([18, 10]);
+  ctx.save();
+  ctx.rotate(elapsed * 3.8);
+  ctx.beginPath();
+  ctx.arc(0, 0, retR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  ctx.setLineDash([]);
+
+  // Remaining slow-mo countdown arc
+  ctx.strokeStyle = '#f97316';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(0, 0, retR - 10, -Math.PI * 0.5, -Math.PI * 0.5 + slowFrac * Math.PI * 2);
+  ctx.stroke();
+
+  // 4 bold comic crosshair brackets
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 3.5;
+  for (let q = 0; q < 4; q++) {
+    const a = (q * Math.PI) / 2 + Math.PI / 4;
+    const r0 = retR - 18;
+    const r1 = retR + 14;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+    ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  // Bold pulsing "⚡ FINISH IT!" comic callout pill right above the reticle
+  const badgeY = -retR - 26;
+  const badgeScale = 1 + Math.sin(elapsed * 22) * 0.08;
+  ctx.save();
+  ctx.translate(0, badgeY);
+  ctx.scale(badgeScale, badgeScale);
+  ctx.transform(1, 0, -0.14, 1, 0, 0);
+  ctx.fillStyle = '#090d16';
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.roundRect(-94, -22, 188, 40, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = 'italic 900 22px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#090d16';
+  ctx.strokeText('⚡ FINISH IT!', 0, -1);
+  ctx.fillStyle = '#fde047';
+  ctx.fillText('⚡ FINISH IT!', 0, -1);
+  ctx.restore();
+
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawFinisherShatterWorld(ctx, sh, elapsed) {
+  if (!sh || sh.timer <= 0) return;
+  const frac = Math.max(0, Math.min(1, sh.timer / Math.max(0.01, sh.duration || 1.05)));
+  const expand = 1 - frac;
+  const beatBoost = sh.beat >= 3 ? 1.35 : sh.beat === 2 ? 1.12 : 0.85;
+
+  ctx.save();
+  ctx.translate(sh.x, sh.y);
+
+  // Brief incandescent white-gold comic shatter flash on each beat
+  if (expand < 0.65) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const flashR = Math.max(sh.w, sh.h) * (0.85 + expand * 0.9);
+    const fg = ctx.createRadialGradient(0, 0, 6, 0, 0, flashR);
+    fg.addColorStop(0, `rgba(255, 255, 255, ${0.72 * frac})`);
+    fg.addColorStop(0.42, `rgba(253, 224, 71, ${0.52 * frac})`);
+    fg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.arc(0, 0, flashR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Dramatic jagged multi-panel comic shatter cracks radiating from the boss core
+  ctx.globalAlpha = Math.min(1, frac * 1.45);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const c of sh.cracks || []) {
+    const reach = c.len * Math.min(1.25, (0.55 + expand * 1.15) * beatBoost);
+    const cos = Math.cos(c.ang);
+    const sin = Math.sin(c.ang);
+    const px = -sin;
+    const py = cos;
+    const x1 = cos * reach * 0.42 + px * c.midBend;
+    const y1 = sin * reach * 0.42 + py * c.midBend;
+    const x2 = cos * reach * 0.74 - px * (c.midBend * 0.65);
+    const y2 = sin * reach * 0.74 - py * (c.midBend * 0.65);
+    const x3 = cos * reach;
+    const y3 = sin * reach;
+
+    // Bold comic ink outer crack
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 9 * Math.max(0.4, frac);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x3, y3);
+    ctx.stroke();
+
+    // Glowing golden-white energy fracture core
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 4.2 * Math.max(0.4, frac);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x3, y3);
+    ctx.stroke();
+  }
+
+  // Fractured multi-panel comic shards blasting outward on Beat 2 & Beat 3
+  if (sh.beat >= 2) {
+    const flyT = Math.max(0, sh.elapsed - 0.18);
+    for (const s of sh.shards || []) {
+      const dist = s.spd * flyT;
+      const sx = Math.cos(s.ang) * dist;
+      const sy = Math.sin(s.ang) * dist + 140 * flyT * flyT;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(s.rot + s.vrot * flyT);
+      ctx.fillStyle = s.color;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-s.w * 0.5, -s.h * 0.45);
+      ctx.lineTo(s.w * 0.52, -s.h * 0.25);
+      ctx.lineTo(s.w * 0.32, s.h * 0.52);
+      ctx.lineTo(-s.w * 0.48, s.h * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+}
+
+/* =========================================================================
    WAVE 5 (#8): LIVE 60 FPS ATTRACT-MODE MENU BACKDROP (MAPLE STREET PARADE)
    ========================================================================= */
 const ATTRACT_SAGA_BG = {
@@ -13488,6 +14320,7 @@ function loop(ts) {
 export function initEngine(callbacks = {}) {
   uiCallbacks = { ...uiCallbacks, ...callbacks };
   audio.setMusicMode?.(engineState.settings.musicMode);
+  audio.setVoiceMode?.(engineState.settings.voiceMode);
   canvas = document.getElementById('game-canvas');
   ctx = canvas.getContext('2d');
   const handleViewportChange = () => {
@@ -13507,6 +14340,8 @@ export function initEngine(callbacks = {}) {
     const ultKey = engineState.settings.keybinds?.ultimate || 'KeyF';
     if (e.code === ultKey) {
       triggerUltimate();
+    } else if (e.code === 'KeyT') {
+      triggerRescueToss();
     }
   });
   resizeCanvas();
