@@ -9,6 +9,11 @@ const DEFAULT_ASSET_MANIFEST = {
   version: '1.2.0',
   heroSelect: 'assets/hero_select.jpg',
   heroes: 'assets/heroes.png',
+  core: {
+    heroes: 'assets/heroes.png',
+    heroSelect: 'assets/hero_select.jpg',
+    enemies_anim: 'assets/enemies_anim.png'
+  },
   comics: [
     'assets/comics/issue_1_first_contact.jpg',
     'assets/comics/issue_2_the_sky_breaks.jpg',
@@ -212,6 +217,7 @@ window.EMBEDDED_ASSETS = window.EMBEDDED_ASSETS || {};
 export const assets = {}; // key -> { img, slices: [canvas...], grid, dataUrl }
 export const heroSprites = {}; // heroId -> { sprite: canvas, portrait: dataUrl }
 export const heroAnimations = {}; // heroId -> { idle, run: [...], jump, land, attack, special }
+export const enemyAnimations = {}; // enemyId -> { idle, run: [f1, f2], shoot: f3 }
 export const heroCardArt = {}; // heroId -> dataUrl (comic full-body art for SELECT YOUR HERO cards)
 
 const inFlightLoads = new Map();
@@ -267,17 +273,38 @@ function buildSlotsFromManifest(manifest) {
     key: 'heroes',
     tab: 'Heroes',
     label: 'Family Heroes Master Sheet (6×4 Animated)',
-    path: typeof manifest.heroes === 'string' ? manifest.heroes : 'assets/heroes.png',
+    path:
+      typeof manifest.core?.heroes === 'string'
+        ? manifest.core.heroes
+        : typeof manifest.heroes === 'string'
+        ? manifest.heroes
+        : 'assets/heroes.png',
     type: 'hero_master_grid',
     boot: true
   });
 
-  if (manifest.heroSelect) {
+  // Ground Adversaries: master 4x5 transparent comic sprite sheet (auto-loads on boot!)
+  slots.push({
+    key: 'enemies_anim',
+    tab: 'Heroes',
+    label: 'Ground Adversaries Master Sheet (5×4 Animated)',
+    path:
+      typeof manifest.core?.enemies_anim === 'string'
+        ? manifest.core.enemies_anim
+        : typeof manifest.enemies_anim === 'string'
+        ? manifest.enemies_anim
+        : 'assets/enemies_anim.png',
+    type: 'enemy_anim_grid',
+    boot: true
+  });
+
+  const heroSelectPath = manifest.core?.heroSelect || manifest.heroSelect;
+  if (heroSelectPath) {
     slots.push({
       key: 'hero_select',
       tab: 'Heroes',
       label: 'Select Your Hero! Comic Menu Art',
-      path: manifest.heroSelect,
+      path: heroSelectPath,
       type: 'hero_select',
       boot: true
     });
@@ -1194,6 +1221,89 @@ function processHeroMasterGrid(img) {
   return { cleanCanvas: c, slices: allSlices };
 }
 
+function processEnemyAnimGrid(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+
+  // If uploaded replacement has an opaque near-white background, border flood-fill it first
+  let hasAlphaBorder = false;
+  for (let x = 0; x < w; x += 4) {
+    if (d[x * 4 + 3] < 20 || d[((h - 1) * w + x) * 4 + 3] < 20) {
+      hasAlphaBorder = true;
+      break;
+    }
+  }
+  if (!hasAlphaBorder) {
+    const { cleanCanvas } = processSpriteSheet(img);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(cleanCanvas, 0, 0);
+  }
+
+  const cleanData = ctx.getImageData(0, 0, w, h).data;
+  const enemyOrder = ['alien_green', 'alien_violet', 'aegis_bot', 'spider_mech', 'rift_brute'];
+  const cellW = w / 4;
+  const cellH = h / 5;
+  const allSlices = [];
+
+  enemyOrder.forEach((enemyId, row) => {
+    const frames = [];
+    for (let col = 0; col < 4; col++) {
+      const x0 = Math.floor(col * cellW);
+      const y0 = Math.floor(row * cellH);
+      const x1 = Math.min(w, Math.ceil((col + 1) * cellW));
+      const y1 = Math.min(h, Math.ceil((row + 1) * cellH));
+
+      let minX = x1;
+      let minY = y1;
+      let maxX = x0;
+      let maxY = y0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          if (cleanData[(y * w + x) * 4 + 3] > 28) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX > minX + 6 && maxY > minY + 6) {
+        const tw = maxX - minX + 1;
+        const th = maxY - minY + 1;
+        const fc = document.createElement('canvas');
+        fc.width = tw;
+        fc.height = th;
+        fc.getContext('2d').drawImage(c, minX, minY, tw, th, 0, 0, tw, th);
+        frames.push(fc);
+        allSlices.push(fc);
+      } else {
+        frames.push(null);
+      }
+    }
+
+    const idle = frames[0] || frames[1];
+    const run1 = frames[1] || idle;
+    const run2 = frames[2] || run1;
+    const shoot = frames[3] || idle;
+    if (idle) {
+      enemyAnimations[enemyId] = {
+        idle,
+        run: [run1, run2],
+        shoot
+      };
+    }
+  });
+
+  return { cleanCanvas: c, slices: allSlices };
+}
+
 function processCodySpriteSheet(img) {
   const sheetBg = sampleSheetBgColor(img);
   const idle = cutTransparentFrame(img, CODY_SPRITE_FRAMES.idle, sheetBg, 44);
@@ -1325,6 +1435,38 @@ export function getHeroAnimFrame(heroId, state) {
   return anim.idle;
 }
 
+export function getGroundEnemyAnimFrame(saga, spriteIdx = 0, state = {}) {
+  const st = state || {};
+  if (st.isBoulder) return null;
+
+  const idx = Number.isFinite(spriteIdx) ? Math.abs(Math.trunc(spriteIdx)) : 0;
+  let enemyId = null;
+  if (saga === 1 || saga === 2) {
+    enemyId = idx % 2 === 0 ? 'alien_green' : 'alien_violet';
+  } else if (saga === 3) {
+    enemyId = idx % 2 === 1 ? 'spider_mech' : 'aegis_bot';
+  } else if (saga === 4) {
+    enemyId = 'rift_brute';
+  } else {
+    return null;
+  }
+
+  const anim = enemyAnimations[enemyId];
+  if (!anim) return null;
+
+  if ((st.recoil || 0) > 0.25 || st.charging) {
+    return anim.shoot || anim.idle || null;
+  }
+  if (st.airborne || Math.abs(st.speed || 0) > 22) {
+    const runFrames = anim.run;
+    if (runFrames && runFrames.length > 0) {
+      const frameIdx = Math.floor(Math.abs(st.walkPhase || 0) / Math.PI) % runFrames.length;
+      return runFrames[frameIdx] || anim.idle || null;
+    }
+  }
+  return anim.idle || null;
+}
+
 export function getHeroSprite(heroId, heroIdx) {
   // Manual override combined heroes.png takes precedence if explicitly uploaded
   const manualHeroes = assets.heroes;
@@ -1397,6 +1539,9 @@ export function registerAsset(key, img, dataUrl = null, isManualOverride = false
   } else if (slot && slot.type === 'hero_master_grid') {
     const { cleanCanvas, slices } = processHeroMasterGrid(img);
     assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'enemy_anim_grid') {
+    const { cleanCanvas, slices } = processEnemyAnimGrid(img);
+    assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'hero_anim_cody') {
     const slices = processCodySpriteSheet(img);
     assets[key] = { img, slices, grid: [], dataUrl };
@@ -1467,7 +1612,7 @@ export function warmUpSagaGPU(sagaId) {
   const prefix = `saga${sagaId}_`;
 
   Object.keys(assets).forEach(k => {
-    if (k.startsWith(prefix) || k === 'heroes') {
+    if (k.startsWith(prefix) || k === 'heroes' || k === 'enemies_anim') {
       const entry = assets[k];
       if (entry.img) octx.drawImage(entry.img, 0, 0, 256, 144);
       entry.slices.forEach(s => octx.drawImage(s, 0, 0, 64, 64));
@@ -1576,6 +1721,7 @@ export function routeBulkFilename(name, relativePath = '') {
   if (n.includes('issue_3') || n.includes('comic_3')) return 'comic_3';
   if (n.includes('issue_4') || n.includes('comic_4')) return 'comic_4';
   if (n.includes('issue_5') || n.includes('comic_5') || n.includes('epilogue')) return 'comic_5';
+  if (n.includes('enemies_anim')) return 'enemies_anim';
   if (n.includes('hero')) return 'heroes';
   if (n.includes('cody')) return 'char_cody';
   if (n.includes('shep_brigitte_megan')) return 'char_shep_brigitte_megan';

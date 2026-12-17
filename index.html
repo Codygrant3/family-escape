@@ -192,7 +192,7 @@
   <div id="pause-overlay" class="overlay hidden">
     <div class="card" style="max-width:440px;text-align:center;">
       <h2 style="margin-bottom:6px;">GAME PAUSED</h2>
-      <p id="pause-track-info" style="color:#38bdf8;font-size:12px;font-weight:700;margin-bottom:14px;">♪ MIDI Sequencer Active (Low-Pass Filter)</p>
+      <p id="pause-track-info" style="color:#38bdf8;font-size:12px;font-weight:700;margin-bottom:14px;">♪ Studio OST Active (Low-Pass Filter)</p>
       <div class="row" style="justify-content:center;flex-direction:column;">
         <button class="btn btn-primary" id="btn-resume" style="width:100%;">▶ Resume Mission</button>
         <button class="btn" id="btn-restart-lv" style="width:100%;">🔄 Restart Current Level</button>
@@ -290,6 +290,17 @@
             <input type="range" id="set-sfx" min="0" max="100" step="5" />
             <span class="setting-value" id="set-sfx-val">90%</span>
           </label>
+          <!-- Soundtrack Mode: Studio OST (Lyria) vs Retro Chiptune -->
+          <div class="setting-row setting-block" id="setting-music-mode-row" data-nav-type="music-mode">
+            <div class="setting-block-head">
+              <span class="setting-label">🎼 Soundtrack Mode</span>
+              <span class="setting-value" id="set-music-mode-label">🎧 Studio OST</span>
+            </div>
+            <div class="music-mode-pills" id="music-mode-pills" role="radiogroup" aria-label="Soundtrack Mode">
+              <button type="button" class="music-mode-pill active" id="btn-music-ost" data-mode="ost" aria-pressed="true">🎧 Studio OST (Lyria)</button>
+              <button type="button" class="music-mode-pill" id="btn-music-chiptune" data-mode="chiptune" aria-pressed="false">🕹️ Retro Chiptune</button>
+            </div>
+          </div>
           <label class="setting-row toggle-row">
             <span class="setting-label">📳 Screen Shake</span>
             <input type="checkbox" id="set-shake" />

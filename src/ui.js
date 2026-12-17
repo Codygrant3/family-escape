@@ -37,7 +37,7 @@ import {
   loadCustomLevels,
   deleteCustomLevel
 } from './levels.js';
-import { MINI_BOSS_DEFS, RESCUE_NPCS } from './config.js';
+import { MINI_BOSS_DEFS, RESCUE_NPCS, OST_TRACKS } from './config.js';
 import { renderOverworldMap } from './worldmap.js';
 import { initSandboxEditor } from './sandbox.js';
 import { audio } from './audio.js';
@@ -133,6 +133,8 @@ const KEYBIND_ACTIONS = [
 ];
 
 const DIFFICULTY_ORDER = ['kid', 'family', 'heroic', 'nightmare'];
+const MENU_DIRECT_LAUNCH_SELECTOR =
+  '#btn-start-game, #btn-continue-game, #btn-boss-rush, #btn-endless, #btn-open-comics, .mission-tile, .wm-node, #btn-sandbox-test';
 
 let activeAssetTab = 'Comics';
 let cachedSave = loadProgress();
@@ -145,6 +147,8 @@ let activeJournalSaga = 1;
 let sandboxController = null;
 let lastCustomLevelDef = null;
 let missionsViewMode = 'road';
+let menuThemeStartedThisVisit = false;
+let pauseTrackRefreshTimer = null;
 
 function escHtml(str) {
   return String(str ?? '')
@@ -1215,11 +1219,95 @@ function closeMissionsModal() {
 }
 
 /* =========================================================================
+   PAUSE "NOW PLAYING" STATUS & MAIN MENU THEME UNLOCK
+   ========================================================================= */
+function updatePauseTrackInfo() {
+  const infoEl = document.getElementById('pause-track-info');
+  if (!infoEl) return;
+
+  const info = typeof audio.getNowPlayingInfo === 'function' ? audio.getNowPlayingInfo() : null;
+  const fallbackMode = cachedSave?.settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost';
+  const mode = info?.mode || fallbackMode;
+
+  if (mode === 'chiptune') {
+    infoEl.textContent = '♪ Retro MIDI Sequencer (Low-Pass Filter)';
+    return;
+  }
+
+  const trackKey = info?.trackKey || audio.currentTrackKey || null;
+  const trackTitle = info?.title || (trackKey && OST_TRACKS[trackKey]?.title) || '';
+  const isFallbackMidiOnly = Boolean(
+    info &&
+    !info.isStudioPlaying &&
+    audio.timer &&
+    !(audio.loadingPromises && audio.loadingPromises.size > 0)
+  );
+
+  if (info?.isStudioPlaying) {
+    infoEl.textContent = `♪ ${trackTitle || 'Studio Soundtrack'} • Studio OST (Low-Pass Filter)`;
+  } else if (isFallbackMidiOnly) {
+    infoEl.textContent = trackTitle
+      ? `♪ ${trackTitle} • Retro MIDI Fallback (Low-Pass Filter)`
+      : '♪ Retro MIDI Sequencer (Low-Pass Filter)';
+  } else if (trackTitle) {
+    infoEl.textContent = `♪ ${trackTitle} • Studio OST (Low-Pass Filter)`;
+  } else {
+    infoEl.textContent = '♪ Retro MIDI Sequencer (Low-Pass Filter)';
+  }
+}
+
+function schedulePauseTrackRefresh() {
+  updatePauseTrackInfo();
+  clearTimeout(pauseTrackRefreshTimer);
+  pauseTrackRefreshTimer = setTimeout(() => {
+    if (engineState.gameState === 'paused') {
+      updatePauseTrackInfo();
+    }
+  }, 360);
+}
+
+function isDirectMenuLaunchTarget(target) {
+  const el = target && typeof target.closest === 'function' ? target.closest(MENU_DIRECT_LAUNCH_SELECTOR) : null;
+  if (!el) return false;
+  if (el.disabled || el.classList.contains('locked')) return false;
+  return true;
+}
+
+function tryUnlockMenuTheme(e = null) {
+  if (engineState.gameState !== 'menu') return;
+  if (menuThemeStartedThisVisit) return;
+  if (audio.muted) return;
+
+  // Never interrupt if the user clicked a mission/mode/comic launch button immediately
+  if (e && e.target && isDirectMenuLaunchTarget(e.target)) {
+    return;
+  }
+  // Never interrupt if the user pressed Enter to immediately launch the mission
+  if (e && e.type === 'keydown' && e.code === 'Enter' && !isAnyModalOpen()) {
+    const tag = (e.target?.tagName || '').toLowerCase();
+    if (tag !== 'select' && tag !== 'input' && tag !== 'button') {
+      return;
+    }
+  }
+
+  if (audio.playing && audio.currentTrackKey === 'menu_theme') {
+    menuThemeStartedThisVisit = true;
+    return;
+  }
+
+  menuThemeStartedThisVisit = true;
+  audio.init?.();
+  audio.setPaused?.(false);
+  audio.playTrackKey?.('menu_theme', { crossfadeSec: 0.8 });
+}
+
+/* =========================================================================
    SETTINGS (Difficulty #11, Audio, Checkpoints #8, 2P Co-Op #2, Keybinds #20)
    ========================================================================= */
 function applySettings(settings, fullSave = null) {
   audio.setMusicVolume(settings.musicVolume);
   audio.setSfxVolume(settings.sfxVolume);
+  audio.setMusicMode?.(settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost');
   setEngineSettings(settings);
   if (typeof applySavedUpgradesAndSettings === 'function') {
     applySavedUpgradesAndSettings(fullSave || cachedSave);
@@ -1332,6 +1420,22 @@ function syncSettingsUI() {
   if (mv) mv.textContent = `${Math.round(s.musicVolume * 100)}%`;
   if (sv) sv.textContent = `${Math.round(s.sfxVolume * 100)}%`;
 
+  const musicMode = s.musicMode === 'chiptune' ? 'chiptune' : 'ost';
+  const ostBtn = document.getElementById('btn-music-ost');
+  const chipBtn = document.getElementById('btn-music-chiptune');
+  const modeLabel = document.getElementById('set-music-mode-label');
+  if (ostBtn) {
+    ostBtn.classList.toggle('active', musicMode === 'ost');
+    ostBtn.setAttribute('aria-pressed', musicMode === 'ost' ? 'true' : 'false');
+  }
+  if (chipBtn) {
+    chipBtn.classList.toggle('active', musicMode === 'chiptune');
+    chipBtn.setAttribute('aria-pressed', musicMode === 'chiptune' ? 'true' : 'false');
+  }
+  if (modeLabel) {
+    modeLabel.textContent = musicMode === 'chiptune' ? '🕹️ Retro Chiptune' : '🎧 Studio OST';
+  }
+
   renderDifficultyPills(s.difficulty || 'family');
   renderP2HeroDropdown(s.p2HeroId || 'shep');
   renderKeybindsUI(save);
@@ -1344,6 +1448,9 @@ function updateSetting(patch) {
   syncSettingsUI();
   updateDynamicInputPrompts();
   updateSaveUI();
+  if (engineState.gameState === 'paused' || Object.prototype.hasOwnProperty.call(patch || {}, 'musicMode')) {
+    schedulePauseTrackRefresh();
+  }
   const missionsEl = document.getElementById('missions-overlay');
   if (missionsEl && !missionsEl.classList.contains('hidden')) {
     renderMissionsModal();
@@ -1351,11 +1458,25 @@ function updateSetting(patch) {
   return next.settings;
 }
 
+function applySettingsFocus() {
+  const rows = Array.from(
+    document.querySelectorAll('#settings-overlay .setting-row:not(.keybind-block), #settings-overlay #btn-reset-save:not(.hidden)')
+  );
+  clearGamepadFocus('#settings-overlay');
+  if (!rows.length) return;
+  settingsFocusIdx = ((settingsFocusIdx % rows.length) + rows.length) % rows.length;
+  const el = rows[settingsFocusIdx];
+  el.classList.add('gp-focus');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 function openSettings() {
   rebindingAction = null;
   syncSettingsUI();
   const el = document.getElementById('settings-overlay');
   if (el) el.classList.remove('hidden');
+  settingsFocusIdx = 0;
+  if (activeInputDevice === 'xbox') applySettingsFocus();
   audio.sfx('page');
 }
 
@@ -1363,7 +1484,12 @@ function closeSettings() {
   rebindingAction = null;
   const el = document.getElementById('settings-overlay');
   if (el) el.classList.add('hidden');
+  clearGamepadFocus('#settings-overlay');
   if (engineState.gameState === 'menu') buildMenuUI();
+  else if (engineState.gameState === 'paused') {
+    schedulePauseTrackRefresh();
+    applyPauseFocus();
+  }
 }
 
 function bindSettingsUI() {
@@ -1374,6 +1500,23 @@ function bindSettingsUI() {
     sfx.addEventListener('input', () => updateSetting({ sfxVolume: Number(sfx.value) / 100 }));
     sfx.addEventListener('change', () => audio.sfx('heal'));
   }
+
+  const bindMusicModeBtn = id => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.mode === 'chiptune' ? 'chiptune' : 'ost';
+      audio.init?.();
+      updateSetting({ musicMode: mode });
+      if (audio.musicMode !== mode) {
+        audio.setMusicMode?.(mode);
+        schedulePauseTrackRefresh();
+      }
+      audio.sfx('page');
+    });
+  };
+  bindMusicModeBtn('btn-music-ost');
+  bindMusicModeBtn('btn-music-chiptune');
 
   const bindToggle = (id, key) => {
     const el = document.getElementById(id);
@@ -2690,7 +2833,19 @@ function bindUI() {
   document.getElementById('btn-mute').addEventListener('click', e => {
     const m = audio.toggleMute();
     e.target.textContent = m ? '🔇 Muted' : '🔊 Music';
+    if (engineState.gameState === 'paused') updatePauseTrackInfo();
   });
+
+  // Keep Pause "Now Playing" status live whenever #pause-overlay opens
+  const pauseOverlayEl = document.getElementById('pause-overlay');
+  if (pauseOverlayEl && typeof MutationObserver !== 'undefined') {
+    const pauseObserver = new MutationObserver(() => {
+      if (!pauseOverlayEl.classList.contains('hidden')) {
+        schedulePauseTrackRefresh();
+      }
+    });
+    pauseObserver.observe(pauseOverlayEl, { attributes: true, attributeFilter: ['class'] });
+  }
 
   // Keyboard Controls (supports Custom Keybinds #20, Ultimate #3 & 2P Co-Op #2)
   window.addEventListener('keydown', e => {
@@ -3036,6 +3191,11 @@ function bindUI() {
 
   document.getElementById('t-swap')?.addEventListener('click', () => swapHero(1));
   document.getElementById('t-ult')?.addEventListener('click', () => triggerUltimate());
+
+  // Smooth Main Menu Theme autoplay unlock on first user interaction
+  window.addEventListener('pointerdown', tryUnlockMenuTheme, { passive: true });
+  window.addEventListener('click', tryUnlockMenuTheme, { passive: true });
+  window.addEventListener('keydown', tryUnlockMenuTheme);
 }
 
 /* =========================================================================
@@ -3123,7 +3283,9 @@ window.__FAMILY_ESCAPE__ = {
   HERO_MASTERY_XP,
   HERO_PASSIVES,
   getHeroMastery,
-  handleHeroLevelUp
+  handleHeroLevelUp,
+  OST_TRACKS,
+  updatePauseTrackInfo
 };
 
 /* =========================================================================
@@ -3152,6 +3314,7 @@ function applyPauseFocus() {
 function resetPauseFocus() {
   pauseFocusIdx = 0;
   applyPauseFocus();
+  schedulePauseTrackRefresh();
 }
 
 function stepPauseFocus(dir) {
@@ -3287,10 +3450,7 @@ function stepModalNav(dx, dy) {
     if (!rows.length) return;
     if (dy !== 0) {
       settingsFocusIdx = ((settingsFocusIdx + dy) % rows.length + rows.length) % rows.length;
-      clearGamepadFocus('#settings-overlay');
-      const el = rows[settingsFocusIdx];
-      el.classList.add('gp-focus');
-      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      applySettingsFocus();
       audio.sfx('page');
     } else if (dx !== 0) {
       const row = rows[Math.max(0, Math.min(rows.length - 1, settingsFocusIdx))];
@@ -3299,6 +3459,18 @@ function stepModalNav(dx, dy) {
         const idx = Math.max(0, DIFFICULTY_ORDER.indexOf(curDiff));
         const nextDiff = DIFFICULTY_ORDER[(idx + dx + DIFFICULTY_ORDER.length) % DIFFICULTY_ORDER.length];
         updateSetting({ difficulty: nextDiff });
+        audio.sfx('page');
+        return;
+      }
+      if (row?.dataset?.navType === 'music-mode') {
+        const curMode = cachedSave.settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost';
+        const nextMode = curMode === 'ost' ? 'chiptune' : 'ost';
+        audio.init?.();
+        updateSetting({ musicMode: nextMode });
+        if (audio.musicMode !== nextMode) {
+          audio.setMusicMode?.(nextMode);
+          schedulePauseTrackRefresh();
+        }
         audio.sfx('page');
         return;
       }
@@ -3406,7 +3578,7 @@ function activateModalFocus() {
     );
     const row = rows[Math.max(0, Math.min(rows.length - 1, settingsFocusIdx))];
     if (!row) return;
-    if (row.dataset?.navType === 'difficulty') {
+    if (row.dataset?.navType === 'difficulty' || row.dataset?.navType === 'music-mode') {
       stepModalNav(1, 0);
       return;
     }
@@ -3425,6 +3597,9 @@ function activateModalFocus() {
    ========================================================================= */
 const bootSave = refreshCachedSave();
 applySettings(bootSave.settings, bootSave);
+if (bootSave.settings?.musicMode !== 'chiptune') {
+  audio.preloadTrackKey?.('menu_theme');
+}
 applyInputDeviceUI(typeof getLastInputDevice === 'function' ? getLastInputDevice() : 'keyboard');
 bindUI();
 initPWA();
@@ -3526,7 +3701,10 @@ initEngine({
     const pill = document.getElementById('comic-preload-status');
     if (pill) pill.textContent = msg;
   },
-  onReturnToMenu: buildMenuUI,
+  onReturnToMenu: () => {
+    menuThemeStartedThisVisit = false;
+    buildMenuUI();
+  },
   onLevelComplete: summary => openScorecard(summary, false),
   onGameOver: summary => openScorecard(summary, true),
   onAchievementUnlocked: ach => showAchievementToast(ach, false),

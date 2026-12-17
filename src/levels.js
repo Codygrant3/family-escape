@@ -15,7 +15,8 @@ import {
   MINI_BOSS_DEFS,
   RESCUE_NPCS,
   HERO_MASTERY_XP,
-  HERO_PASSIVES
+  HERO_PASSIVES,
+  OST_TRACKS
 } from './config.js';
 
 // Canonical data lives in ./config.js — re-exported for consumers & backwards compatibility
@@ -36,7 +37,8 @@ export {
   MINI_BOSS_DEFS,
   RESCUE_NPCS,
   HERO_MASTERY_XP,
-  HERO_PASSIVES
+  HERO_PASSIVES,
+  OST_TRACKS
 };
 
 export function getHeroById(id) {
@@ -1603,6 +1605,7 @@ const VALID_EX_BOSS_KEYS = new Set([...EX_SAGA_BOSS_KEYS, 'boss_rush']);
 export const DEFAULT_SETTINGS = {
   musicVolume: 0.8,
   sfxVolume: 0.9,
+  musicMode: 'ost',
   screenShake: true,
   haptics: true,
   unlockAll: false,
@@ -1750,6 +1753,7 @@ function cleanSettings(raw) {
   if (raw && typeof raw === 'object') {
     if (Number.isFinite(Number(raw.musicVolume))) s.musicVolume = Math.max(0, Math.min(1, Number(raw.musicVolume)));
     if (Number.isFinite(Number(raw.sfxVolume))) s.sfxVolume = Math.max(0, Math.min(1, Number(raw.sfxVolume)));
+    s.musicMode = raw.musicMode === 'chiptune' ? 'chiptune' : 'ost';
     if (typeof raw.screenShake === 'boolean') s.screenShake = raw.screenShake;
     if (typeof raw.haptics === 'boolean') s.haptics = raw.haptics;
     if (typeof raw.unlockAll === 'boolean') s.unlockAll = raw.unlockAll;

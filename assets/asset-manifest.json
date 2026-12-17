@@ -3,6 +3,11 @@
   "version": "1.2.0",
   "heroSelect": "assets/hero_select.jpg",
   "heroes": "assets/heroes.png",
+  "core": {
+    "heroes": "assets/heroes.png",
+    "heroSelect": "assets/hero_select.jpg",
+    "enemies_anim": "assets/enemies_anim.png"
+  },
   "comics": [
     "assets/comics/issue_1_first_contact.jpg",
     "assets/comics/issue_2_the_sky_breaks.jpg",

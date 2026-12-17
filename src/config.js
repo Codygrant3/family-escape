@@ -1068,3 +1068,89 @@ export const HERO_PASSIVES = {
     lv5Bonus: '+70px secret magnet radius & +15% pickup score'
   }
 };
+
+/* =========================================================================
+   10-TRACK STUDIO OST MANIFEST (Google Lyria 4 / Lyria 3.5 / Lyria 3 Clip)
+   ========================================================================= */
+export const OST_TRACKS = {
+  menu_theme: {
+    id: 'menu_theme',
+    title: 'Maple Street Heroes (Main Theme)',
+    src: './assets/audio/menu_theme.mp3',
+    sagaFallback: 1,
+    loop: true,
+    bpm: 120
+  },
+  saga1_suburbs: {
+    id: 'saga1_suburbs',
+    title: 'Twilight Over Maple Street',
+    src: './assets/audio/saga1_suburbs.mp3',
+    sagaFallback: 1,
+    loop: true,
+    bpm: 122
+  },
+  saga2_disaster: {
+    id: 'saga2_disaster',
+    title: 'The Sky Breaks (Cataclysm)',
+    src: './assets/audio/saga2_disaster.mp3',
+    sagaFallback: 2,
+    loop: true,
+    bpm: 132
+  },
+  saga2_chase: {
+    id: 'saga2_chase',
+    title: 'Outrun the Ash & Wave',
+    src: './assets/audio/saga2_chase.mp3',
+    sagaFallback: 2,
+    loop: true,
+    bpm: 146
+  },
+  saga3_cyber: {
+    id: 'saga3_cyber',
+    title: 'AEGIS Neon Mainframe',
+    src: './assets/audio/saga3_cyber.mp3',
+    sagaFallback: 3,
+    loop: true,
+    bpm: 138
+  },
+  saga4_rift: {
+    id: 'saga4_rift',
+    title: 'Into the Abyssal Rift',
+    src: './assets/audio/saga4_rift.mp3',
+    sagaFallback: 4,
+    loop: true,
+    bpm: 144
+  },
+  boss_phase1: {
+    id: 'boss_phase1',
+    title: 'Showdown! (Boss Phase 1)',
+    src: './assets/audio/boss_phase1.mp3',
+    sagaFallback: 3,
+    loop: true,
+    bpm: 140
+  },
+  boss_phase2: {
+    id: 'boss_phase2',
+    title: 'Enraged Overdrive! (Boss Phase 2)',
+    src: './assets/audio/boss_phase2.mp3',
+    sagaFallback: 4,
+    loop: true,
+    bpm: 140
+  },
+  bonus_warp: {
+    id: 'bonus_warp',
+    title: 'Zero-G Golden Bone Rush',
+    src: './assets/audio/bonus_warp.mp3',
+    sagaFallback: 1,
+    loop: true,
+    bpm: 132
+  },
+  victory_dawn: {
+    id: 'victory_dawn',
+    title: 'Dawn on Maple Street (Victory)',
+    src: './assets/audio/victory_dawn.mp3',
+    sagaFallback: 1,
+    loop: true,
+    bpm: 108
+  }
+};

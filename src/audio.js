@@ -1,5 +1,38 @@
 import { SAGAS } from './levels.js';
-import { VOICE_PROFILES } from './config.js';
+import { VOICE_PROFILES, OST_TRACKS } from './config.js';
+
+const MIDI_MUSIC_GAIN_SCALE = 0.3;
+const OST_MUSIC_GAIN_SCALE = 0.62;
+const SAGA_DEFAULT_TRACKS = {
+  1: 'saga1_suburbs',
+  2: 'saga2_disaster',
+  3: 'saga3_cyber',
+  4: 'saga4_rift'
+};
+
+function sagaDefaultTrack(sagaId = 1) {
+  return SAGA_DEFAULT_TRACKS[Number(sagaId)] || 'saga1_suburbs';
+}
+
+function buildEqualPowerCurve(fromGain, toGain, isFadeIn, steps = 24) {
+  const count = Math.max(2, steps);
+  const curve = new Float32Array(count);
+  const start = Math.max(0.001, fromGain);
+  const end = Math.max(0.001, toGain);
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    if (isFadeIn) {
+      const w = Math.sin(t * Math.PI * 0.5);
+      curve[i] = Math.max(0.001, start + (end - start) * w);
+    } else {
+      const w = Math.cos(t * Math.PI * 0.5);
+      curve[i] = Math.max(0.001, end + (start - end) * w);
+    }
+  }
+  curve[0] = start;
+  curve[count - 1] = end;
+  return curve;
+}
 
 /* Dramatic minor/diminished 4-bar boss chord progressions per Saga (1–4) */
 const BOSS_CHORDS = {
@@ -10,7 +43,7 @@ const BOSS_CHORDS = {
 };
 
 /* =========================================================================
-   4-BAR CHORD-LOCKED MIDI LOOKAHEAD SEQUENCER & WEB AUDIO SFX
+   HYBRID STUDIO OST + 4-BAR CHORD-LOCKED MIDI SEQUENCER & WEB AUDIO SFX
    ========================================================================= */
 export class MidiAudioEngine {
   constructor() {
@@ -28,20 +61,347 @@ export class MidiAudioEngine {
     this.nextNoteTime = 0;
     this.timer = null;
     this.sagaId = 1;
-    this.overdrive = false;
+    this._overdrive = false;
     this.danger = false;
     this.tension = false;
     this.bossMode = false;
     this.bossPhase = 1;
     this.soundscape = null;
+
+    // Hybrid Studio OST state
+    this.musicMode = 'ost'; // 'ost' | 'chiptune'
+    this.currentTrackKey = null;
+    this.lastStageTrackKey = null;
+    this._preBossSagaId = null;
+    this.bufferCache = new Map(); // trackKey -> AudioBuffer
+    this._rawBufferCache = new Map(); // trackKey -> ArrayBuffer (preloaded before init())
+    this.loadingPromises = new Map(); // trackKey -> Promise<AudioBuffer|null>
+    this.activeOstSource = null;
+    this.activeOstGain = null;
+    this.activeOstStartCtxTime = 0;
+    this.activeOstStartOffset = 0;
+    this.activeOstTrackKey = null;
+    this.ostRequestId = 0;
+    this._fadingOstEntries = new Set();
+    this._midiFallbackTimer = null;
+  }
+
+  get overdrive() {
+    return this._overdrive;
+  }
+
+  set overdrive(val) {
+    const next = Boolean(val);
+    const changed = next !== this._overdrive;
+    this._overdrive = next;
+    if (changed) {
+      this._applyOstPlaybackRate();
+    }
+  }
+
+  setDynamicState(opts = {}) {
+    if (!opts || typeof opts !== 'object') return;
+    if (Object.prototype.hasOwnProperty.call(opts, 'overdrive')) {
+      this.overdrive = Boolean(opts.overdrive);
+    }
+    if (Object.prototype.hasOwnProperty.call(opts, 'danger')) {
+      this.danger = Boolean(opts.danger);
+    }
+    if (Object.prototype.hasOwnProperty.call(opts, 'tension')) {
+      this.tension = Boolean(opts.tension);
+    }
+  }
+
+  _applyOstPlaybackRate() {
+    if (!this.activeOstSource || !this.ctx || !this.activeOstSource.playbackRate) return;
+    const now = this.ctx.currentTime;
+    const targetRate = this._overdrive ? 1.045 : 1.0;
+    try {
+      this.activeOstSource.playbackRate.setTargetAtTime(targetRate, now, 0.25);
+    } catch (_) {
+      this.activeOstSource.playbackRate.value = targetRate;
+    }
+  }
+
+  _isStudioGainActive() {
+    return this.musicMode === 'ost' && Boolean(this.activeOstSource);
+  }
+
+  _getTargetMusicGain() {
+    if (this.muted) return 0;
+    const scale = this._isStudioGainActive() ? OST_MUSIC_GAIN_SCALE : MIDI_MUSIC_GAIN_SCALE;
+    return scale * this.musicVolume;
+  }
+
+  _syncMusicGain(timeConstant = 0.05) {
+    if (!this.musicGain || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const target = this._getTargetMusicGain();
+    try {
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setTargetAtTime(target, now, Math.max(0.01, timeConstant));
+    } catch (_) {
+      this.musicGain.gain.value = target;
+    }
+  }
+
+  _resolveTrackUrl(src) {
+    try {
+      const base =
+        typeof document !== 'undefined' && document.baseURI
+          ? document.baseURI
+          : (typeof window !== 'undefined' && window.location?.href) || 'http://localhost/';
+      return new URL(src, base).href;
+    } catch (_) {
+      return src;
+    }
+  }
+
+  _decodeAudioBuffer(arrayBuffer) {
+    if (!this.ctx || typeof this.ctx.decodeAudioData !== 'function') {
+      return Promise.resolve(null);
+    }
+    return new Promise(resolve => {
+      let settled = false;
+      const finish = buf => {
+        if (settled) return;
+        settled = true;
+        resolve(buf || null);
+      };
+      try {
+        const maybePromise = this.ctx.decodeAudioData(
+          arrayBuffer,
+          buf => finish(buf),
+          () => finish(null)
+        );
+        if (maybePromise && typeof maybePromise.then === 'function') {
+          maybePromise.then(finish, () => finish(null));
+        }
+      } catch (_) {
+        finish(null);
+      }
+    });
+  }
+
+  _estimateCurrentGain(gainNode) {
+    if (!gainNode?.gain) return 1.0;
+    const meta = gainNode._fadeMeta;
+    if (meta && this.ctx) {
+      const t = Math.max(0, Math.min(1, (this.ctx.currentTime - meta.startTime) / Math.max(0.001, meta.duration)));
+      const w = meta.isFadeIn ? Math.sin(t * Math.PI * 0.5) : Math.cos(t * Math.PI * 0.5);
+      const val = meta.isFadeIn
+        ? meta.from + (meta.to - meta.from) * w
+        : meta.to + (meta.from - meta.to) * w;
+      return Math.max(0.001, Math.min(1, val));
+    }
+    const raw = Number(gainNode.gain.value);
+    return Number.isFinite(raw) ? Math.max(0.001, Math.min(1, raw)) : 1.0;
+  }
+
+  _scheduleGainCurve(gainNode, fromGain, toGain, isFadeIn, startTime, duration) {
+    const param = gainNode.gain;
+    const start = Math.max(0.001, fromGain);
+    const end = Math.max(0.001, toGain);
+    const dur = Math.max(0, Number(duration) || 0);
+    gainNode._fadeMeta = { from: start, to: end, startTime, duration: Math.max(0.001, dur), isFadeIn };
+
+    if (dur <= 0.015) {
+      try {
+        param.cancelScheduledValues(startTime);
+        param.setValueAtTime(end, startTime);
+      } catch (_) {
+        param.value = end;
+      }
+      return;
+    }
+
+    if (typeof param.setValueCurveAtTime === 'function') {
+      try {
+        const curve = buildEqualPowerCurve(start, end, isFadeIn, 24);
+        param.cancelScheduledValues(startTime);
+        param.setValueCurveAtTime(curve, startTime, dur);
+        return;
+      } catch (_) {
+        // Fallback to exponential ramp below
+      }
+    }
+
+    try {
+      param.cancelScheduledValues(startTime);
+      param.setValueAtTime(start, startTime);
+      param.exponentialRampToValueAtTime(end, startTime + dur);
+    } catch (_) {
+      param.value = end;
+    }
+  }
+
+  _clearMidiFallbackTimer() {
+    if (this._midiFallbackTimer) {
+      clearTimeout(this._midiFallbackTimer);
+      this._midiFallbackTimer = null;
+    }
+  }
+
+  _startMidiScheduler() {
+    if (!this.ctx) return;
+    this.playing = true;
+    if (this.timer) return;
+    this.step = 0;
+    this.nextNoteTime = this.ctx.currentTime + 0.05;
+    this.timer = setInterval(() => this.scheduler(), 25);
+    if (typeof this.timer?.unref === 'function') this.timer.unref();
+  }
+
+  _stopMidiScheduler() {
+    this._clearMidiFallbackTimer();
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  _fadeOutOstSource(source, gainNode, fadeSec = 0.45) {
+    if (!source) return;
+    const ctx = this.ctx;
+    const dur = Math.max(0, Number(fadeSec) || 0);
+    const entry = { source, gainNode, timeoutId: null };
+    this._fadingOstEntries.add(entry);
+
+    const finalize = () => {
+      if (entry.timeoutId) {
+        clearTimeout(entry.timeoutId);
+        entry.timeoutId = null;
+      }
+      this._fadingOstEntries.delete(entry);
+      try {
+        source.stop();
+      } catch (_) {}
+      try {
+        source.disconnect();
+      } catch (_) {}
+      try {
+        gainNode?.disconnect();
+      } catch (_) {}
+    };
+
+    if (!ctx || !gainNode || dur <= 0.015) {
+      finalize();
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const curVal = this._estimateCurrentGain(gainNode);
+    this._scheduleGainCurve(gainNode, curVal, 0.001, false, now, dur);
+
+    try {
+      source.stop(now + dur + 0.04);
+    } catch (_) {
+      try {
+        source.stop();
+      } catch (__) {}
+    }
+
+    entry.timeoutId = setTimeout(finalize, Math.round((dur + 0.08) * 1000));
+    if (typeof entry.timeoutId?.unref === 'function') entry.timeoutId.unref();
+  }
+
+  _stopActiveOst(fadeSec = 0.25) {
+    const src = this.activeOstSource;
+    const gain = this.activeOstGain;
+    this.activeOstSource = null;
+    this.activeOstGain = null;
+    this.activeOstTrackKey = null;
+    this.activeOstStartCtxTime = 0;
+    this.activeOstStartOffset = 0;
+    if (src) {
+      this._fadeOutOstSource(src, gain, fadeSec);
+    }
+  }
+
+  _startStudioBuffer(trackKey, buffer, { crossfadeSec = 1.0, syncTime = false } = {}) {
+    if (!this.ctx || !this.musicGain || !buffer) return false;
+    // Stop procedural MIDI immediately so Studio OST & MIDI never clash
+    this._stopMidiScheduler();
+
+    const now = this.ctx.currentTime;
+    const dur = Math.max(0, Number(crossfadeSec) || 0);
+    const meta = OST_TRACKS[trackKey] || {};
+    const prevSource = this.activeOstSource;
+    const prevGain = this.activeOstGain;
+
+    let startOffset = 0;
+    if (
+      syncTime &&
+      prevSource &&
+      Number.isFinite(buffer.duration) &&
+      buffer.duration > 0
+    ) {
+      const elapsed = Math.max(0, now - this.activeOstStartCtxTime);
+      startOffset = (((this.activeOstStartOffset + elapsed) % buffer.duration) + buffer.duration) % buffer.duration;
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = meta.loop !== false;
+    if (src.playbackRate) {
+      const rate = this._overdrive ? 1.045 : 1.0;
+      try {
+        src.playbackRate.setValueAtTime(rate, now);
+      } catch (_) {
+        src.playbackRate.value = rate;
+      }
+    }
+
+    const gainNode = this.ctx.createGain();
+    this._scheduleGainCurve(gainNode, 0.001, 1.0, true, now, dur);
+
+    src.connect(gainNode);
+    gainNode.connect(this.musicGain);
+
+    src.onended = () => {
+      if (this.activeOstSource === src) {
+        this.activeOstSource = null;
+        this.activeOstGain = null;
+        this.activeOstTrackKey = null;
+      }
+    };
+
+    src.start(now, startOffset);
+
+    this.activeOstSource = src;
+    this.activeOstGain = gainNode;
+    this.activeOstStartCtxTime = now;
+    this.activeOstStartOffset = startOffset;
+    this.activeOstTrackKey = trackKey;
+    this.currentTrackKey = trackKey;
+    this.playing = true;
+
+    // Boost musicGain cleanly to Studio OST level (0.62 * musicVolume)
+    this._syncMusicGain(0.08);
+
+    // Equal-power fade out of the previous Studio OST source
+    if (prevSource && prevSource !== src) {
+      this._fadeOutOstSource(prevSource, prevGain, dur > 0.015 ? dur : 0.05);
+    }
+
+    return true;
   }
 
   init() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.ctx.state === 'suspended') {
+        try {
+          const p = this.ctx.resume();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
       return;
     }
-    const AC = window.AudioContext || window.webkitAudioContext;
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const AC =
+      (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) ||
+      g?.AudioContext ||
+      g?.webkitAudioContext;
     if (!AC) return;
     this.ctx = new AC();
     const comp = this.ctx.createDynamicsCompressor();
@@ -53,24 +413,210 @@ export class MidiAudioEngine {
 
     this.filter = this.ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
-    this.filter.frequency.value = 14000;
+    this.filter.frequency.value = this.paused ? 420 : 14000;
     this.filter.connect(this.master);
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.muted ? 0 : 0.3 * this.musicVolume;
+    this.musicGain.gain.value = this._getTargetMusicGain();
     this.musicGain.connect(this.filter);
 
     // Dedicated SFX bus (bypasses the pause low-pass so menus stay crisp)
     this.sfxGain = this.ctx.createGain();
     this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
     this.sfxGain.connect(this.master);
+
+    // Decode any tracks that were pre-fetched before AudioContext existed
+    if (this._rawBufferCache.size > 0) {
+      for (const trackKey of [...this._rawBufferCache.keys()]) {
+        this.preloadTrackKey(trackKey).catch(() => null);
+      }
+    }
+  }
+
+  async preloadTrackKey(trackKey) {
+    const meta = OST_TRACKS[trackKey];
+    if (!meta || !meta.src) return null;
+    if (this.bufferCache.has(trackKey)) {
+      return this.bufferCache.get(trackKey);
+    }
+    if (this.loadingPromises.has(trackKey)) {
+      const existing = await this.loadingPromises.get(trackKey);
+      if (existing) return existing;
+      if (this.bufferCache.has(trackKey)) return this.bufferCache.get(trackKey);
+      if (!this.ctx || !this._rawBufferCache.has(trackKey)) return null;
+    }
+
+    const task = (async () => {
+      try {
+        let raw = this._rawBufferCache.get(trackKey) || null;
+        if (!raw) {
+          if (typeof fetch !== 'function') return null;
+          const url = this._resolveTrackUrl(meta.src);
+          const res = await fetch(url);
+          if (!res || !res.ok) return null;
+          raw = await res.arrayBuffer();
+          if (!raw || raw.byteLength === 0) return null;
+          this._rawBufferCache.set(trackKey, raw);
+        }
+        if (!this.ctx) {
+          return null;
+        }
+        const copy = typeof raw.slice === 'function' ? raw.slice(0) : raw;
+        const decoded = await this._decodeAudioBuffer(copy);
+        this._rawBufferCache.delete(trackKey);
+        if (decoded) {
+          this.bufferCache.set(trackKey, decoded);
+          return decoded;
+        }
+        return null;
+      } catch (_) {
+        return null;
+      } finally {
+        this.loadingPromises.delete(trackKey);
+      }
+    })();
+
+    this.loadingPromises.set(trackKey, task);
+    return task;
+  }
+
+  setMusicMode(mode) {
+    const nextMode = mode === 'chiptune' ? 'chiptune' : 'ost';
+    const prevMode = this.musicMode;
+    this.musicMode = nextMode;
+
+    if (!this.playing) {
+      if (nextMode === 'chiptune' && this.activeOstSource) {
+        this._stopActiveOst(0.45);
+      }
+      this._syncMusicGain(0.05);
+      return this.musicMode;
+    }
+
+    if (nextMode === 'chiptune') {
+      this.ostRequestId++;
+      this._clearMidiFallbackTimer();
+      if (this.activeOstSource) {
+        this._stopActiveOst(0.45);
+      }
+      if (this.bossMode && this._preBossSagaId) {
+        this.sagaId = this._preBossSagaId;
+      }
+      this.init();
+      this._startMidiScheduler();
+      this._syncMusicGain(0.08);
+      return this.musicMode;
+    }
+
+    // Switching to Studio OST while playing
+    const targetKey = this.currentTrackKey || sagaDefaultTrack(this.sagaId);
+    if (prevMode !== 'ost' || !this.activeOstSource || this.activeOstTrackKey !== targetKey) {
+      this.playTrackKey(targetKey, { crossfadeSec: 0.65, syncTime: false });
+    }
+    return this.musicMode;
+  }
+
+  playTrackKey(trackKey, { crossfadeSec = 1.0, syncTime = false } = {}) {
+    const resolvedKey = OST_TRACKS[trackKey] ? trackKey : sagaDefaultTrack(this.sagaId);
+    const meta = OST_TRACKS[resolvedKey];
+
+    this.currentTrackKey = resolvedKey;
+    if (resolvedKey !== 'boss_phase1' && resolvedKey !== 'boss_phase2') {
+      this.lastStageTrackKey = resolvedKey;
+      this._preBossSagaId = null;
+    }
+    this.sagaId = meta?.sagaFallback || this.sagaId;
+    this.bossMode = resolvedKey === 'boss_phase1' || resolvedKey === 'boss_phase2';
+    this.bossPhase = resolvedKey === 'boss_phase2' ? 2 : 1;
+
+    this.init();
+    if (!this.ctx) return Promise.resolve(false);
+
+    if (this.musicMode === 'chiptune') {
+      this.ostRequestId++;
+      this._clearMidiFallbackTimer();
+      if (this.activeOstSource) {
+        this._stopActiveOst(Math.min(0.45, Math.max(0.15, Number(crossfadeSec) || 0.45)));
+      }
+      this._startMidiScheduler();
+      this._syncMusicGain(0.06);
+      return Promise.resolve(false);
+    }
+
+    // Studio OST mode
+    if (this.activeOstSource && this.activeOstTrackKey === resolvedKey && this.playing) {
+      this._stopMidiScheduler();
+      this._syncMusicGain(0.06);
+      this._applyOstPlaybackRate();
+      return Promise.resolve(true);
+    }
+
+    const reqId = ++this.ostRequestId;
+    this.playing = true;
+    this._clearMidiFallbackTimer();
+
+    // Synchronous fast path if buffer is already decoded & cached
+    const cached = this.bufferCache.get(resolvedKey);
+    if (cached) {
+      return Promise.resolve(this._startStudioBuffer(resolvedKey, cached, { crossfadeSec, syncTime }));
+    }
+
+    // If no Studio OST is playing yet and AudioContext is unlocked, softly cover with MIDI only if load takes a beat
+    if (!this.activeOstSource && this.ctx.state === 'running') {
+      this._midiFallbackTimer = setTimeout(() => {
+        this._midiFallbackTimer = null;
+        if (
+          reqId === this.ostRequestId &&
+          this.playing &&
+          this.musicMode === 'ost' &&
+          !this.activeOstSource &&
+          this.ctx?.state === 'running'
+        ) {
+          this._startMidiScheduler();
+          this._syncMusicGain(0.06);
+        }
+      }, 280);
+      if (typeof this._midiFallbackTimer?.unref === 'function') {
+        this._midiFallbackTimer.unref();
+      }
+    }
+
+    return this.preloadTrackKey(resolvedKey).then(buffer => {
+      if (reqId !== this.ostRequestId) return false;
+      this._clearMidiFallbackTimer();
+      if (!this.playing || this.musicMode !== 'ost') return false;
+
+      if (buffer) {
+        return this._startStudioBuffer(resolvedKey, buffer, { crossfadeSec, syncTime });
+      }
+
+      // Graceful fallback to procedural MIDI when offline / 404 / decode failure
+      if (this.activeOstSource) {
+        this._stopActiveOst(Math.min(0.45, Math.max(0.15, Number(crossfadeSec) || 0.45)));
+      }
+      this._startMidiScheduler();
+      this._syncMusicGain(0.06);
+      return false;
+    });
+  }
+
+  getNowPlayingInfo() {
+    const trackKey = this.activeOstTrackKey || this.currentTrackKey || null;
+    const meta = trackKey ? OST_TRACKS[trackKey] : null;
+    const saga = SAGAS[this.sagaId - 1] || SAGAS[0];
+    const isStudioPlaying = Boolean(this.activeOstSource && this.musicMode === 'ost');
+    const title = meta?.title || (this.bossMode ? `${saga.title} Boss` : saga.title);
+    return {
+      trackKey,
+      title,
+      mode: this.musicMode,
+      isStudioPlaying
+    };
   }
 
   setMusicVolume(v) {
     this.musicVolume = Math.max(0, Math.min(1, Number(v) || 0));
-    if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(this.muted ? 0 : 0.3 * this.musicVolume, this.ctx.currentTime, 0.05);
-    }
+    this._syncMusicGain(0.05);
   }
 
   setSfxVolume(v) {
@@ -85,18 +631,16 @@ export class MidiAudioEngine {
   }
 
   setPaused(isPaused) {
-    this.paused = isPaused;
+    this.paused = Boolean(isPaused);
     if (!this.ctx || !this.filter) return;
     const now = this.ctx.currentTime;
     this.filter.frequency.cancelScheduledValues(now);
-    this.filter.frequency.setTargetAtTime(isPaused ? 420 : 14000, now, 0.08);
+    this.filter.frequency.setTargetAtTime(this.paused ? 420 : 14000, now, 0.08);
   }
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(this.muted ? 0 : 0.3 * this.musicVolume, this.ctx.currentTime, 0.05);
-    }
+    this._syncMusicGain(0.05);
     if (this.sfxGain && this.ctx) {
       this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.03);
     }
@@ -104,42 +648,133 @@ export class MidiAudioEngine {
   }
 
   setBossMusicMode(active, phase = 1) {
-    this.bossMode = Boolean(active);
-    this.bossPhase = this.bossMode ? Math.max(1, Number(phase) || 1) : 1;
+    const nextActive = Boolean(active);
+    const nextPhase = nextActive ? Math.max(1, Number(phase) || 1) : 1;
+    const wasBoss =
+      this.bossMode ||
+      this.activeOstTrackKey === 'boss_phase1' ||
+      this.activeOstTrackKey === 'boss_phase2';
+    const prevPhase = this.bossPhase;
+
+    if (!nextActive) {
+      this.bossMode = false;
+      this.bossPhase = 1;
+      if (wasBoss) {
+        const restoreKey = this.lastStageTrackKey || sagaDefaultTrack(this._preBossSagaId || this.sagaId);
+        const onBossTrack = this.currentTrackKey === 'boss_phase1' || this.currentTrackKey === 'boss_phase2';
+        if (this.musicMode === 'ost' && this.playing && onBossTrack) {
+          this.playTrackKey(restoreKey, { crossfadeSec: 0.85, syncTime: false });
+        } else if (onBossTrack) {
+          this.currentTrackKey = restoreKey;
+          if (this._preBossSagaId) {
+            this.sagaId = this._preBossSagaId;
+            this._preBossSagaId = null;
+          }
+        }
+      }
+      return;
+    }
+
+    if (!wasBoss) {
+      if (this.currentTrackKey && this.currentTrackKey !== 'boss_phase1' && this.currentTrackKey !== 'boss_phase2') {
+        this.lastStageTrackKey = this.currentTrackKey;
+      } else if (!this.lastStageTrackKey) {
+        this.lastStageTrackKey = sagaDefaultTrack(this.sagaId);
+      }
+      this._preBossSagaId = this.sagaId;
+    }
+
+    const targetTrack = nextPhase >= 2 ? 'boss_phase2' : 'boss_phase1';
+    if (this.musicMode === 'chiptune') {
+      this.bossMode = true;
+      this.bossPhase = nextPhase;
+      this.currentTrackKey = targetTrack;
+      return;
+    }
+
+    if (wasBoss && prevPhase === nextPhase && this.activeOstTrackKey === targetTrack && this.playing) {
+      this.bossMode = true;
+      this.bossPhase = nextPhase;
+      return;
+    }
+
+    const syncTime =
+      nextPhase >= 2 &&
+      (this.activeOstTrackKey === 'boss_phase1' || this.currentTrackKey === 'boss_phase1');
+    this.playTrackKey(targetTrack, { crossfadeSec: syncTime ? 0.65 : 0.85, syncTime });
   }
 
   setTrack(sagaId = 1) {
-    this.sagaId = sagaId;
+    const resolvedSaga = Math.max(1, Math.min(4, Number(sagaId) || 1));
+    const trackKey = sagaDefaultTrack(resolvedSaga);
+    this.sagaId = resolvedSaga;
     this.bossMode = false;
     this.bossPhase = 1;
+    this.lastStageTrackKey = trackKey;
+    this._preBossSagaId = null;
+    this.currentTrackKey = trackKey;
+    if (this.playing && this.musicMode === 'ost') {
+      this.playTrackKey(trackKey, { crossfadeSec: 0.9, syncTime: false });
+    }
   }
 
   stopMusic() {
+    this.ostRequestId++;
     this.playing = false;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
+    this._stopMidiScheduler();
+    for (const entry of [...this._fadingOstEntries]) {
+      if (entry.timeoutId) {
+        clearTimeout(entry.timeoutId);
+        entry.timeoutId = null;
+      }
+      this._fadingOstEntries.delete(entry);
+      try {
+        entry.source.stop();
+      } catch (_) {}
+      try {
+        entry.source.disconnect();
+      } catch (_) {}
+      try {
+        entry.gainNode?.disconnect();
+      } catch (_) {}
     }
+    this._stopActiveOst(0.15);
     this.step = 0;
     this.bossMode = false;
     this.bossPhase = 1;
+    this._preBossSagaId = null;
     this.stopComicSoundscape();
   }
 
   startMusic(sagaId = 1) {
-    this.init();
-    this.sagaId = sagaId;
+    const resolvedSaga = Math.max(1, Math.min(4, Number(sagaId) || 1));
+    const trackKey = sagaDefaultTrack(resolvedSaga);
+    this.sagaId = resolvedSaga;
     this.bossMode = false;
     this.bossPhase = 1;
-    if (!this.ctx || this.playing) return;
-    this.playing = true;
-    this.step = 0;
-    this.nextNoteTime = this.ctx.currentTime + 0.05;
-    this.timer = setInterval(() => this.scheduler(), 25);
+    this.lastStageTrackKey = trackKey;
+    this._preBossSagaId = null;
+    if (this.musicMode === 'ost') {
+      this.playTrackKey(trackKey, { crossfadeSec: 0.9, syncTime: false });
+      return;
+    }
+    this.currentTrackKey = trackKey;
+    this.init();
+    if (!this.ctx) return;
+    this._stopActiveOst(0.35);
+    this._startMidiScheduler();
+    this._syncMusicGain(0.05);
   }
 
   scheduler() {
     if (!this.playing || !this.ctx || this.muted) return;
+    if (this.musicMode === 'ost' && this.activeOstSource) {
+      this._stopMidiScheduler();
+      return;
+    }
+    if (this.nextNoteTime < this.ctx.currentTime - 0.25) {
+      this.nextNoteTime = this.ctx.currentTime + 0.05;
+    }
     while (this.nextNoteTime < this.ctx.currentTime + 0.12) {
       this.playStep(this.step, this.nextNoteTime);
       const saga = SAGAS[this.sagaId - 1] || SAGAS[0];

@@ -20,6 +20,20 @@ const ISSUE_SOUNDSCAPE_MAP = {
   comic_5: 'dawn'
 };
 
+const SAGA_OST_TRACKS = {
+  1: 'saga1_suburbs',
+  2: 'saga2_disaster',
+  3: 'saga3_cyber',
+  4: 'saga4_rift'
+};
+
+function preloadOstTrack(trackKey) {
+  if (!trackKey || typeof audio.preloadTrackKey !== 'function') return;
+  try {
+    Promise.resolve(audio.preloadTrackKey(trackKey)).catch(() => null);
+  } catch (_) {}
+}
+
 const BONUS_PANEL_SFX = {
   bonus_1: ['page', 'ufo', 'collect'],
   bonus_2: ['whoosh', 'bzzzt', 'swap'],
@@ -423,6 +437,21 @@ export function openComicIssue({
 
   // Start atmospheric comic reader soundscape for this issue / bonus comic
   audio.startComicSoundscape(resolveSoundscapeTheme(issue));
+
+  // Preload upcoming Saga Studio OST tracks (or softly play Epilogue sunrise theme on Issue #5)
+  const isEpilogueIssue = Boolean(issue.isEpilogue || comicState.comicKey === 'comic_5');
+  if (isEpilogueIssue) {
+    audio.setPaused?.(false);
+    audio.playTrackKey?.('victory_dawn', { crossfadeSec: 1.0 });
+  } else {
+    const sagaTrackKey = SAGA_OST_TRACKS[issue.sagaId] || 'saga1_suburbs';
+    preloadOstTrack(sagaTrackKey);
+    if (issue.sagaId === 2) {
+      preloadOstTrack('saga2_chase');
+    }
+    preloadOstTrack('boss_phase1');
+    preloadOstTrack('boss_phase2');
+  }
 
   syncPanelNarrativeUI();
 
