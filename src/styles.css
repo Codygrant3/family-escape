@@ -1347,6 +1347,7 @@ input[type="file"] {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
+  margin-top: 5px;
 }
 
 .roster-card {
@@ -1586,26 +1587,69 @@ input[type="file"] {
 
 .menu-footer kbd,
 .menu-key-legend kbd {
-  display: inline-block;
-  background: #f8fafc;
-  color: #090d16;
-  border: 2px solid #090d16;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+  color: #0f172a;
+  border: 1.5px solid #090d16;
   border-radius: 5px;
-  padding: 0 5px;
-  font-family: inherit;
-  font-size: 0.85em;
-  font-weight: 900;
-  margin: 0 1px;
-  box-shadow: 0 2px 0 #94a3b8;
+  padding: 1px 6px;
+  min-width: 18px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.2px;
+  text-shadow: none;
+  box-shadow: 0 2px 0 #64748b;
+  vertical-align: middle;
 }
 
 .menu-key-legend {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   font-weight: 800;
   color: #f8fafc;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   text-align: center;
-  text-shadow: 1.5px 1.5px 0 #090d16;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  background: rgba(5, 8, 17, 0.74);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 5px 14px;
+  max-width: 100%;
+}
+
+.legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  line-height: 1.4;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.legend-item + .legend-item::before {
+  content: '•';
+  color: rgba(148, 163, 184, 0.55);
+  margin-right: 4px;
+}
+
+.gamepad-legend .legend-item + .legend-item::before {
+  color: rgba(134, 239, 172, 0.45);
 }
 
 .menu-status-row {
@@ -6456,7 +6500,7 @@ body[data-input="touch"] .ult-key-hint {
 .style-rank-badge {
   --style-color: #94a3b8;
   position: absolute;
-  top: 56px;
+  top: 96px;
   right: 16px;
   z-index: 23;
   pointer-events: none;
@@ -6482,7 +6526,7 @@ body[data-input="touch"] .ult-key-hint {
 
 /* Guarantee zero overlap when #radio-banter appears while Style Rank badge is active */
 #hud-style-rank:not(.hidden) + #radio-banter {
-  top: 138px;
+  top: 178px;
 }
 
 .style-rank-badge.rank-pop {

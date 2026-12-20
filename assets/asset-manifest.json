@@ -9,6 +9,14 @@
     "enemies_anim": "assets/enemies_anim.png",
     "flyers_anim": "assets/flyers_anim.png"
   },
+  "heroCards": {
+    "cody": "assets/cards/cody.jpg",
+    "megan": "assets/cards/megan.jpg",
+    "shep": "assets/cards/shep.jpg",
+    "scooby": "assets/cards/scooby.jpg",
+    "brigitte": "assets/cards/brigitte.jpg",
+    "charlie": "assets/cards/charlie.jpg"
+  },
   "comics": [
     "assets/comics/issue_1_first_contact.jpg",
     "assets/comics/issue_2_the_sky_breaks.jpg",

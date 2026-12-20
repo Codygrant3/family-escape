@@ -15,6 +15,14 @@ const DEFAULT_ASSET_MANIFEST = {
     enemies_anim: 'assets/enemies_anim.png',
     flyers_anim: 'assets/flyers_anim.png'
   },
+  heroCards: {
+    cody: 'assets/cards/cody.jpg',
+    megan: 'assets/cards/megan.jpg',
+    shep: 'assets/cards/shep.jpg',
+    scooby: 'assets/cards/scooby.jpg',
+    brigitte: 'assets/cards/brigitte.jpg',
+    charlie: 'assets/cards/charlie.jpg'
+  },
   comics: [
     'assets/comics/issue_1_first_contact.jpg',
     'assets/comics/issue_2_the_sky_breaks.jpg',
@@ -213,6 +221,16 @@ const HERO_SELECT_CARD_CROPS = {
   charlie: { card: [850, 164, 126, 220], portrait: [890, 204, 82, 82] }
 };
 
+// Normalized square face portrait crops [xFrac, yFrac, wFrac] on HD 9:16 assets/cards/<hero>.jpg
+const HERO_HD_PORTRAIT_CROPS = {
+  cody: [0.2, 0.01, 0.62],
+  megan: [0.19, 0.02, 0.63],
+  shep: [0.19, 0.04, 0.63],
+  scooby: [0.25, 0.12, 0.65],
+  brigitte: [0.07, 0.22, 0.72],
+  charlie: [0.3, 0.17, 0.65]
+};
+
 // Runtime registries (can also be populated by Standalone Export)
 window.EMBEDDED_ASSETS = window.EMBEDDED_ASSETS || {};
 export const assets = {}; // key -> { img, slices: [canvas...], grid, dataUrl }
@@ -220,7 +238,8 @@ export const heroSprites = {}; // heroId -> { sprite: canvas, portrait: dataUrl 
 export const heroAnimations = {}; // heroId -> { idle, run: [...], jump, land, attack, special }
 export const enemyAnimations = {}; // enemyId -> { idle, run: [f1, f2], shoot: f3 }
 export const flyerAnimations = {}; // flyerId -> { idle, fly: [f1, f2], shoot: f3 }
-export const heroCardArt = {}; // heroId -> dataUrl (comic full-body art for SELECT YOUR HERO cards)
+export const heroCardArt = {}; // heroId -> URL/dataUrl (HD comic full-body art for SELECT YOUR HERO cards)
+const heroCardArtHd = {}; // heroId -> true once crisp assets/cards/<hero>.jpg has loaded
 
 const inFlightLoads = new Map();
 const updateListeners = new Set();
@@ -326,6 +345,22 @@ function buildSlotsFromManifest(manifest) {
       boot: true
     });
   }
+
+  const heroCardsMap = manifest.heroCards || DEFAULT_ASSET_MANIFEST.heroCards || {};
+  HEROES.forEach(h => {
+    const cardPath = heroCardsMap[h.id];
+    if (cardPath) {
+      slots.push({
+        key: `hero_card_${h.id}`,
+        tab: 'Heroes',
+        label: `${h.name} HD Comic Card`,
+        path: cardPath,
+        type: 'hero_card',
+        heroId: h.id,
+        boot: true
+      });
+    }
+  });
 
   // ART LOCK: photorealistic turnaround sheets are identity references ONLY.
   // They are never auto-loaded, never GPU-warmed, and never feed in-game sprites or UI portraits.
@@ -1444,6 +1479,31 @@ function processFamilySpriteSheet(img) {
   return allSlices;
 }
 
+function processHeroCardHd(heroId, img, srcUrl) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  heroCardArtHd[heroId] = true;
+  heroCardArt[heroId] = srcUrl || `assets/cards/${heroId}.jpg`;
+
+  // Crisp 224x224 high-DPI face portrait for Roster Dock, HUD Avatar, Speech Bubbles & Radio Banter
+  const [xf, yf, wf] = HERO_HD_PORTRAIT_CROPS[heroId] || [0.18, 0.04, 0.64];
+  const side = Math.min(iw, ih, Math.round(iw * wf));
+  const sx = Math.max(0, Math.min(iw - side, Math.round(iw * xf)));
+  const sy = Math.max(0, Math.min(ih - side, Math.round(ih * yf)));
+  const portCanvas = document.createElement('canvas');
+  portCanvas.width = 224;
+  portCanvas.height = 224;
+  const pctx = portCanvas.getContext('2d');
+  pctx.imageSmoothingEnabled = true;
+  pctx.imageSmoothingQuality = 'high';
+  pctx.drawImage(img, sx, sy, side, side, 0, 0, 224, 224);
+  heroSprites[heroId] = {
+    ...(heroSprites[heroId] || {}),
+    portrait: portCanvas.toDataURL('image/jpeg', 0.92)
+  };
+  return [portCanvas];
+}
+
 function processHeroSelectSheet(img) {
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
@@ -1452,7 +1512,10 @@ function processHeroSelectSheet(img) {
   const slices = [];
 
   Object.entries(HERO_SELECT_CARD_CROPS).forEach(([heroId, def]) => {
-    // Full-body comic card artwork (keeps warm cream comic look seamlessly blended in card!)
+    // Never overwrite crisp HD hero cards once loaded
+    if (heroCardArtHd[heroId]) return;
+
+    // Fallback comic card artwork (used only if HD assets/cards/<hero>.jpg is unavailable)
     const [cx, cy, cw, ch] = def.card;
     const cardCanvas = document.createElement('canvas');
     cardCanvas.width = Math.round(cw * scaleX);
@@ -1473,11 +1536,11 @@ function processHeroSelectSheet(img) {
     heroCardArt[heroId] = cardCanvas.toDataURL('image/jpeg', 0.9);
     slices.push(cardCanvas);
 
-    // Crisp hand-drawn comic face portrait for Speech Bubbles & Radio Banter!
+    // Fallback face portrait
     const [px, py, pw, ph] = def.portrait;
     const portCanvas = document.createElement('canvas');
-    portCanvas.width = 112;
-    portCanvas.height = 112;
+    portCanvas.width = 160;
+    portCanvas.height = 160;
     portCanvas
       .getContext('2d')
       .drawImage(
@@ -1488,12 +1551,12 @@ function processHeroSelectSheet(img) {
         Math.round(ph * scaleY),
         0,
         0,
-        112,
-        112
+        160,
+        160
       );
     heroSprites[heroId] = {
       ...(heroSprites[heroId] || {}),
-      portrait: portCanvas.toDataURL('image/jpeg', 0.9)
+      portrait: portCanvas.toDataURL('image/jpeg', 0.92)
     };
   });
 
@@ -1687,6 +1750,9 @@ export function registerAsset(key, img, dataUrl = null, isManualOverride = false
     assets[key] = { img, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'hero_anim_family') {
     const slices = processFamilySpriteSheet(img);
+    assets[key] = { img, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'hero_card') {
+    const slices = processHeroCardHd(slot.heroId, img, dataUrl || slot.path);
     assets[key] = { img, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'hero_select') {
     const slices = processHeroSelectSheet(img);

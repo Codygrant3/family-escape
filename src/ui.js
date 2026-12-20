@@ -234,14 +234,47 @@ function updateDynamicInputPrompts() {
   if (legendEl) {
     if (activeInputDevice === 'xbox') {
       legendEl.innerHTML =
-        `<span class="gamepad-legend">🎮 XBOX: <kbd>LS</kbd>/<kbd>D-PAD</kbd> HERO • <kbd>LB</kbd>/<kbd>RB</kbd> SAGA • <kbd>A</kbd> START • <kbd>Y</kbd> MISSIONS • <kbd>X</kbd> COMICS &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK (HOLD: CHARGE) • <kbd>B</kbd> SPECIAL • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
+        `<span class="legend-row gamepad-legend">` +
+        `<span class="legend-item">🎮 XBOX: <kbd>LS</kbd>/<kbd>D-PAD</kbd> HERO</span>` +
+        `<span class="legend-item"><kbd>LB</kbd>/<kbd>RB</kbd> SAGA</span>` +
+        `<span class="legend-item"><kbd>A</kbd> START</span>` +
+        `<span class="legend-item"><kbd>Y</kbd> MISSIONS</span>` +
+        `<span class="legend-item"><kbd>X</kbd> COMICS</span>` +
+        `</span>` +
+        `<span class="legend-row gamepad-legend">` +
+        `<span class="legend-item">IN-GAME: <kbd>A</kbd> JUMP</span>` +
+        `<span class="legend-item"><kbd>X</kbd> ATK (HOLD: CHARGE)</span>` +
+        `<span class="legend-item"><kbd>B</kbd> SPECIAL</span>` +
+        `<span class="legend-item"><kbd>Y</kbd> ULT</span>` +
+        `<span class="legend-item"><kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>` +
+        `</span>`;
     } else if (activeInputDevice === 'touch') {
       legendEl.innerHTML =
-        `📱 TOUCH: TAP HERO CARDS TO SELECT • IN-GAME: HOLD <kbd>⚔️</kbd> FOR CHARGED SHOT • <kbd>⇄</kbd> SWAP • <kbd>🔥</kbd> ULTIMATE`;
+        `<span class="legend-row">` +
+        `<span class="legend-item">📱 TOUCH: TAP HERO CARDS TO SELECT</span>` +
+        `<span class="legend-item">HOLD <kbd>⚔️</kbd> CHARGED SHOT</span>` +
+        `<span class="legend-item"><kbd>⇄</kbd> SWAP</span>` +
+        `<span class="legend-item"><kbd>🔥</kbd> ULTIMATE</span>` +
+        `</span>`;
     } else {
       legendEl.innerHTML =
-        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd>/<kbd>LMB</kbd> ATK (HOLD: CHARGE) • <kbd>${formatKeyCode(kb.special)}</kbd>/<kbd>RMB</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd>/<kbd>M3</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
-        `<span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK (HOLD: CHARGE) • <kbd>B</kbd> SPEC • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
+        `<span class="legend-row">` +
+        `<span class="legend-item"><kbd>←</kbd><kbd>→</kbd> HERO</span>` +
+        `<span class="legend-item"><kbd>ENTER</kbd> START</span>` +
+        `<span class="legend-item"><kbd>A</kbd><kbd>D</kbd> MOVE</span>` +
+        `<span class="legend-item"><kbd>${formatKeyCode(kb.jump)}</kbd> JUMP</span>` +
+        `<span class="legend-item"><kbd>${formatKeyCode(kb.attack)}</kbd>/<kbd>LMB</kbd> ATK (HOLD: CHARGE)</span>` +
+        `<span class="legend-item"><kbd>${formatKeyCode(kb.special)}</kbd>/<kbd>RMB</kbd> SPECIAL</span>` +
+        `<span class="legend-item"><kbd>${formatKeyCode(kb.ultimate)}</kbd>/<kbd>M3</kbd> ULT</span>` +
+        `<span class="legend-item"><kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP</span>` +
+        `</span>` +
+        `<span class="legend-row gamepad-legend">` +
+        `<span class="legend-item">🎮 XBOX: <kbd>A</kbd> JUMP</span>` +
+        `<span class="legend-item"><kbd>X</kbd> ATK (HOLD: CHARGE)</span>` +
+        `<span class="legend-item"><kbd>B</kbd> SPECIAL</span>` +
+        `<span class="legend-item"><kbd>Y</kbd> ULT</span>` +
+        `<span class="legend-item"><kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>` +
+        `</span>`;
     }
   }
 
@@ -2433,7 +2466,8 @@ function renderSpotlight(force = false) {
   const mastery = getHeroMastery(hero.id, save);
   const passive = mastery?.passive || HERO_PASSIVES[hero.id] || null;
 
-  const sig = `${hero.id}|${saga.id}|${hasLoadedHeroArt(hero.id)}|${Boolean(cardArt)}|${activeSkin?.id}|${getTotalStars(save)}|${save.highestLevel}|${Boolean(save.settings?.unlockAll)}|${ironHeartTier}|${mastery?.xp || 0}|${mastery?.level || 1}|${Boolean(mastery?.passiveUnlocked)}`;
+  const cardArtSig = cardArt ? (cardArt.startsWith('data:') ? `data:${cardArt.length}` : cardArt) : '';
+  const sig = `${hero.id}|${saga.id}|${hasLoadedHeroArt(hero.id)}|${cardArtSig}|${activeSkin?.id}|${getTotalStars(save)}|${save.highestLevel}|${Boolean(save.settings?.unlockAll)}|${ironHeartTier}|${mastery?.xp || 0}|${mastery?.level || 1}|${Boolean(mastery?.passiveUnlocked)}`;
   if (!force && sig === spotlightRenderedFor) return;
   spotlightRenderedFor = sig;
 
