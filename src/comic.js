@@ -245,35 +245,78 @@ function renderIssueSwitcher() {
 function updateComicControlsUI() {
   const issue = getActiveIssueData();
   const totalPanels = issue.panels.length;
+  const isLaunchStep = comicState.panelIdx >= totalPanels;
   const nextBtn = document.getElementById('btn-comic-panel');
   const prevBtn = document.getElementById('btn-comic-prev');
   const playBtn = document.getElementById('btn-comic-play');
   const dotsEl = document.getElementById('comic-panel-dots');
+  const launchOverlay = document.getElementById('comic-launch-overlay');
+  const launchKicker = document.getElementById('comic-launch-kicker');
+  const launchTitle = document.getElementById('comic-launch-title');
+  const launchHeroBtn = document.getElementById('btn-comic-launch-hero');
+  const launchHint = document.getElementById('comic-launch-hint');
 
   if (prevBtn) {
     prevBtn.disabled = comicState.panelIdx === 0;
   }
   if (nextBtn) {
-    const isLast = comicState.panelIdx >= totalPanels - 1;
-    nextBtn.textContent = isLast
-      ? `Overview ↺ (${comicState.panelIdx + 1}/${totalPanels})`
-      : `Next Panel ➔ (${comicState.panelIdx + 1}/${totalPanels})`;
-  }
-  if (playBtn) {
-    if (issue.isEpilogue) {
-      playBtn.disabled = false;
-      playBtn.textContent = '🏠 Main Menu';
-    } else if (!comicState.preloaded) {
-      playBtn.disabled = true;
-      playBtn.textContent = `⏳ Caching Saga ${issue.sagaId}...`;
+    if (isLaunchStep) {
+      nextBtn.textContent = `↺ Replay Panels`;
     } else {
-      playBtn.disabled = false;
-      playBtn.textContent = `▶ Launch Lv ${comicState.targetLevel}`;
+      nextBtn.textContent = `Next Panel ➔ (${comicState.panelIdx + 1}/${totalPanels})`;
     }
   }
+
+  let launchLabel = `▶ Launch Lv ${comicState.targetLevel}`;
+  let launchDisabled = false;
+  if (issue.isEpilogue) {
+    launchLabel = '🏠 Main Menu';
+    launchDisabled = false;
+  } else if (!comicState.preloaded) {
+    launchLabel = `⏳ Caching Saga ${issue.sagaId}...`;
+    launchDisabled = true;
+  }
+
+  if (playBtn) {
+    playBtn.disabled = launchDisabled;
+    playBtn.textContent = launchLabel;
+    playBtn.classList.toggle('btn-start-mission', isLaunchStep && !launchDisabled);
+  }
+
+  if (launchOverlay) {
+    launchOverlay.classList.toggle('hidden', !isLaunchStep);
+    if (isLaunchStep) {
+      if (launchKicker) {
+        launchKicker.textContent = issue.isBonus
+          ? '🦴 BONUS ISSUE COMPLETE'
+          : issue.isEpilogue
+            ? '🏆 EPILOGUE COMPLETE'
+            : `📖 ISSUE #${issue.issueNum ?? issue.id} COMPLETE`;
+      }
+      if (launchTitle) {
+        launchTitle.textContent = issue.isEpilogue
+          ? 'DAWN ON MAPLE STREET'
+          : `SAGA ${issue.sagaId} • LEVEL ${comicState.targetLevel}`;
+      }
+      if (launchHeroBtn) {
+        launchHeroBtn.disabled = launchDisabled;
+        launchHeroBtn.textContent = issue.isEpilogue
+          ? '🏠 RETURN TO MAIN MENU'
+          : launchDisabled
+            ? `⏳ CACHING SAGA ${issue.sagaId}...`
+            : `▶ LAUNCH LEVEL ${comicState.targetLevel}`;
+      }
+      if (launchHint) {
+        launchHint.innerHTML = issue.isEpilogue
+          ? 'Press <b>Enter</b> / <b>Space</b> / <b>A</b> for Main Menu &nbsp;•&nbsp; <b>◀ Prev</b> to revisit Panel 4'
+          : 'Press <b>Enter</b> / <b>Space</b> / <b>A</b> to launch &nbsp;•&nbsp; <b>◀ Prev</b> to revisit Panel 4';
+      }
+    }
+  }
+
   if (dotsEl) {
     dotsEl.innerHTML = issue.panels
-      .map((_, i) => `<span class="comic-dot ${i === comicState.panelIdx ? 'active' : ''}"></span>`)
+      .map((_, i) => `<span class="comic-dot ${isLaunchStep || i === comicState.panelIdx ? 'active' : ''}"></span>`)
       .join('');
   }
   renderIssueSwitcher();
@@ -283,11 +326,21 @@ function syncPanelNarrativeUI() {
   stopTypewriter();
   audio.stopVoiceClip?.();
   const issue = getActiveIssueData();
-  const panel = issue.panels[comicState.panelIdx] || issue.panels[0];
-
+  const totalPanels = issue.panels.length;
   const narratorEl = document.getElementById('comic-narrator-box');
   const sfxEl = document.getElementById('comic-sfx-burst');
   const bubblesEl = document.getElementById('comic-bubbles');
+
+  if (comicState.panelIdx >= totalPanels) {
+    if (narratorEl) narratorEl.classList.add('hidden');
+    if (sfxEl) sfxEl.classList.add('hidden');
+    if (bubblesEl) bubblesEl.innerHTML = '';
+    audio.sfx('heal');
+    updateComicControlsUI();
+    return;
+  }
+
+  const panel = issue.panels[comicState.panelIdx] || issue.panels[0];
 
   // Play panel-synced comic sound effect
   if (panel.sfxKind) {
@@ -546,9 +599,26 @@ export function openComicIssue({
 }
 
 export function advanceComicPanel() {
-  if (!comicState.active) return;
+  if (!comicState.active) return null;
   const issue = getActiveIssueData();
-  comicState.panelIdx = (comicState.panelIdx + 1) % issue.panels.length;
+  const totalPanels = issue.panels.length;
+  if (comicState.panelIdx >= totalPanels) {
+    return issue.isEpilogue || comicState.preloaded ? 'launch' : 'waiting';
+  }
+  comicState.panelIdx++;
+  syncPanelNarrativeUI();
+  return comicState.panelIdx >= totalPanels ? 'launch_prompt' : 'panel';
+}
+
+export function isComicOnLaunchStep() {
+  if (!comicState.active) return false;
+  const issue = getActiveIssueData();
+  return comicState.panelIdx >= issue.panels.length;
+}
+
+export function replayComicPanels() {
+  if (!comicState.active) return;
+  comicState.panelIdx = 0;
   syncPanelNarrativeUI();
 }
 
@@ -564,6 +634,7 @@ export function closeComicReader() {
   audio.stopVoiceClip?.();
   audio.stopComicSoundscape();
   comicState.active = false;
+  document.getElementById('comic-launch-overlay')?.classList.add('hidden');
   const comicEl = document.getElementById('comic-overlay');
   if (comicEl) comicEl.classList.add('hidden');
 }

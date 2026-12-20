@@ -919,7 +919,10 @@ export function openVictoryEpilogue() {
 }
 
 export function advanceComicPanel() {
-  comicAdvancePanel();
+  const step = comicAdvancePanel();
+  if (step === 'launch') {
+    launchFromComic();
+  }
 }
 
 export function prevComicPanel() {

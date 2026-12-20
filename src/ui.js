@@ -69,7 +69,16 @@ import {
   routeBulkFilename,
   exportStandaloneHtml
 } from './assets.js';
-import { COMIC_ISSUES, BONUS_COMICS, isBonusComicUnlocked, comicState, openComicIssue, showRadioBanter } from './comic.js';
+import {
+  COMIC_ISSUES,
+  BONUS_COMICS,
+  isBonusComicUnlocked,
+  comicState,
+  openComicIssue,
+  showRadioBanter,
+  isComicOnLaunchStep,
+  replayComicPanels
+} from './comic.js';
 import { initPhotoMode, openPhotoMode } from './photomode.js';
 import {
   gamepadState,
@@ -3006,8 +3015,15 @@ function bindUI() {
   }
 
   document.getElementById('btn-comic-prev')?.addEventListener('click', prevComicPanel);
-  document.getElementById('btn-comic-panel').addEventListener('click', advanceComicPanel);
+  document.getElementById('btn-comic-panel').addEventListener('click', () => {
+    if (isComicOnLaunchStep()) {
+      replayComicPanels();
+    } else {
+      advanceComicPanel();
+    }
+  });
   document.getElementById('btn-comic-play').addEventListener('click', launchFromComic);
+  document.getElementById('btn-comic-launch-hero')?.addEventListener('click', launchFromComic);
 
   document.getElementById('btn-open-assets').addEventListener('click', () => {
     updateAssetUI();
