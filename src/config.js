@@ -710,7 +710,7 @@ export const HERO_SKINS = {
 export const VOICE_PROFILES = {
   cody: { type: 'sawtooth', baseHz: 175, rangeHz: 45, dur: 0.055, isDog: false },
   megan: { type: 'triangle', baseHz: 340, rangeHz: 80, dur: 0.05, isDog: false },
-  shep: { type: 'sawtooth', baseHz: 148, rangeHz: 36, dur: 0.055, isDog: false },
+  shep: { type: 'sawtooth', baseHz: 215, rangeHz: 50, dur: 0.05, isDog: false },
   scooby: { type: 'sawtooth', baseHz: 155, rangeHz: 55, dur: 0.095, isDog: true, pitchDrop: 0.62 },
   brigitte: { type: 'triangle', baseHz: 520, rangeHz: 140, dur: 0.065, isDog: true, pitchDrop: 0.78 },
   charlie: { type: 'sawtooth', baseHz: 285, rangeHz: 95, dur: 0.075, isDog: true, pitchDrop: 0.7 },
