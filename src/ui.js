@@ -240,7 +240,7 @@ function updateDynamicInputPrompts() {
         `📱 TOUCH: TAP HERO CARDS TO SELECT • IN-GAME: HOLD <kbd>⚔️</kbd> FOR CHARGED SHOT • <kbd>⇄</kbd> SWAP • <kbd>🔥</kbd> ULTIMATE`;
     } else {
       legendEl.innerHTML =
-        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd>/<kbd>LMB</kbd> ATK (HOLD: CHARGE) • <kbd>${formatKeyCode(kb.special)}</kbd>/<kbd>RMB</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
+        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd>/<kbd>LMB</kbd> ATK (HOLD: CHARGE) • <kbd>${formatKeyCode(kb.special)}</kbd>/<kbd>RMB</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd>/<kbd>M3</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
         `<span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK (HOLD: CHARGE) • <kbd>B</kbd> SPEC • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
     }
   }
@@ -274,7 +274,7 @@ function updateDynamicInputPrompts() {
     } else if (activeInputDevice === 'touch') {
       spotTip.innerHTML = '⇄ Tap <b>⇄</b> to swap • ⚡ Hold <b>⚔️</b> for Charged Shot! • <b>🔥</b> Ultimate!';
     } else {
-      spotTip.innerHTML = `⇄ Swap: <b>${formatKeyCode(kb.swap)}</b>/<b>Tab</b>/<b>1–6</b> • ⚡ Hold <b>${formatKeyCode(kb.attack)}</b>/<b>LMB</b> for Charged Shot • <b>RMB</b> Special • <b>${formatKeyCode(kb.ultimate)}</b> Ultimate!`;
+      spotTip.innerHTML = `⇄ Swap: <b>${formatKeyCode(kb.swap)}</b>/<b>Tab</b>/<b>1–6</b> • ⚡ Hold <b>${formatKeyCode(kb.attack)}</b>/<b>LMB</b> for Charged Shot • <b>RMB</b> Special • <b>${formatKeyCode(kb.ultimate)}</b>/<b>M3</b> Ultimate!`;
     }
   }
 
@@ -3316,7 +3316,7 @@ function bindUI() {
     }
   });
 
-  // Mouse Gameplay Controls: Left Click = Attack (Hold: Charged Shot), Right Click = Secondary Attack / Special
+  // Mouse Gameplay Controls: Left Click = Attack (Hold: Charged Shot), Right Click = Secondary Attack / Special, Middle Click (Mouse 3) = Ultimate (F)
   const gameCanvas = document.getElementById('game-canvas');
   const gameWrap = document.getElementById('game-wrap') || gameCanvas;
   const isMouseGameplayActive = () =>
@@ -3334,7 +3334,7 @@ function bindUI() {
     gameCanvas.addEventListener('pointerdown', e => {
       if (e.pointerType === 'touch') return;
       if (!isMouseGameplayActive()) return;
-      if (e.button !== 0 && e.button !== 2) return;
+      if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
       e.preventDefault();
       setInputDevice('keyboard');
       if (
@@ -3348,6 +3348,8 @@ function bindUI() {
         mouseAtkHeld = true;
         keys.atk = true;
         startAttackHold();
+      } else if (e.button === 1) {
+        triggerUltimate();
       } else if (e.button === 2) {
         triggerSpecial();
       }
@@ -3355,6 +3357,16 @@ function bindUI() {
   }
 
   if (gameWrap) {
+    gameWrap.addEventListener('mousedown', e => {
+      if (e.button === 1 && isMouseGameplayActive()) {
+        e.preventDefault();
+      }
+    });
+    gameWrap.addEventListener('auxclick', e => {
+      if (e.button === 1 && isMouseGameplayActive()) {
+        e.preventDefault();
+      }
+    });
     gameWrap.addEventListener('contextmenu', e => {
       if (isMouseGameplayActive()) {
         e.preventDefault();
