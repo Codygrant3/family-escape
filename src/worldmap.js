@@ -5,7 +5,7 @@
    getHeroPortrait(), EX Boss crown badges, Elite Ambush icons, and a live
    bottom Route Preview Strip.
    ========================================================================= */
-import { HEROES, SAGAS, LEVEL_CONFIGS, MINI_BOSS_DEFS } from './config.js';
+import { HEROES, SAGAS, LEVEL_CONFIGS, MINI_BOSS_DEFS, STYLE_RANKS } from './config.js';
 import { isLevelUnlocked } from './levels.js';
 import { getHeroPortrait } from './assets.js';
 
@@ -372,6 +372,7 @@ export function renderOverworldMap(containerEl, { save = {}, selectedHeroId = 'c
   const levelScores = save.levelScores || {};
   const levelCollectibles = save.levelCollectibles || {};
   const levelRescues = save.levelRescues || {};
+  const levelBestStyle = save.levelBestStyle || {};
   const exBossClears = save.exBossClears || {};
   const exBossMode = Boolean(save.settings?.exBossMode);
 
@@ -462,8 +463,15 @@ export function renderOverworldMap(containerEl, { save = {}, selectedHeroId = 'c
           ? `<span class="wm-ex-crown is-challenge" title="EX Boss Mode Active!">🔥 EX</span>`
           : '';
 
+    const bestStyleId = levelBestStyle[cfg.lv] || levelBestStyle[String(cfg.lv)] || '';
+    const styleTier = bestStyleId ? STYLE_RANKS.find(r => r.id === bestStyleId) : null;
+    const styleBadge =
+      unlocked && styleTier
+        ? `<span class="wm-node-style tier-${escHtml(styleTier.id)}" style="--style-color:${styleTier.color};" title="Best Style Rank: ${escHtml(styleTier.id)} — ${escHtml(styleTier.label)}">${escHtml(styleTier.id)}</span>`
+        : '';
+
     const ariaLabel = unlocked
-      ? `Level ${cfg.lv}: ${cfg.name}, ${earned} of 3 stars${isBoss ? ', Boss stage' : ''}${eliteDef ? ', Elite ambush' : ''}${isExCleared ? ', EX cleared' : ''}`
+      ? `Level ${cfg.lv}: ${cfg.name}, ${earned} of 3 stars${styleTier ? `, Best Style ${styleTier.id}` : ''}${isBoss ? ', Boss stage' : ''}${eliteDef ? ', Elite ambush' : ''}${isExCleared ? ', EX cleared' : ''}`
       : `Level ${cfg.lv}: ${cfg.name}, Locked`;
 
     return `
@@ -477,6 +485,7 @@ export function renderOverworldMap(containerEl, { save = {}, selectedHeroId = 'c
       >
         ${topBadge}
         ${exBadge}
+        ${styleBadge}
         <span class="wm-node-core">
           ${unlocked ? `<span class="wm-node-num">${cfg.lv}</span>` : `<span class="wm-node-lock">🔒</span><span class="wm-node-num-lock">${cfg.lv}</span>`}
         </span>
@@ -545,10 +554,15 @@ export function renderOverworldMap(containerEl, { save = {}, selectedHeroId = 'c
     const rescues = Number(levelRescues[cfg.lv]) || 0;
     const eliteDef = MINI_BOSS_DEFS[cfg.lv] || null;
     const isExCleared = Boolean(exBossClears[String(cfg.lv)] || exBossClears[cfg.lv]);
+    const bestStyleId = levelBestStyle[cfg.lv] || levelBestStyle[String(cfg.lv)] || '';
+    const styleTier = bestStyleId ? STYLE_RANKS.find(r => r.id === bestStyleId) : null;
 
     const starsHtml = [1, 2, 3]
       .map(n => `<span class="${n <= earned ? 'wm-prev-star-lit' : 'wm-prev-star-dim'}">★</span>`)
       .join('');
+    const stylePreviewHtml = styleTier
+      ? `<span class="wm-prev-style tier-${escHtml(styleTier.id)}" style="--style-color:${styleTier.color};" title="Best Style Rank: ${escHtml(styleTier.label)}">⚡ ${escHtml(styleTier.id)}</span>`
+      : '';
 
     const tags = [];
     if (cfg.boss) {
@@ -579,6 +593,7 @@ export function renderOverworldMap(containerEl, { save = {}, selectedHeroId = 'c
       </div>
       <div class="wm-prev-right">
         <span class="wm-prev-stat wm-prev-stars" title="Stars earned">${starsHtml}</span>
+        ${stylePreviewHtml}
         <span class="wm-prev-stat">🏆 ${best > 0 ? best.toLocaleString() : '—'}</span>
         <span class="wm-prev-stat">🧑‍🤝‍🧑 ${rescues}</span>
         <span class="wm-prev-stat">🦴 ${bones}/3</span>

@@ -17,9 +17,26 @@ import {
   loadProgress,
   saveProgress,
   getTotalStars,
+  getCampaignStars,
   getSpentStars,
   getAvailableStars,
+  refundAllUpgrades,
   getTotalCollectibles,
+  getAvailableBones,
+  buyBoneCharm,
+  toggleBoneCharm,
+  getCampRescueBonuses,
+  syncBadgeUnlocks,
+  toggleEquipBadge,
+  getMenuNotificationCounts,
+  getDailyDispatchChallenge,
+  getPendingRivalries,
+  dismissRivalry,
+  getActiveMutators,
+  toggleMutator,
+  getMutatorScoreMult,
+  getBestiaryQuestStatus,
+  claimBestiaryQuest,
   getExBossClearCount,
   getHeroMastery,
   isSkinUnlocked,
@@ -37,7 +54,20 @@ import {
   loadCustomLevels,
   deleteCustomLevel
 } from './levels.js';
-import { MINI_BOSS_DEFS, RESCUE_NPCS, OST_TRACKS, STYLE_RANKS } from './config.js';
+import {
+  MINI_BOSS_DEFS,
+  RESCUE_NPCS,
+  OST_TRACKS,
+  STYLE_RANKS,
+  MASTERY_MILESTONES,
+  MUTATORS,
+  BONE_CHARMS,
+  COMIC_BADGES,
+  CAMP_RESCUE_TIERS,
+  BESTIARY_QUESTS,
+  ENDLESS_PERKS,
+  BOSS_RUSH_MEDALS
+} from './config.js';
 import { renderOverworldMap } from './worldmap.js';
 import { initSandboxEditor } from './sandbox.js';
 import { audio } from './audio.js';
@@ -129,6 +159,10 @@ import {
   startBossRush,
   startEndlessSurvival,
   startCustomLevel,
+  startDailyDispatch,
+  applyEndlessPerk,
+  triggerP2BubbleRescue,
+  getStageStreak,
   getHudSnapshot,
   applySavedUpgradesAndSettings
 } from './engine.js';
@@ -164,6 +198,10 @@ let currentScorecardSummary = null;
 let deferredInstallPrompt = null;
 let activeLeaderboardTab = 'campaign';
 let activeJournalSaga = 1;
+let activeUpgradeTab = 'stars';
+let activeEndlessPerkChoices = [];
+let endlessPerkFocusIdx = 0;
+let currentRivalryEntry = null;
 let sandboxController = null;
 let lastCustomLevelDef = null;
 let missionsViewMode = 'road';
@@ -539,13 +577,23 @@ function updateHUD() {
   if (heroLvEl) {
     const mastery = snap?.heroMastery || getHeroMastery(hero.id, cachedSave);
     if (mastery) {
-      heroLvEl.textContent = mastery.isMax ? '★ LV 5' : `LV ${mastery.level}`;
+      const maxLv = mastery.maxLevel || HERO_MASTERY_XP.length || 10;
+      heroLvEl.textContent = mastery.isMax ? `★ LV ${maxLv}` : `LV ${mastery.level}`;
       heroLvEl.classList.toggle('is-max', Boolean(mastery.isMax));
       heroLvEl.classList.toggle('passive-on', Boolean(mastery.passiveUnlocked));
       const p = mastery.passive || HERO_PASSIVES[hero.id];
       heroLvEl.title = p
-        ? `${hero.name} Mastery Lv ${mastery.level}/5 — ${p.icon} ${p.name} (${mastery.passiveUnlocked ? 'ACTIVE' : `Unlocks Lv ${p.unlockLv || 3}`})`
-        : `${hero.name} Mastery Lv ${mastery.level}/5`;
+        ? `${hero.name} Mastery Lv ${mastery.level}/${maxLv} — ${p.icon} ${p.name} (${mastery.passiveUnlocked ? 'ACTIVE' : 'Unlocks Lv 5'})`
+        : `${hero.name} Mastery Lv ${mastery.level}/${maxLv}`;
+    }
+  }
+  const shieldPip = document.getElementById('hud-shield-pip');
+  if (shieldPip) {
+    const shieldHits = Math.max(0, Number(snap?.activeShieldHits) || 0);
+    shieldPip.classList.toggle('hidden', shieldHits <= 0);
+    if (shieldHits > 0) {
+      shieldPip.textContent = shieldHits > 1 ? `🛡️×${shieldHits}` : '🛡️';
+      shieldPip.title = `Active Barrier Shield (${shieldHits} hit${shieldHits > 1 ? 's' : ''})`;
     }
   }
   if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, (hpVal / maxHpVal) * 100))}%`;
@@ -561,10 +609,18 @@ function updateHUD() {
   }
 
   if (stageEl) {
-    stageEl.textContent = snap?.stageText || `SAGA ${cfg.saga} • LV ${cfg.lv}/20`;
+    const baseText = snap?.stageText || `SAGA ${cfg.saga} • LV ${cfg.lv}/20`;
+    stageEl.textContent = snap?.dailyTitle ? `📅 ${baseText}` : baseText;
+    if (snap?.dailyTitle) stageEl.title = `Daily Dispatch: ${snap.dailyTitle}`;
+    else if (Array.isArray(snap?.activeMutators) && snap.activeMutators.length) {
+      stageEl.title = `Mutators: ${snap.activeMutators.join(', ')}`;
+    } else {
+      stageEl.title = '';
+    }
   }
   if (scoreEl) {
-    scoreEl.textContent = `SCORE ${snap ? snap.score : engineState.score}`;
+    const streakCount = Math.max(0, Number(snap?.streakCount ?? (typeof getStageStreak === 'function' ? getStageStreak() : 0)) || 0);
+    scoreEl.textContent = streakCount >= 2 ? `SCORE ${snap ? snap.score : engineState.score} • 🔥${streakCount}` : `SCORE ${snap ? snap.score : engineState.score}`;
   }
 
   // Hidden Collectibles Counter (#4)
@@ -578,7 +634,7 @@ function updateHUD() {
     }
   }
 
-  // 2P Co-Op HUD Pill (#2)
+  // 2P Co-Op HUD Pill (#2 + Wave 7 Bubble Rescue)
   if (p2Pill) {
     const p2 = snap?.p2;
     const p2Active = Boolean(p2 && p2.active);
@@ -588,12 +644,38 @@ function updateHUD() {
       const p2NameEl = document.getElementById('hud-p2-hero');
       const p2Fill = document.getElementById('p2-hp-fill');
       const p2Txt = document.getElementById('p2-hp-text');
+      const p2RescueBtn = document.getElementById('btn-p2-rescue');
       const p2Max = Math.max(1, p2.maxHp || 100);
       const p2Hp = Math.max(0, p2.hp || 0);
       p2Pill.classList.toggle('downed', Boolean(p2.downed));
       if (p2NameEl) p2NameEl.textContent = `${p2Hero.icon} ${p2Hero.name.toUpperCase()}`;
       if (p2Fill) p2Fill.style.width = `${Math.min(100, (p2Hp / p2Max) * 100)}%`;
       if (p2Txt) p2Txt.textContent = p2.downed ? 'REVIVE!' : `${Math.ceil(p2Hp)}`;
+      if (p2RescueBtn) p2RescueBtn.classList.toggle('hidden', !snap?.p2NeedsRescue);
+    }
+  }
+
+  // Top-Center Mini-Objective Pill (Wave 7 Gameplay #10)
+  const objEl = document.getElementById('hud-objective');
+  if (objEl) {
+    const mo = snap?.miniObjective;
+    const showObj = Boolean(mo && !mo.completed && engineState.gameState === 'playing');
+    objEl.classList.toggle('hidden', !showObj);
+    if (showObj) {
+      const titleEl = document.getElementById('hud-obj-title');
+      const progEl = document.getElementById('hud-obj-prog');
+      const timerEl = document.getElementById('hud-obj-timer');
+      const barFill = document.getElementById('hud-obj-bar-fill');
+      const rem = Math.max(0, Number(mo.remainingSec) || 0);
+      const prog = Math.max(0, Number(mo.progress) || 0);
+      const target = Math.max(1, Number(mo.target) || 1);
+      if (titleEl) titleEl.textContent = String(mo.title || 'BONUS OBJECTIVE').toUpperCase();
+      if (progEl) progEl.textContent = `${prog}/${target}`;
+      if (timerEl) {
+        timerEl.textContent = `${rem.toFixed(1)}s`;
+        timerEl.classList.toggle('urgent', rem <= 3.0);
+      }
+      if (barFill) barFill.style.width = `${Math.max(0, Math.min(100, (prog / target) * 100))}%`;
     }
   }
 
@@ -658,14 +740,51 @@ function updateSaveUI() {
   }
 
   if (missionsBtn) {
-    missionsBtn.textContent = `🗺️ Missions (★ ${totalStars}/60)`;
+    const campaignStars = typeof getCampaignStars === 'function' ? getCampaignStars(save) : totalStars;
+    missionsBtn.textContent = `🗺️ Missions (★ ${campaignStars}/60)`;
+    missionsBtn.title = `20-Level Campaign Map (${campaignStars}/60 Campaign Stars • ${totalStars} Total Stars)`;
   }
+
+  // Wave 7 Notification Badges, Daily Dispatch & Family Rivalry Banner
+  const notifs = typeof getMenuNotificationCounts === 'function'
+    ? getMenuNotificationCounts(save)
+    : { affordableUpgrades: 0, affordableCharms: 0, claimableQuests: 0, dailyAvailable: false };
+
+  const dailyBtn = document.getElementById('btn-daily-dispatch');
+  const dailyDot = document.getElementById('daily-dot');
+  const dailyChallenge = typeof getDailyDispatchChallenge === 'function' ? getDailyDispatchChallenge() : null;
+  if (dailyBtn && dailyChallenge) {
+    const done = Boolean(dailyChallenge.completed);
+    dailyBtn.classList.toggle('is-done', done);
+    dailyBtn.classList.toggle('is-available', !done);
+    dailyBtn.title = done
+      ? `Daily Dispatch Complete: ${dailyChallenge.title} — Come back tomorrow!`
+      : `Daily Dispatch: ${dailyChallenge.title} — ${dailyChallenge.desc} (+${dailyChallenge.rewardStars || 2}★ +${dailyChallenge.rewardXp || 180} XP)`;
+  }
+  if (dailyDot) {
+    dailyDot.classList.toggle('hidden', !notifs.dailyAvailable);
+  }
+
+  const upgNotifCount = (notifs.affordableUpgrades || 0) + (notifs.affordableCharms || 0);
   if (upgradesBtn) {
-    upgradesBtn.textContent = availStars > 0 ? `⚡ Upgrades (★ ${availStars})` : '⚡ Upgrades';
+    const baseText = availStars > 0 ? `⚡ Upgrades (★ ${availStars})` : '⚡ Upgrades';
+    upgradesBtn.innerHTML = upgNotifCount > 0
+      ? `${baseText} <span class="nav-notif-badge" title="${upgNotifCount} affordable upgrade(s)/charm(s)">${upgNotifCount}</span>`
+      : baseText;
   }
   if (pauseUpgradesBtn) {
     pauseUpgradesBtn.textContent = availStars > 0 ? `⚡ Family Upgrade Bench (★ ${availStars})` : '⚡ Family Upgrade Bench';
   }
+
+  const journalBtn = document.getElementById('btn-open-journal');
+  if (journalBtn) {
+    const qCount = notifs.claimableQuests || 0;
+    journalBtn.innerHTML = qCount > 0
+      ? `📓 Journal <span class="nav-notif-badge is-quest" title="${qCount} claimable bounty reward(s)">${qCount}</span>`
+      : '📓 Journal';
+  }
+
+  renderRivalryBanner();
 
   if (bossRushBtn) {
     bossRushBtn.classList.toggle('locked', !modesUnlocked);
@@ -717,96 +836,379 @@ function updateSaveUI() {
 }
 
 /* =========================================================================
-   STAR-POWERED FAMILY UPGRADE BENCH MODAL (#9)
+   FAMILY RIVALRY NEWSPAPER BANNER (Wave 7 Loops #2)
+   ========================================================================= */
+function renderRivalryBanner() {
+  const banner = document.getElementById('rivalry-banner');
+  const headlineEl = document.getElementById('rivalry-headline');
+  if (!banner || !headlineEl) return;
+
+  const list = typeof getPendingRivalries === 'function' ? getPendingRivalries() : [];
+  currentRivalryEntry = list[0] || null;
+  if (!currentRivalryEntry) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  headlineEl.textContent = String(currentRivalryEntry.headline || '').toUpperCase();
+  banner.classList.remove('hidden');
+}
+
+/* =========================================================================
+   STAR-POWERED FAMILY UPGRADE BENCH MODAL (#9 + Wave 7 Economy Hub)
    ========================================================================= */
 let upgradesFocusIdx = 0;
+
+function formatBadgeUnlockHint(badge) {
+  if (!badge) return 'Locked';
+  switch (badge.unlockType) {
+    case 'default': return 'Unlocked by default';
+    case 'stars': return `Earn ${badge.unlockVal} Total Stars`;
+    case 'parries': return `Land ${badge.unlockVal} Perfect Parries`;
+    case 'level': return `Clear Level ${badge.unlockVal}`;
+    case 'bones': return `Find ${badge.unlockVal} Golden Bones`;
+    case 'rescues': return `Rescue ${badge.unlockVal} Neighbors`;
+    case 'minibosses': return `Defeat ${badge.unlockVal} Mini-Bosses`;
+    case 'exboss': return `Clear ${badge.unlockVal} EX Boss`;
+    case 'srank': return `Reach S-Rank ${badge.unlockVal}x`;
+    case 'bestiary': return `Discover ${badge.unlockVal} Bestiary entries`;
+    default: return 'Keep playing to unlock';
+  }
+}
+
+function setUpgradeTab(tab) {
+  activeUpgradeTab = ['stars', 'charms', 'badges', 'camp'].includes(tab) ? tab : 'stars';
+  upgradesFocusIdx = 0;
+  renderUpgradesModal();
+  if (activeInputDevice === 'xbox') applyUpgradesFocus();
+}
 
 function renderUpgradesModal() {
   const save = refreshCachedSave();
   const totalStars = getTotalStars(save);
   const availStars = getAvailableStars(save);
+  const spentStars = getSpentStars(save);
+  const campaignStars = typeof getCampaignStars === 'function' ? getCampaignStars(save) : 0;
+  const trophyStars = Object.keys(save.achievements || {}).length;
+  const exStars = (typeof getExBossClearCount === 'function' ? getExBossClearCount(save) : 0) * 3;
+  const questStars = Object.keys(save.claimedQuests || {}).length;
+  const diffBossStars = Object.keys(save.diffBossStars || {}).length;
+  const bossRushStars = Math.max(0, Number(save.bossRushBonusStars) || 0);
+  const dailyStars = Math.max(0, Number(save.dailyBonusStars) || 0);
+  const endlessStars = Math.max(0, Number(save.endlessBonusStars) || 0);
+  const availBones = typeof getAvailableBones === 'function' ? getAvailableBones(save) : 0;
+  const totalBones = getTotalCollectibles(save);
   const upgradesState = save.upgrades || {};
 
   const availPill = document.getElementById('upgrades-star-avail');
+  const bonesPill = document.getElementById('upgrades-bones-avail');
+  const tabsEl = document.getElementById('upgrades-tabs');
+  const subbar = document.getElementById('upgrades-subbar');
   const grid = document.getElementById('upgrades-grid');
+
   if (availPill) {
-    availPill.textContent = `★ ${availStars} available (${totalStars}/60 earned)`;
+    availPill.textContent = `★ ${availStars} available (${totalStars} earned)`;
+  }
+  if (bonesPill) {
+    bonesPill.textContent = `🦴 ${availBones} / ${totalBones} bones`;
+    bonesPill.classList.toggle('hidden', activeUpgradeTab !== 'charms');
+  }
+  if (tabsEl) {
+    tabsEl.querySelectorAll('[data-upg-tab]').forEach(btn => {
+      const active = btn.dataset.upgTab === activeUpgradeTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
   }
   if (!grid) return;
 
-  grid.innerHTML = UPGRADES.map(upg => {
-    const tier = Math.max(0, Math.min(3, Number(upgradesState[upg.id]) || 0));
-    const isMaxed = tier >= 3;
-    const cost = isMaxed ? 0 : upg.costs[tier];
-    const canBuy = !isMaxed && availStars >= cost;
-    const pipsHtml = [0, 1, 2]
-      .map(i => `<span class="upgrade-pip ${i < tier ? 'lit' : ''}"></span>`)
-      .join('');
-    const btnClass = isMaxed ? 'is-maxed' : canBuy ? 'can-buy' : 'cant-buy';
-    const btnText = isMaxed ? '✅ MAXED' : `Buy (★ ${cost})`;
+  grid.classList.remove('is-camp-view', 'is-badges-view');
 
-    return `
-      <div class="upgrade-card ${isMaxed ? 'maxed' : ''}" data-upgrade-id="${upg.id}">
-        <div>
-          <div class="upgrade-card-top">
-            <div class="upgrade-icon">${upg.icon}</div>
-            <div>
-              <div class="upgrade-title">${upg.name}</div>
-              <div class="upgrade-perk">${upg.perTierLabel}</div>
-            </div>
-          </div>
-          <p class="upgrade-desc" style="margin-top:8px;">${upg.desc}</p>
+  if (activeUpgradeTab === 'stars') {
+    const breakdownParts = [
+      `Campaign ${campaignStars}`,
+      `Trophies ${trophyStars}`,
+      `EX ${exStars}`,
+      `Bounties ${questStars}`
+    ];
+    if (diffBossStars > 0) breakdownParts.push(`Boss Diff ${diffBossStars}`);
+    if (bossRushStars > 0) breakdownParts.push(`Boss Rush ${bossRushStars}`);
+    if (dailyStars > 0) breakdownParts.push(`Daily ${dailyStars}`);
+    if (endlessStars > 0) breakdownParts.push(`Endless ${endlessStars}`);
+
+    if (subbar) {
+      subbar.innerHTML = `
+        <div class="upg-breakdown-strip">
+          <span class="upg-breakdown-label">⭐ EARNED BREAKDOWN:</span>
+          <span class="upg-breakdown-items">${breakdownParts.join(' • ')}</span>
         </div>
-        <div class="upgrade-footer">
-          <div class="upgrade-pips" aria-label="Tier ${tier} of 3">
-            ${pipsHtml}
-            <span class="upgrade-tier-text">T${tier}/3</span>
+        <button type="button" class="btn upg-refund-btn" id="btn-refund-stars" ${spentStars <= 0 ? 'disabled' : ''} title="Free respec: refund all spent Stars to rebuild your squad">
+          ↺ Refund All Stars${spentStars > 0 ? ` (+${spentStars}★)` : ''}
+        </button>
+      `;
+      subbar.querySelector('#btn-refund-stars')?.addEventListener('click', () => {
+        if (spentStars <= 0) return;
+        const nextSave = refundAllUpgrades();
+        refreshCachedSave(nextSave);
+        applySavedUpgradesAndSettings(nextSave);
+        audio.sfx('perk_pick');
+        renderUpgradesModal();
+        updateSaveUI();
+        if (engineState.gameState === 'menu') renderSpotlight(true);
+        else updateHUD();
+        applyUpgradesFocus();
+      });
+    }
+
+    grid.innerHTML = UPGRADES.map(upg => {
+      const tier = Math.max(0, Math.min(3, Number(upgradesState[upg.id]) || 0));
+      const isMaxed = tier >= 3;
+      const cost = isMaxed ? 0 : upg.costs[tier];
+      const canBuy = !isMaxed && availStars >= cost;
+      const pipsHtml = [0, 1, 2]
+        .map(i => `<span class="upgrade-pip ${i < tier ? 'lit' : ''}"></span>`)
+        .join('');
+      const btnClass = isMaxed ? 'is-maxed' : canBuy ? 'can-buy' : 'cant-buy';
+      const btnText = isMaxed ? '✅ MAXED' : `Buy (★ ${cost})`;
+
+      return `
+        <div class="upgrade-card ${isMaxed ? 'maxed' : ''}" data-upgrade-id="${upg.id}">
+          <div>
+            <div class="upgrade-card-top">
+              <div class="upgrade-icon">${upg.icon}</div>
+              <div>
+                <div class="upgrade-title">${upg.name}</div>
+                <div class="upgrade-perk">${upg.perTierLabel}</div>
+              </div>
+            </div>
+            <p class="upgrade-desc" style="margin-top:8px;">${upg.desc}</p>
           </div>
-          <button
-            type="button"
-            class="upgrade-buy-btn ${btnClass}"
-            data-buy-upgrade="${upg.id}"
-            ${isMaxed ? 'disabled' : ''}
-          >${btnText}</button>
+          <div class="upgrade-footer">
+            <div class="upgrade-pips" aria-label="Tier ${tier} of 3">
+              ${pipsHtml}
+              <span class="upgrade-tier-text">T${tier}/3</span>
+            </div>
+            <button
+              type="button"
+              class="upgrade-buy-btn ${btnClass}"
+              data-buy-upgrade="${upg.id}"
+              ${isMaxed ? 'disabled' : ''}
+            >${btnText}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('[data-buy-upgrade]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.buyUpgrade;
+        const curSave = refreshCachedSave();
+        const upg = UPGRADES.find(u => u.id === id);
+        if (!upg) return;
+        const tier = Math.max(0, Math.min(3, Number(curSave.upgrades?.[id]) || 0));
+        if (tier >= 3) return;
+        const cost = upg.costs[tier];
+        if (getAvailableStars(curSave) < cost) {
+          audio.sfx('hit');
+          return;
+        }
+        const nextSave = saveProgress({
+          upgrades: { ...(curSave.upgrades || {}), [id]: tier + 1 }
+        });
+        refreshCachedSave(nextSave);
+        audio.sfx('buy');
+        applySavedUpgradesAndSettings(nextSave);
+        triggerUiAchievement('upgrader');
+        renderUpgradesModal();
+        updateSaveUI();
+        if (engineState.gameState === 'menu') renderSpotlight(true);
+        else updateHUD();
+        applyUpgradesFocus();
+      });
+    });
+    return;
+  }
+
+  if (activeUpgradeTab === 'charms') {
+    const bought = new Set(save.boughtCharms || []);
+    const equipped = new Set(save.equippedCharms || []);
+    if (subbar) {
+      subbar.innerHTML = `
+        <div class="upg-breakdown-strip">
+          <span class="upg-breakdown-label">🦴 DOGGY TREAT SHOP:</span>
+          <span class="upg-breakdown-items">Spend found Golden Bones • Equip up to <strong>${equipped.size} / 3</strong> active charms!</span>
+        </div>
+        <span class="upg-slot-pill">🦴 ${availBones} Bones Ready</span>
+      `;
+    }
+    grid.innerHTML = BONE_CHARMS.map(ch => {
+      const isOwned = bought.has(ch.id);
+      const isEq = equipped.has(ch.id);
+      const canBuy = !isOwned && availBones >= ch.cost;
+      return `
+        <div class="upgrade-card charm-card ${isEq ? 'is-equipped' : isOwned ? 'is-owned' : ''}" data-charm-id="${ch.id}">
+          <div>
+            <div class="upgrade-card-top">
+              <div class="upgrade-icon">${ch.icon}</div>
+              <div>
+                <div class="upgrade-title">${escHtml(ch.name)}</div>
+                <div class="upgrade-perk">${isEq ? '✅ EQUIPPED' : isOwned ? 'OWNED' : `🦴 ${ch.cost} Bones`}</div>
+              </div>
+            </div>
+            <p class="upgrade-desc" style="margin-top:8px;">${escHtml(ch.desc)}</p>
+          </div>
+          <div class="upgrade-footer">
+            <span class="upgrade-tier-text">${isOwned ? (isEq ? 'ACTIVE SLOT' : 'IN PACK') : 'TREAT SHOP'}</span>
+            ${isOwned
+              ? `<button type="button" class="upgrade-buy-btn ${isEq ? 'is-unequip' : 'can-buy'}" data-toggle-charm="${ch.id}">${isEq ? 'Unequip' : 'Equip'}</button>`
+              : `<button type="button" class="upgrade-buy-btn ${canBuy ? 'can-buy' : 'cant-buy'}" data-buy-charm="${ch.id}">Buy (🦴 ${ch.cost})</button>`}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('[data-buy-charm]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const res = buyBoneCharm(btn.dataset.buyCharm);
+        if (!res.ok) {
+          audio.sfx('hit');
+          return;
+        }
+        refreshCachedSave(res.save);
+        audio.sfx('buy');
+        applySavedUpgradesAndSettings(res.save);
+        renderUpgradesModal();
+        updateSaveUI();
+        applyUpgradesFocus();
+      });
+    });
+    grid.querySelectorAll('[data-toggle-charm]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const res = toggleBoneCharm(btn.dataset.toggleCharm);
+        if (!res.ok) {
+          audio.sfx('hit');
+          return;
+        }
+        refreshCachedSave(res.save);
+        audio.sfx('perk_pick');
+        applySavedUpgradesAndSettings(res.save);
+        renderUpgradesModal();
+        updateSaveUI();
+        applyUpgradesFocus();
+      });
+    });
+    return;
+  }
+
+  if (activeUpgradeTab === 'badges') {
+    const synced = syncBadgeUnlocks(save);
+    const unlocked = new Set(synced.unlockedBadges || []);
+    const equipped = new Set(save.equippedBadges || []);
+    grid.classList.add('is-badges-view');
+
+    if (subbar) {
+      subbar.innerHTML = `
+        <div class="upg-breakdown-strip">
+          <span class="upg-breakdown-label">🎖️ HERO GEAR SLOTS:</span>
+          <span class="upg-breakdown-items">Equip up to <strong>${equipped.size} / 2</strong> Comic Badges active across all 6 heroes!</span>
+        </div>
+        <span class="upg-slot-pill">${unlocked.size} / ${COMIC_BADGES.length} Unlocked</span>
+      `;
+    }
+    grid.innerHTML = COMIC_BADGES.map(b => {
+      const isUnlocked = unlocked.has(b.id);
+      const isEq = equipped.has(b.id);
+      const hint = formatBadgeUnlockHint(b);
+      return `
+        <div class="upgrade-card badge-card ${isEq ? 'is-equipped' : isUnlocked ? 'is-owned' : 'is-locked'}" data-badge-id="${b.id}">
+          <div>
+            <div class="upgrade-card-top">
+              <div class="upgrade-icon">${isUnlocked ? b.icon : '🔒'}</div>
+              <div>
+                <div class="upgrade-title">${escHtml(b.name)}</div>
+                <div class="upgrade-perk">${isEq ? '✅ EQUIPPED' : isUnlocked ? 'UNLOCKED' : escHtml(hint)}</div>
+              </div>
+            </div>
+            <p class="upgrade-desc" style="margin-top:8px;">${escHtml(b.desc)}</p>
+          </div>
+          <div class="upgrade-footer">
+            <span class="upgrade-tier-text">${isEq ? 'ACTIVE' : isUnlocked ? 'READY' : 'LOCKED'}</span>
+            <button
+              type="button"
+              class="upgrade-buy-btn ${isEq ? 'is-unequip' : isUnlocked ? 'can-buy' : 'cant-buy'}"
+              data-toggle-badge="${b.id}"
+              ${isUnlocked ? '' : 'disabled'}
+            >${isEq ? 'Unequip' : isUnlocked ? 'Equip' : '🔒 Locked'}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('[data-toggle-badge]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const res = toggleEquipBadge(btn.dataset.toggleBadge);
+        if (!res.ok) {
+          audio.sfx('hit');
+          return;
+        }
+        refreshCachedSave(res.save);
+        audio.sfx('perk_pick');
+        applySavedUpgradesAndSettings(res.save);
+        renderUpgradesModal();
+        updateSaveUI();
+        applyUpgradesFocus();
+      });
+    });
+    return;
+  }
+
+  // activeUpgradeTab === 'camp'
+  const camp = getCampRescueBonuses(save);
+  const rescued = Math.max(0, Number(camp.rescued) || 0);
+  const maxTier = 40;
+  const pct = Math.max(0, Math.min(100, Math.round((rescued / maxTier) * 100)));
+  grid.classList.add('is-camp-view');
+
+  if (subbar) {
+    subbar.innerHTML = `
+      <div class="camp-progress-wrap">
+        <div class="camp-progress-head">
+          <span>🏕️ MAPLE STREET RESCUE CAMP</span>
+          <strong>${rescued} / ${maxTier} Neighbors Rescued (${pct}%)</strong>
+        </div>
+        <div class="camp-progress-track">
+          <div class="camp-progress-fill" style="width:${pct}%"></div>
         </div>
       </div>
     `;
+  }
+  grid.innerHTML = CAMP_RESCUE_TIERS.map(t => {
+    const unlocked = rescued >= t.count;
+    return `
+      <div class="upgrade-card camp-tier-card ${unlocked ? 'is-equipped' : 'is-locked'}" data-camp-tier="${t.id}">
+        <div class="upgrade-card-top">
+          <div class="upgrade-icon">${unlocked ? t.icon : '🔒'}</div>
+          <div>
+            <div class="upgrade-title">${escHtml(t.label)}</div>
+            <div class="upgrade-perk">${unlocked ? '✅ ACTIVE BASE BONUS' : `Rescue ${t.count} Neighbors (${rescued}/${t.count})`}</div>
+          </div>
+        </div>
+        <p class="upgrade-desc" style="margin-top:8px;">${escHtml(t.desc)}</p>
+      </div>
+    `;
   }).join('');
+}
 
-  grid.querySelectorAll('[data-buy-upgrade]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const id = btn.dataset.buyUpgrade;
-      const curSave = refreshCachedSave();
-      const upg = UPGRADES.find(u => u.id === id);
-      if (!upg) return;
-      const tier = Math.max(0, Math.min(3, Number(curSave.upgrades?.[id]) || 0));
-      if (tier >= 3) return;
-      const cost = upg.costs[tier];
-      if (getAvailableStars(curSave) < cost) {
-        audio.sfx('hit');
-        return;
-      }
-      const nextSave = saveProgress({
-        upgrades: { ...(curSave.upgrades || {}), [id]: tier + 1 }
-      });
-      refreshCachedSave(nextSave);
-      audio.sfx('buy');
-      applySavedUpgradesAndSettings(nextSave);
-      triggerUiAchievement('upgrader');
-      renderUpgradesModal();
-      updateSaveUI();
-      if (engineState.gameState === 'menu') {
-        renderSpotlight(true);
-      } else {
-        updateHUD();
-      }
-      applyUpgradesFocus();
-    });
-  });
+function getUpgradesNavTargets() {
+  return Array.from(
+    document.querySelectorAll(
+      '#upgrades-tabs .tab-btn, #upgrades-subbar button:not(:disabled), #upgrades-grid .upgrade-buy-btn:not(:disabled)'
+    )
+  );
 }
 
 function applyUpgradesFocus() {
-  const btns = Array.from(document.querySelectorAll('#upgrades-grid .upgrade-buy-btn'));
+  const btns = getUpgradesNavTargets();
   clearGamepadFocus('#upgrades-overlay');
   if (!btns.length) return;
   upgradesFocusIdx = ((upgradesFocusIdx % btns.length) + btns.length) % btns.length;
@@ -815,7 +1217,10 @@ function applyUpgradesFocus() {
   el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-function openUpgradesModal() {
+function openUpgradesModal(initialTab = null) {
+  if (initialTab && ['stars', 'charms', 'badges', 'camp'].includes(initialTab)) {
+    activeUpgradeTab = initialTab;
+  }
   renderUpgradesModal();
   const modal = document.getElementById('upgrades-overlay');
   if (modal) modal.classList.remove('hidden');
@@ -951,7 +1356,7 @@ function openScorecard(summary = {}, isDefeat = false) {
   // Best Style Rank Stamp (#5)
   if (styleGradeEl) {
     styleGradeEl.classList.remove(...STYLE_TIER_CLASSES);
-    const styleTier = resolveStyleTier(summary.maxStyleRank);
+    const styleTier = resolveStyleTier(summary.maxStyleRank || summary.styleRankId);
     if (styleTier) {
       styleGradeEl.style.setProperty('--style-color', styleTier.color);
       styleGradeEl.classList.add(`tier-${styleTier.id}`);
@@ -1059,6 +1464,59 @@ function openScorecard(summary = {}, isDefeat = false) {
       </div>`
       )
       .join('');
+  }
+
+  // "Next Unlocks", Streak & Medal Badges Row (Wave 7 Loops #4, #6, #10)
+  const nextUnlocksEl = document.getElementById('sc-next-unlocks');
+  if (nextUnlocksEl) {
+    const chips = [];
+    const mastery = getHeroMastery(hero.id, save);
+    const bonusXp = Math.max(0, Number(summary.bonusXp) || 0);
+    if (bonusXp > 0) {
+      chips.push(`<span class="sc-unlock-chip is-xp">⬆️ +${bonusXp} XP (${hero.name} Lv ${mastery.level}/${mastery.maxLevel || 10})</span>`);
+    }
+    const streakCount = Math.max(0, Number(summary.streakCount) || 0);
+    if (streakCount >= 2 && !isDefeat) {
+      const pctBonus = summary.streakMult != null ? Math.round((Number(summary.streakMult) - 1) * 100) : Math.min(50, streakCount * 10);
+      chips.push(`<span class="sc-unlock-chip is-streak">🔥 ${streakCount}-STAGE STREAK${pctBonus > 0 ? ` +${pctBonus}%` : ''}</span>`);
+    }
+    if (summary.bossRushMedal) {
+      const mDef = typeof summary.bossRushMedal === 'object'
+        ? summary.bossRushMedal
+        : BOSS_RUSH_MEDALS.find(m => m.id === summary.bossRushMedal);
+      const mLabel = mDef?.label || String(summary.bossRushMedal).toUpperCase();
+      const mIcon = mDef?.icon || '🏆';
+      chips.push(`<span class="sc-unlock-chip is-medal">${mIcon} ${escHtml(mLabel)} MEDAL</span>`);
+    }
+    if (summary.dailyCompleted) {
+      chips.push(`<span class="sc-unlock-chip is-daily">📅 DAILY CLEAR +${summary.dailyRewardStars || 2}★</span>`);
+    }
+    if (summary.diffBonusStar) {
+      chips.push(`<span class="sc-unlock-chip is-diff">⭐ +1 DIFFICULTY BOSS STAR</span>`);
+    }
+    if (summary.rivalryHeadline) {
+      chips.push(`<span class="sc-unlock-chip is-rivalry">📰 ${escHtml(summary.rivalryHeadline)}</span>`);
+    }
+    const notifs = typeof getMenuNotificationCounts === 'function' ? getMenuNotificationCounts(save) : null;
+    if (notifs?.affordableUpgrades > 0) {
+      chips.push(`<span class="sc-unlock-chip is-upg">⚡ New Upgrade Available! (${notifs.affordableUpgrades})</span>`);
+    }
+
+    const masteryBarHtml = mastery && !mastery.isMax
+      ? `<div class="sc-mastery-mini">
+           <span>${hero.icon} LV ${mastery.level} → ${mastery.level + 1}</span>
+           <div class="sc-mastery-mini-track"><div class="sc-mastery-mini-fill" style="width:${Math.max(4, Math.min(100, Math.round(mastery.pct || 0)))}%"></div></div>
+           <span>${mastery.xp}/${mastery.nextLvXp} XP</span>
+         </div>`
+      : '';
+
+    if (chips.length > 0 || masteryBarHtml) {
+      nextUnlocksEl.innerHTML = `${chips.length ? `<div class="sc-unlock-chips">${chips.join('')}</div>` : ''}${masteryBarHtml}`;
+      nextUnlocksEl.classList.remove('hidden');
+    } else {
+      nextUnlocksEl.innerHTML = '';
+      nextUnlocksEl.classList.add('hidden');
+    }
   }
 
   // Action Buttons
@@ -1209,9 +1667,11 @@ function renderMissionsModal() {
   const levelScores = save.levelScores || {};
   const levelCollectibles = save.levelCollectibles || {};
   const levelRescues = save.levelRescues || {};
+  const levelBestStyle = save.levelBestStyle || {};
   const exBossClears = save.exBossClears || {};
   const exBossMode = Boolean(save.settings?.exBossMode);
   const totalStars = getTotalStars(save);
+  const campaignStars = typeof getCampaignStars === 'function' ? getCampaignStars(save) : totalStars;
   const totalCollect = getTotalCollectibles(save);
   const totalRescues = Math.max(0, Number(save.totalRescues) || 0);
   const exCrowns = typeof getExBossClearCount === 'function' ? getExBossClearCount(save) : 0;
@@ -1219,13 +1679,45 @@ function renderMissionsModal() {
   const totalEl = document.getElementById('missions-star-total');
   const rescueEl = document.getElementById('missions-rescue-total');
   const exToggleBtn = document.getElementById('btn-missions-ex-toggle');
+  const mutatorsBar = document.getElementById('missions-mutators-bar');
   const worldmapEl = document.getElementById('missions-worldmap');
   const gridEl = document.getElementById('missions-grid');
   const roadBtn = document.getElementById('btn-map-view-road');
   const gridBtn = document.getElementById('btn-map-view-grid');
 
-  if (totalEl) totalEl.textContent = `★ ${totalStars}/60 • 🦴 ${totalCollect}/60`;
-  if (rescueEl) rescueEl.textContent = `🧑‍🤝‍🧑 Rescued: ${totalRescues}`;
+  if (totalEl) totalEl.textContent = `★ ${campaignStars}/60 • 🦴 ${totalCollect}/60`;
+  if (rescueEl) {
+    rescueEl.textContent = `🏕️ ${totalRescues}/40 Rescued`;
+    const camp = getCampRescueBonuses(save);
+    rescueEl.title = camp.nextTier
+      ? `Next Rescue Camp bonus at ${camp.nextTier.count}: ${camp.nextTier.label}`
+      : 'All 5 Rescue Camp milestones unlocked!';
+  }
+
+  // Render Comic Mutators Toggle Strip (Wave 7 Loops #7)
+  if (mutatorsBar) {
+    const activeIds = typeof getActiveMutators === 'function' ? getActiveMutators(save) : [];
+    const mult = typeof getMutatorScoreMult === 'function' ? getMutatorScoreMult(activeIds) : 1.0;
+    mutatorsBar.innerHTML = `
+      <span class="mutators-label">🎭 MUTATORS:</span>
+      <div class="mutators-chips">
+        ${MUTATORS.map(m => {
+          const on = activeIds.includes(m.id);
+          return `<button type="button" class="mutator-chip ${on ? 'active' : ''}" data-mutator-id="${m.id}" aria-pressed="${on ? 'true' : 'false'}" title="${escHtml(m.desc)} (${m.scoreMult}× Score)">${m.icon} ${escHtml(m.name)}</button>`;
+        }).join('')}
+      </div>
+      <span class="mutators-mult-pill ${mult > 1 ? 'is-boosted' : ''}" title="Combined Score Multiplier from active mutators">${mult.toFixed(2)}× SCORE</span>
+    `;
+    mutatorsBar.querySelectorAll('[data-mutator-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextIds = toggleMutator(btn.dataset.mutatorId);
+        refreshCachedSave();
+        audio.sfx('page');
+        if (typeof applySavedUpgradesAndSettings === 'function') applySavedUpgradesAndSettings(cachedSave);
+        renderMissionsModal();
+      });
+    });
+  }
   if (exToggleBtn) {
     exToggleBtn.classList.toggle('active', exBossMode);
     exToggleBtn.setAttribute('aria-pressed', exBossMode ? 'true' : 'false');
@@ -1293,6 +1785,11 @@ function renderMissionsModal() {
       const starsHtml = [1, 2, 3]
         .map(n => `<span class="${n <= earned ? 'star-lit' : 'star-dim'}">★</span>`)
         .join('');
+      const bestStyleId = levelBestStyle[cfg.lv] || levelBestStyle[String(cfg.lv)] || '';
+      const styleTier = bestStyleId ? STYLE_RANKS.find(r => r.id === bestStyleId) : null;
+      const styleStampHtml = unlocked && styleTier
+        ? `<span class="mission-style-stamp tier-${escHtml(styleTier.id)}" style="--style-color:${styleTier.color};" title="Best Style Rank: ${escHtml(styleTier.id)} — ${escHtml(styleTier.label)}">${escHtml(styleTier.id)}</span>`
+        : '';
       const chaserStr = (cfg.chaser || '').toUpperCase();
       const tagHtml = !unlocked
         ? `<span class="mission-lock">🔒 LOCKED</span>`
@@ -1341,7 +1838,10 @@ function renderMissionsModal() {
             </div>
             <div class="mission-tile-bottom">
               <div class="mission-name">${cfg.name}</div>
-              <div class="mission-stars" aria-label="${earned} of 3 stars">${starsHtml}</div>
+              <div class="mission-stars-row">
+                <div class="mission-stars" aria-label="${earned} of 3 stars">${starsHtml}</div>
+                ${styleStampHtml}
+              </div>
               ${metaParts.length ? `<div class="mission-best">${metaParts.join(' • ')}</div>` : ''}
             </div>
           </div>
@@ -1856,6 +2356,7 @@ function handleHeroLevelUp(res) {
   const passive = mastery?.passive || HERO_PASSIVES[res.heroId] || null;
   const newLv = Math.max(1, Number(res.newLevel || mastery?.level) || 1);
 
+  const maxLv = mastery?.maxLevel || HERO_MASTERY_XP.length || 10;
   spotlightRenderedFor = '';
   if (engineState.gameState === 'menu') {
     buildMenuUI();
@@ -1864,7 +2365,7 @@ function handleHeroLevelUp(res) {
     const rosterBadge = document.querySelector(`#hero-grid .roster-card[data-hero="${res.heroId}"] .roster-lv-badge`);
     if (rosterBadge) {
       const isMax = Boolean(mastery?.isMax);
-      rosterBadge.textContent = isMax ? '★ LV 5' : `LV ${newLv}`;
+      rosterBadge.textContent = isMax ? `★ LV ${maxLv}` : `LV ${newLv}`;
       rosterBadge.classList.toggle('is-max', isMax);
     }
     if (res.heroId === engineState.selectedHeroId) {
@@ -1873,12 +2374,13 @@ function handleHeroLevelUp(res) {
   }
 
   let desc = 'Hero Mastery increased!';
-  if (passive && newLv === (passive.unlockLv || 3)) {
+  const mDef = MASTERY_MILESTONES?.[newLv];
+  if (mDef) {
+    desc = `Milestone Unlocked: ${mDef.label} — ${mDef.desc}`;
+  } else if (passive && newLv === 5) {
     desc = `Passive Unlocked: ${passive.icon} ${passive.name} — ${passive.desc}`;
-  } else if (newLv >= 5 && passive) {
-    desc = `Max Mastery! ${passive.icon} ${passive.lv5Bonus || passive.name}`;
-  } else if (passive && !mastery?.passiveUnlocked) {
-    desc = `${mastery.xp} / ${mastery.nextLvXp} XP • ${passive.icon} ${passive.name} unlocks at Lv ${passive.unlockLv || 3}`;
+  } else if (newLv >= maxLv) {
+    desc = `Max Mastery! Golden Aura & +20% Boss Finisher/Ultimate power!`;
   } else if (mastery && !mastery.isMax) {
     desc = `${mastery.xp} / ${mastery.nextLvXp} XP toward Lv ${newLv + 1}`;
   }
@@ -1887,7 +2389,7 @@ function handleHeroLevelUp(res) {
     showAchievementToast(
       {
         icon: hero?.icon || '⭐',
-        kicker: newLv >= 5 ? '★ MAX HERO MASTERY!' : '⬆️ HERO MASTERY LEVEL UP!',
+        kicker: newLv >= maxLv ? '★ MAX HERO MASTERY!' : '⬆️ HERO MASTERY LEVEL UP!',
         name: `${(hero?.name || res.heroId).toUpperCase()} REACHED LV ${newLv}!`,
         desc,
         tier: 'gold',
@@ -2214,16 +2716,22 @@ function renderJournalModal() {
   const tabsEl = document.getElementById('journal-tabs');
   const grid = document.getElementById('journal-grid');
   const pill = document.getElementById('journal-discovered-pill');
+  const quests = typeof getBestiaryQuestStatus === 'function' ? getBestiaryQuestStatus(save) : [];
+  const claimableCount = quests.filter(q => q.completed && !q.claimed).length;
 
   const discoveredTotal = BESTIARY_ENTRIES.filter(e => {
     const rec = bestiary[e.id];
     return Boolean(rec && ((rec.seen || 0) > 0 || (rec.defeated || 0) > 0));
   }).length;
 
-  if (pill) pill.textContent = `📓 ${discoveredTotal} / ${BESTIARY_ENTRIES.length} Discovered`;
+  if (pill) {
+    pill.textContent = activeJournalSaga === 'bounties'
+      ? `🎯 ${quests.filter(q => q.claimed).length} / ${quests.length} Claimed`
+      : `📓 ${discoveredTotal} / ${BESTIARY_ENTRIES.length} Discovered`;
+  }
 
   if (tabsEl) {
-    tabsEl.innerHTML = SAGAS.map(s => {
+    const sagaTabsHtml = SAGAS.map(s => {
       const sagaEntries = BESTIARY_ENTRIES.filter(e => e.saga === s.id);
       const found = sagaEntries.filter(e => {
         const rec = bestiary[e.id];
@@ -2235,18 +2743,75 @@ function renderJournalModal() {
         </button>
       `;
     }).join('');
+    const bountyTabHtml = `
+      <button type="button" class="tab-btn journal-bounty-tab ${activeJournalSaga === 'bounties' ? 'active' : ''}" data-journal-saga="bounties">
+        🎯 Bounties (${quests.filter(q => q.claimed).length}/${quests.length})${claimableCount > 0 ? ` <span class="nav-notif-badge is-quest">${claimableCount}</span>` : ''}
+      </button>
+    `;
+    tabsEl.innerHTML = `${sagaTabsHtml}${bountyTabHtml}`;
 
     tabsEl.querySelectorAll('[data-journal-saga]').forEach(btn => {
       btn.addEventListener('click', () => {
-        activeJournalSaga = Number(btn.dataset.journalSaga) || 1;
+        activeJournalSaga = btn.dataset.journalSaga === 'bounties'
+          ? 'bounties'
+          : (Number(btn.dataset.journalSaga) || 1);
         audio.sfx('page');
         renderJournalModal();
+        if (activeInputDevice === 'xbox') applyJournalFocus();
       });
     });
   }
 
   if (!grid) return;
 
+  if (activeJournalSaga === 'bounties') {
+    grid.classList.add('is-bounties-view');
+    grid.innerHTML = quests.map(q => {
+      const pct = Math.max(0, Math.min(100, Math.round((q.progress / Math.max(1, q.target)) * 100)));
+      const stateCls = q.claimed ? 'is-claimed' : q.completed ? 'is-ready' : '';
+      return `
+        <div class="bounty-card ${stateCls}" data-quest-id="${q.id}">
+          <div class="bounty-head">
+            <div>
+              <div class="bounty-title">🎯 ${escHtml(q.title)}</div>
+              <div class="bounty-desc">${escHtml(q.desc)}</div>
+            </div>
+            <span class="bounty-reward-pill">+${q.rewardStars || 1}★ • +${q.rewardXp || 120} XP</span>
+          </div>
+          <div class="bounty-progress-row">
+            <div class="bounty-track"><div class="bounty-fill" style="width:${pct}%"></div></div>
+            <span class="bounty-count">${Math.min(q.progress, q.target)} / ${q.target}</span>
+          </div>
+          <div class="bounty-foot">
+            ${q.claimed
+              ? '<span class="bounty-claimed-tag">✅ Reward Claimed</span>'
+              : q.completed
+                ? `<button type="button" class="btn bounty-claim-btn" data-claim-quest="${q.id}">★ Claim (+${q.rewardStars || 1}★ +${q.rewardXp || 120} XP)</button>`
+                : '<span class="bounty-inprog-tag">In Progress</span>'}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('[data-claim-quest]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const res = claimBestiaryQuest(btn.dataset.claimQuest);
+        if (!res.ok) {
+          audio.sfx('hit');
+          return;
+        }
+        refreshCachedSave(res.save);
+        audio.sfx('daily_fanfare');
+        if (res.xpResult?.leveledUp) handleHeroLevelUp(res.xpResult);
+        renderJournalModal();
+        updateSaveUI();
+        if (activeInputDevice === 'xbox') applyJournalFocus();
+      });
+    });
+    return;
+  }
+
+  grid.classList.remove('is-bounties-view');
   const entries = BESTIARY_ENTRIES.filter(e => e.saga === activeJournalSaga);
   grid.innerHTML = entries
     .map(entry => {
@@ -2298,19 +2863,30 @@ function renderJournalModal() {
   });
 }
 
-function applyJournalFocus() {
-  const tabs = Array.from(document.querySelectorAll('#journal-tabs .tab-btn'));
-  clearGamepadFocus('#journal-overlay');
-  if (!tabs.length) return;
-  journalFocusIdx = ((journalFocusIdx % tabs.length) + tabs.length) % tabs.length;
-  tabs[journalFocusIdx].classList.add('gp-focus');
+function getJournalNavTargets() {
+  return Array.from(
+    document.querySelectorAll('#journal-tabs .tab-btn, #journal-grid .bounty-claim-btn:not(:disabled)')
+  );
 }
 
-function openJournalModal() {
+function applyJournalFocus() {
+  const targets = getJournalNavTargets();
+  clearGamepadFocus('#journal-overlay');
+  if (!targets.length) return;
+  journalFocusIdx = ((journalFocusIdx % targets.length) + targets.length) % targets.length;
+  const el = targets[journalFocusIdx];
+  el.classList.add('gp-focus');
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function openJournalModal(initialTab = null) {
+  if (initialTab === 'bounties' || (initialTab >= 1 && initialTab <= SAGAS.length)) {
+    activeJournalSaga = initialTab;
+  }
   renderJournalModal();
   const modal = document.getElementById('journal-overlay');
   if (modal) modal.classList.remove('hidden');
-  journalFocusIdx = Math.max(0, activeJournalSaga - 1);
+  journalFocusIdx = activeJournalSaga === 'bounties' ? SAGAS.length : Math.max(0, Number(activeJournalSaga) - 1);
   if (activeInputDevice === 'xbox') applyJournalFocus();
   audio.sfx('page');
 }
@@ -2511,19 +3087,33 @@ function renderSpotlight(force = false) {
       .map(sk => {
         const unlocked = isSkinUnlocked(hero.id, sk.id, save);
         const isSel = activeSkin && sk.id === activeSkin.id;
+        const reqLabel = sk.featDesc && !String(sk.unlockDesc || '').includes(sk.featDesc)
+          ? `${sk.unlockDesc} • ${sk.featDesc}`
+          : (sk.unlockDesc || sk.featDesc || 'Locked');
         return `
           <button
             type="button"
             class="skin-pill ${isSel ? 'selected' : ''} ${unlocked ? '' : 'locked'}"
             data-skin-id="${sk.id}"
-            title="${unlocked ? `Equip ${sk.name}` : `Locked — ${sk.unlockDesc}`}"
+            title="${unlocked ? `Equip ${sk.name}` : `Locked — ${escHtml(reqLabel)}`}"
             ${unlocked ? '' : 'aria-disabled="true"'}
           >
             <span>${unlocked ? (sk.badge || '✨') : '🔒'}</span>
             <span>${sk.name}</span>
-            ${unlocked ? '' : `<span class="skin-req">${sk.unlockDesc}</span>`}
+            ${unlocked ? '' : `<span class="skin-req">${escHtml(sk.featDesc || sk.unlockDesc)}</span>`}
           </button>
         `;
+      })
+      .join('');
+
+    const maxLv = mastery?.maxLevel || HERO_MASTERY_XP.length || 10;
+    const curLv = mastery?.level || 1;
+    const milestonePipsHtml = [3, 5, 7, 10]
+      .map(mlv => {
+        const mDef = MASTERY_MILESTONES?.[mlv];
+        const unlockedM = curLv >= mlv;
+        const mTitle = mDef ? `Lv ${mlv}: ${mDef.label} — ${mDef.desc}` : `Lv ${mlv}`;
+        return `<span class="mastery-m-pip ${unlockedM ? 'is-lit' : ''}" title="${escHtml(mTitle)}">${unlockedM ? '★' : '·'} Lv ${mlv}</span>`;
       })
       .join('');
 
@@ -2553,19 +3143,20 @@ function renderSpotlight(force = false) {
       </div>
       <div class="mastery-strip ${mastery?.isMax ? 'is-max' : ''}" id="spotlight-mastery">
         <div class="mastery-top-row">
-          <span class="mastery-lv-pill ${mastery?.isMax ? 'is-max' : ''}">${mastery?.isMax ? '★ LV 5 / 5' : `LV ${mastery?.level || 1} / 5`}</span>
+          <span class="mastery-lv-pill ${mastery?.isMax ? 'is-max' : ''}">${mastery?.isMax ? `★ LV ${maxLv} / ${maxLv}` : `LV ${curLv} / ${maxLv}`}</span>
           <div class="mastery-xp-track" role="progressbar" aria-valuenow="${Math.round(mastery?.pct || 0)}" aria-valuemin="0" aria-valuemax="100" aria-label="Hero Mastery XP progress">
             <div class="mastery-xp-fill ${mastery?.isMax ? 'is-max' : ''}" data-pct="${Math.max(0, Math.min(100, Math.round(mastery?.pct || 0)))}"></div>
           </div>
           <span class="mastery-xp-text ${mastery?.isMax ? 'is-max' : ''}">${mastery?.isMax ? 'MAX MASTERY!' : `${mastery?.xp || 0} / ${mastery?.nextLvXp || HERO_MASTERY_XP[1]} XP`}</span>
         </div>
+        <div class="mastery-milestones-row" aria-label="Mastery milestone tiers">${milestonePipsHtml}</div>
         ${passive ? `
-          <div class="mastery-passive-row" title="${escHtml(passive.desc)}${passive.lv5Bonus ? ` | Lv 5 Bonus: ${escHtml(passive.lv5Bonus)}` : ''}">
+          <div class="mastery-passive-row" title="${escHtml(passive.desc)}">
             <span class="mastery-passive-pill ${mastery?.passiveUnlocked ? 'is-unlocked' : 'is-locked'}">
               <span class="mastery-passive-name">${passive.icon} ${escHtml(passive.name)}</span>
-              <span class="mastery-passive-status ${mastery?.passiveUnlocked ? 'is-active' : 'is-locked'}">${mastery?.passiveUnlocked ? 'ACTIVE' : `🔒 Lv ${passive.unlockLv || 3}`}</span>
+              <span class="mastery-passive-status ${mastery?.passiveUnlocked ? 'is-active' : 'is-locked'}">${mastery?.passiveUnlocked ? 'ACTIVE' : '🔒 Lv 5'}</span>
             </span>
-            <span class="mastery-passive-desc">${escHtml(mastery?.isLv5 && passive.lv5Bonus ? `${passive.desc} ★ Lv 5: ${passive.lv5Bonus}` : passive.desc)}</span>
+            <span class="mastery-passive-desc">${escHtml(mastery?.level >= 5 && passive.lv5Bonus ? `${passive.desc} ★ ${passive.lv5Bonus}` : passive.desc)}</span>
           </div>
         ` : ''}
       </div>
@@ -2659,7 +3250,7 @@ function buildMenuUI() {
       const isSel = h.id === engineState.selectedHeroId;
       const mastery = getHeroMastery(h.id, save);
       const isMax = Boolean(mastery?.isMax);
-      const lvLabel = isMax ? '★ LV 5' : `LV ${mastery?.level || 1}`;
+      const lvLabel = isMax ? `★ LV ${mastery?.maxLevel || 10}` : `LV ${mastery?.level || 1}`;
       return `
       <button type="button" class="roster-card ${isSel ? 'selected' : ''}" data-hero="${h.id}" role="option" aria-selected="${isSel}" style="--hero-color:${h.color};" title="${h.name} (${lvLabel}) — ${h.ability}">
         <span class="roster-lv-badge ${isMax ? 'is-max' : ''}">${lvLabel}</span>
@@ -2855,16 +3446,44 @@ function bindUI() {
 
   bindSettingsUI();
 
-  // Upgrades Bench Modal bindings (#9)
-  document.getElementById('btn-open-upgrades')?.addEventListener('click', openUpgradesModal);
-  document.getElementById('btn-pause-upgrades')?.addEventListener('click', openUpgradesModal);
+  // Upgrades Bench Modal bindings (#9 + Wave 7 4-Tab Economy Hub)
+  document.getElementById('btn-open-upgrades')?.addEventListener('click', () => openUpgradesModal());
+  document.getElementById('btn-pause-upgrades')?.addEventListener('click', () => openUpgradesModal());
   document.getElementById('btn-close-upgrades')?.addEventListener('click', closeUpgradesModal);
+  document.querySelectorAll('#upgrades-tabs [data-upg-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      audio.sfx('page');
+      setUpgradeTab(btn.dataset.upgTab);
+    });
+  });
   const upgradesOverlay = document.getElementById('upgrades-overlay');
   if (upgradesOverlay) {
     upgradesOverlay.addEventListener('click', e => {
       if (e.target === upgradesOverlay) closeUpgradesModal();
     });
   }
+
+  // Wave 7: Daily Dispatch, Family Rivalry Banner & 2P Bubble Rescue
+  document.getElementById('btn-daily-dispatch')?.addEventListener('click', () => {
+    audio.sfx('daily_fanfare');
+    if (typeof startDailyDispatch === 'function') startDailyDispatch();
+  });
+  document.getElementById('btn-rivalry-reclaim')?.addEventListener('click', () => {
+    if (!currentRivalryEntry) return;
+    const targetLv = Number(currentRivalryEntry.lv) || 1;
+    audio.sfx('page');
+    launchSpecificLevel(targetLv);
+  });
+  document.getElementById('btn-rivalry-dismiss')?.addEventListener('click', () => {
+    if (!currentRivalryEntry) return;
+    dismissRivalry(currentRivalryEntry.id);
+    audio.sfx('page');
+    renderRivalryBanner();
+  });
+  document.getElementById('btn-p2-rescue')?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    if (typeof triggerP2BubbleRescue === 'function') triggerP2BubbleRescue();
+  });
 
   // Wave 2 Modal Bindings: Profiles (#1), Trophies (#2), Journal (#3), Sandbox (#4)
   document.getElementById('btn-open-profiles')?.addEventListener('click', openProfilesModal);
@@ -3118,6 +3737,30 @@ function bindUI() {
     const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
     const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
     const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
+    const endlessPerkOpen = !document.getElementById('endless-perk-overlay')?.classList.contains('hidden');
+
+    if (endlessPerkOpen) {
+      if (e.code === 'Digit1' || e.code === 'Numpad1') {
+        e.preventDefault();
+        pickEndlessPerkByIdx(0);
+      } else if (e.code === 'Digit2' || e.code === 'Numpad2') {
+        e.preventDefault();
+        pickEndlessPerkByIdx(1);
+      } else if (e.code === 'Digit3' || e.code === 'Numpad3') {
+        e.preventDefault();
+        pickEndlessPerkByIdx(2);
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        stepModalNav(1, 0);
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        stepModalNav(-1, 0);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        activateModalFocus();
+      }
+      return;
+    }
 
     if (scorecardOpen) {
       if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
@@ -3332,6 +3975,10 @@ function bindUI() {
       if (!e.repeat && idx >= 0 && idx < HEROES.length) {
         swapHero(HEROES[idx].id);
       }
+    }
+    if (e.code === 'KeyR' && !e.repeat && coop) {
+      e.preventDefault();
+      if (typeof triggerP2BubbleRescue === 'function') triggerP2BubbleRescue();
     }
     if (e.code === 'Escape') {
       if (engineState.gameState === 'playing') {
@@ -3676,9 +4323,67 @@ function activatePauseFocus() {
   if (target) target.click();
 }
 
+function openEndlessPerkModal(wave = 3, choices = null) {
+  const modal = document.getElementById('endless-perk-overlay');
+  const kicker = document.getElementById('endless-perk-kicker');
+  const grid = document.getElementById('endless-perk-grid');
+  if (!modal || !grid) return;
+
+  const list = Array.isArray(choices) && choices.length > 0
+    ? choices.map(c => (typeof c === 'string' ? ENDLESS_PERKS.find(p => p.id === c) : c)).filter(Boolean)
+    : ENDLESS_PERKS.slice(0, 3);
+  activeEndlessPerkChoices = list.slice(0, 3);
+  endlessPerkFocusIdx = 0;
+
+  if (kicker) kicker.textContent = `♾️ WAVE ${wave} CLEAR — SUPPLY DROP!`;
+  grid.innerHTML = activeEndlessPerkChoices.map((perk, idx) => `
+    <button type="button" class="endless-perk-choice" data-perk-id="${escHtml(perk.id)}" data-perk-idx="${idx}">
+      <span class="endless-perk-hotkey">${idx + 1}</span>
+      <span class="endless-perk-icon">${perk.icon || '⚡'}</span>
+      <span class="endless-perk-name">${escHtml(perk.name)}</span>
+      <span class="endless-perk-desc">${escHtml(perk.desc)}</span>
+      <span class="endless-perk-cta">SELECT PERK</span>
+    </button>
+  `).join('');
+
+  grid.querySelectorAll('.endless-perk-choice').forEach(btn => {
+    btn.addEventListener('click', () => {
+      pickEndlessPerkByIdx(Number(btn.dataset.perkIdx));
+    });
+  });
+
+  modal.classList.remove('hidden');
+  applyEndlessPerkFocus();
+}
+
+function closeEndlessPerkModal() {
+  const modal = document.getElementById('endless-perk-overlay');
+  if (modal) modal.classList.add('hidden');
+  clearGamepadFocus('#endless-perk-overlay');
+  activeEndlessPerkChoices = [];
+}
+
+function applyEndlessPerkFocus() {
+  const btns = Array.from(document.querySelectorAll('#endless-perk-grid .endless-perk-choice'));
+  clearGamepadFocus('#endless-perk-overlay');
+  if (!btns.length) return;
+  endlessPerkFocusIdx = ((endlessPerkFocusIdx % btns.length) + btns.length) % btns.length;
+  btns[endlessPerkFocusIdx].classList.add('gp-focus');
+}
+
+function pickEndlessPerkByIdx(idx) {
+  const perk = activeEndlessPerkChoices[idx];
+  if (!perk) return;
+  closeEndlessPerkModal();
+  if (typeof applyEndlessPerk === 'function') {
+    applyEndlessPerk(perk.id);
+  }
+}
+
 function isAnyModalOpen() {
   return (
     isJukeboxOpen() ||
+    !document.getElementById('endless-perk-overlay')?.classList.contains('hidden') ||
     !document.getElementById('jukebox-overlay')?.classList.contains('hidden') ||
     !document.getElementById('photo-overlay')?.classList.contains('hidden') ||
     !document.getElementById('scorecard-overlay')?.classList.contains('hidden') ||
@@ -3694,6 +4399,7 @@ function isAnyModalOpen() {
 }
 
 function stepModalNav(dx, dy) {
+  const endlessPerkOpen = !document.getElementById('endless-perk-overlay')?.classList.contains('hidden');
   const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
   const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
@@ -3704,6 +4410,16 @@ function stepModalNav(dx, dy) {
   const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (endlessPerkOpen) {
+    const btns = Array.from(document.querySelectorAll('#endless-perk-grid .endless-perk-choice'));
+    if (!btns.length) return;
+    const step = dx !== 0 ? dx : dy;
+    endlessPerkFocusIdx = ((endlessPerkFocusIdx + step) % btns.length + btns.length) % btns.length;
+    applyEndlessPerkFocus();
+    audio.sfx('page');
+    return;
+  }
 
   if (jukeboxOpen) {
     stepJukeboxFocus(dx, dy);
@@ -3751,16 +4467,13 @@ function stepModalNav(dx, dy) {
   }
 
   if (journalOpen) {
-    if (dx !== 0) {
-      const nextSaga = ((activeJournalSaga - 1 + dx + SAGAS.length) % SAGAS.length) + 1;
-      activeJournalSaga = nextSaga;
-      journalFocusIdx = nextSaga - 1;
-      renderJournalModal();
+    const targets = getJournalNavTargets();
+    if (!targets.length) return;
+    if (dx !== 0 || dy !== 0) {
+      const step = dx !== 0 ? dx : dy;
+      journalFocusIdx = ((journalFocusIdx + step) % targets.length + targets.length) % targets.length;
       applyJournalFocus();
       audio.sfx('page');
-    } else if (dy !== 0) {
-      const grid = document.getElementById('journal-grid');
-      if (grid) grid.scrollBy({ top: dy * 140, behavior: 'smooth' });
     }
     return;
   }
@@ -3776,7 +4489,7 @@ function stepModalNav(dx, dy) {
   }
 
   if (upgradesOpen) {
-    const btns = Array.from(document.querySelectorAll('#upgrades-grid .upgrade-buy-btn'));
+    const btns = getUpgradesNavTargets();
     if (!btns.length) return;
     const step = dx !== 0 ? dx : dy * 2;
     upgradesFocusIdx = ((upgradesFocusIdx + step) % btns.length + btns.length) % btns.length;
@@ -3858,6 +4571,7 @@ function stepModalNav(dx, dy) {
 }
 
 function activateModalFocus() {
+  const endlessPerkOpen = !document.getElementById('endless-perk-overlay')?.classList.contains('hidden');
   const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
   const photoOpen = !document.getElementById('photo-overlay')?.classList.contains('hidden');
   const scorecardOpen = !document.getElementById('scorecard-overlay')?.classList.contains('hidden');
@@ -3868,6 +4582,11 @@ function activateModalFocus() {
   const sandboxOpen = !document.getElementById('sandbox-overlay')?.classList.contains('hidden');
   const missionsOpen = !document.getElementById('missions-overlay')?.classList.contains('hidden');
   const settingsOpen = !document.getElementById('settings-overlay')?.classList.contains('hidden');
+
+  if (endlessPerkOpen) {
+    pickEndlessPerkByIdx(Math.max(0, Math.min(activeEndlessPerkChoices.length - 1, endlessPerkFocusIdx)));
+    return;
+  }
 
   if (jukeboxOpen) {
     activateJukeboxFocus();
@@ -3912,8 +4631,8 @@ function activateModalFocus() {
   }
 
   if (journalOpen) {
-    const tabs = Array.from(document.querySelectorAll('#journal-tabs .tab-btn'));
-    const el = tabs[Math.max(0, Math.min(tabs.length - 1, journalFocusIdx))];
+    const targets = getJournalNavTargets();
+    const el = targets[Math.max(0, Math.min(targets.length - 1, journalFocusIdx))];
     if (el) el.click();
     return;
   }
@@ -3926,7 +4645,7 @@ function activateModalFocus() {
   }
 
   if (upgradesOpen) {
-    const btns = Array.from(document.querySelectorAll('#upgrades-grid .upgrade-buy-btn'));
+    const btns = getUpgradesNavTargets();
     const el = btns[Math.max(0, Math.min(btns.length - 1, upgradesFocusIdx))];
     if (el) el.click();
     return;
@@ -3983,6 +4702,10 @@ initGamepad({
   onModalNav: stepModalNav,
   onModalSelect: activateModalFocus,
   onCloseModal: () => {
+    const endlessPerkOpen = !document.getElementById('endless-perk-overlay')?.classList.contains('hidden');
+    if (endlessPerkOpen) {
+      return;
+    }
     const jukeboxOpen = isJukeboxOpen() || !document.getElementById('jukebox-overlay')?.classList.contains('hidden');
     if (jukeboxOpen) {
       closeJukeboxModal();
@@ -4085,7 +4808,8 @@ initEngine({
   onLevelComplete: summary => openScorecard(summary, false),
   onGameOver: summary => openScorecard(summary, true),
   onAchievementUnlocked: ach => showAchievementToast(ach, false),
-  onHeroLevelUp: res => handleHeroLevelUp(res)
+  onHeroLevelUp: res => handleHeroLevelUp(res),
+  onEndlessPerkDraft: ({ wave, choices }) => openEndlessPerkModal(wave, choices)
 });
 
 autoBootAssets(statusText => {

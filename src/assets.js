@@ -15,7 +15,8 @@ const DEFAULT_ASSET_MANIFEST = {
     enemies_anim: 'assets/enemies_anim.png',
     flyers_anim: 'assets/flyers_anim.png',
     bosses_anim: 'assets/bosses_anim.png',
-    boss_mothership_anim: 'assets/boss_mothership_anim.png'
+    boss_mothership_anim: 'assets/boss_mothership_anim.png',
+    boss_tremor_anim: 'assets/boss_tremor_anim.png'
   },
   heroCards: {
     cody: 'assets/cards/cody.jpg',
@@ -240,7 +241,7 @@ export const heroSprites = {}; // heroId -> { sprite: canvas, portrait: dataUrl 
 export const heroAnimations = {}; // heroId -> { idle, run: [...], jump, land, attack, special }
 export const enemyAnimations = {}; // enemyId -> { idle, run: [f1, f2], shoot: f3 }
 export const flyerAnimations = {}; // flyerId -> { idle, fly: [f1, f2], shoot: f3 }
-export const bossAnimations = {}; // 'ai_core' | 'rift_overlord' -> { idle, charge, telegraph, attack }
+export const bossAnimations = {}; // 'mothership' | 'mega_tremor' | 'ai_core' | 'rift_overlord' -> { idle, charge, telegraph, attack }
 export const heroCardArt = {}; // heroId -> URL/dataUrl (HD comic full-body art for SELECT YOUR HERO cards)
 const heroCardArtHd = {}; // heroId -> true once crisp assets/cards/<hero>.jpg has loaded
 
@@ -362,6 +363,20 @@ function buildSlotsFromManifest(manifest) {
         ? manifest.boss_mothership_anim
         : 'assets/boss_mothership_anim.png',
     type: 'boss_mothership_grid',
+    boot: true
+  });
+
+  slots.push({
+    key: 'boss_tremor_anim',
+    tab: 'Heroes',
+    label: 'Saga 2 Animated Cataclysm Mega-Tremor (1×4 Sheet)',
+    path:
+      typeof manifest.core?.boss_tremor_anim === 'string'
+        ? manifest.core.boss_tremor_anim
+        : typeof manifest.boss_tremor_anim === 'string'
+        ? manifest.boss_tremor_anim
+        : 'assets/boss_tremor_anim.png',
+    type: 'boss_tremor_grid',
     boot: true
   });
 
@@ -1532,6 +1547,33 @@ function processMothershipAnimGrid(img) {
   return { cleanCanvas: c, slices: frames };
 }
 
+function processTremorAnimGrid(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0);
+
+  const cellW = Math.floor(w / 4);
+  const cellH = h;
+  const frames = [];
+  for (let col = 0; col < 4; col++) {
+    const fc = document.createElement('canvas');
+    fc.width = cellW;
+    fc.height = cellH;
+    fc.getContext('2d').drawImage(c, col * cellW, 0, cellW, cellH, 0, 0, cellW, cellH);
+    frames.push(fc);
+  }
+  bossAnimations.mega_tremor = {
+    idle: frames[0] || null,
+    charge: frames[1] || frames[0] || null,
+    telegraph: frames[2] || frames[0] || null,
+    attack: frames[3] || frames[2] || frames[0] || null
+  };
+  return { cleanCanvas: c, slices: frames };
+}
+
 function processCodySpriteSheet(img) {
   const sheetBg = sampleSheetBgColor(img);
   const idle = cutTransparentFrame(img, CODY_SPRITE_FRAMES.idle, sheetBg, 44);
@@ -1770,7 +1812,8 @@ export function getHeroSprite(heroId, heroIdx) {
 }
 
 export function getBossAnimFrame(sagaId, state = {}) {
-  const bossId = sagaId === 1 ? 'mothership' : sagaId === 3 ? 'ai_core' : sagaId === 4 ? 'rift_overlord' : null;
+  const bossId =
+    sagaId === 1 ? 'mothership' : sagaId === 2 ? 'mega_tremor' : sagaId === 3 ? 'ai_core' : sagaId === 4 ? 'rift_overlord' : null;
   if (!bossId) return null;
   const anim = bossAnimations[bossId];
   if (!anim) return null;
@@ -1867,6 +1910,9 @@ export function registerAsset(key, img, dataUrl = null, isManualOverride = false
   } else if (slot && slot.type === 'boss_mothership_grid') {
     const { cleanCanvas, slices } = processMothershipAnimGrid(img);
     assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'boss_tremor_grid') {
+    const { cleanCanvas, slices } = processTremorAnimGrid(img);
+    assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'hero_anim_cody') {
     const slices = processCodySpriteSheet(img);
     assets[key] = { img, slices, grid: [], dataUrl };
@@ -1940,7 +1986,7 @@ export function warmUpSagaGPU(sagaId) {
   const prefix = `saga${sagaId}_`;
 
   Object.keys(assets).forEach(k => {
-    if (k.startsWith(prefix) || k === 'heroes' || k === 'enemies_anim' || k === 'flyers_anim' || k === 'bosses_anim' || k === 'boss_mothership_anim') {
+    if (k.startsWith(prefix) || k === 'heroes' || k === 'enemies_anim' || k === 'flyers_anim' || k === 'bosses_anim' || k === 'boss_mothership_anim' || k === 'boss_tremor_anim') {
       const entry = assets[k];
       if (entry.img) octx.drawImage(entry.img, 0, 0, 256, 144);
       entry.slices.forEach(s => octx.drawImage(s, 0, 0, 64, 64));
@@ -2053,6 +2099,7 @@ export function routeBulkFilename(name, relativePath = '') {
   if (n.includes('flyers_anim')) return 'flyers_anim';
   if (n.includes('bosses_anim')) return 'bosses_anim';
   if (n.includes('boss_mothership_anim')) return 'boss_mothership_anim';
+  if (n.includes('boss_tremor_anim')) return 'boss_tremor_anim';
   if (n.includes('hero')) return 'heroes';
   if (n.includes('cody')) return 'char_cody';
   if (n.includes('shep_brigitte_megan')) return 'char_shep_brigitte_megan';

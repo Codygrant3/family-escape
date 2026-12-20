@@ -1707,6 +1707,142 @@ export class MidiAudioEngine {
       return;
     }
 
+    if (kind === 'parry') {
+      // Golden resonant metallic chime + crisp sub-bass impact thump
+      trigVoice(195, t, 0.24, 'sine', 0.34, 42);
+      trigVoice(1046.5, t, 0.38, 'triangle', 0.16, 1020);
+      trigVoice(1567.98, t + 0.006, 0.34, 'sine', 0.13, 1550);
+      trigVoice(2349.32, t + 0.01, 0.26, 'sine', 0.08);
+      trigVoice(3135.96, t + 0.018, 0.2, 'triangle', 0.05);
+      trigVoice(420, t + 0.025, 0.16, 'sine', 0.08, 1280);
+      this.trigNoiseBurst(t, 0.045, 4400, 0.18);
+      return;
+    }
+
+    if (kind === 'chain_emp') {
+      // Crackling high-voltage cyan EMP discharge + downward synth sweep
+      trigVoice(1420, t, 0.36, 'sawtooth', 0.14, 72, 3200);
+      trigVoice(210, t, 0.32, 'sine', 0.26, 38);
+      trigVoice(880, t + 0.05, 0.28, 'triangle', 0.07, 290);
+      [0, 0.038, 0.082, 0.135].forEach((offset, idx) => {
+        const ct = t + offset;
+        this.trigNoiseBurst(ct, 0.032, 3600 + idx * 550, 0.16 - idx * 0.02);
+        trigVoice(2100 - idx * 320, ct, 0.045, 'square', 0.065, 620, 4200);
+      });
+      return;
+    }
+
+    if (kind === 'puzzle_break') {
+      // Heavy metallic vault-door / sonic-glass shatter crunch + reward sparkle
+      trigVoice(145, t, 0.34, 'sine', 0.34, 32);
+      this.trigNoiseBurst(t, 0.2, 680, 0.25);
+      this.trigNoiseBurst(t + 0.015, 0.12, 3800, 0.2);
+      this.trigNoiseBurst(t + 0.055, 0.1, 5200, 0.16);
+      [
+        [1920, 0.02, 0.11],
+        [2780, 0.045, 0.1],
+        [3440, 0.07, 0.12],
+        [2310, 0.095, 0.09]
+      ].forEach(([hz, offset, dur]) => {
+        trigVoice(hz, t + offset, dur, 'triangle', 0.085, hz * 0.78);
+      });
+      trigVoice(783.99, t + 0.16, 0.22, 'triangle', 0.13);
+      trigVoice(1046.5, t + 0.22, 0.26, 'triangle', 0.14);
+      trigVoice(1567.98, t + 0.28, 0.34, 'sine', 0.12);
+      return;
+    }
+
+    if (kind === 'daily_fanfare') {
+      // Quick 3-note heroic brass/triangle dispatch fanfare (G4 -> C5 -> G5)
+      const notes = [392.0, 523.25, 783.99];
+      const offsets = [0, 0.095, 0.195];
+      notes.forEach((hz, idx) => {
+        const nt = t + offsets[idx];
+        const isLast = idx === notes.length - 1;
+        const dur = isLast ? 0.42 : 0.115;
+        const brass = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        brass.type = 'sawtooth';
+        brass.frequency.setValueAtTime(hz, nt);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(420, nt);
+        flt.frequency.exponentialRampToValueAtTime(isLast ? 2400 : 1950, nt + 0.032);
+        flt.frequency.exponentialRampToValueAtTime(isLast ? 980 : 880, nt + dur);
+        const bv = isLast ? 0.12 : 0.095;
+        gain.gain.setValueAtTime(0.001, nt);
+        gain.gain.linearRampToValueAtTime(bv, nt + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.001, nt + dur);
+        brass.connect(flt);
+        flt.connect(gain);
+        gain.connect(dest);
+        brass.start(nt);
+        brass.stop(nt + dur + 0.02);
+
+        trigVoice(hz, nt, dur, 'triangle', isLast ? 0.18 : 0.13);
+        if (isLast) {
+          trigVoice(hz * 2, nt, 0.34, 'sine', 0.075);
+          trigVoice(659.25, nt, 0.38, 'triangle', 0.095);
+        }
+      });
+      return;
+    }
+
+    if (kind === 'perk_pick') {
+      // Bright rising arcade power-up arpeggio
+      this.trigNoiseBurst(t, 0.022, 3000, 0.09);
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+      notes.forEach((hz, idx) => {
+        const nt = t + idx * 0.036;
+        const isLast = idx === notes.length - 1;
+        trigVoice(hz, nt, isLast ? 0.28 : 0.085, 'triangle', isLast ? 0.17 : 0.12);
+        trigVoice(hz, nt, 0.045, 'square', isLast ? 0.055 : 0.04, null, 2800);
+      });
+      trigVoice(1567.98, t + 0.16, 0.26, 'sine', 0.085);
+      return;
+    }
+
+    if (kind === 'rivalry_alert') {
+      // Punchy retro newsroom / comic headline stinger
+      trigVoice(1174.66, t, 0.042, 'square', 0.105, null, 2600);
+      this.trigNoiseBurst(t, 0.02, 3600, 0.08);
+      trigVoice(1174.66, t + 0.055, 0.042, 'square', 0.105, null, 2600);
+      this.trigNoiseBurst(t + 0.055, 0.02, 3600, 0.08);
+
+      const stabT = t + 0.11;
+      trigVoice(146.83, stabT, 0.24, 'sine', 0.26, 52);
+      [293.66, 440.0, 587.33].forEach((hz, idx) => {
+        trigVoice(hz, stabT, 0.26, 'sawtooth', idx === 1 ? 0.095 : 0.08, null, 2100);
+      });
+      trigVoice(880.0, stabT, 0.26, 'triangle', 0.12, 932.33);
+      return;
+    }
+
+    if (kind === 'bubble_warp') {
+      // Playful rising harmonic pop-bloop (2P Co-Op Bubble Teleport rescue)
+      const bloop = this.ctx.createOscillator();
+      const bloopGain = this.ctx.createGain();
+      bloop.type = 'sine';
+      bloop.frequency.setValueAtTime(260, t);
+      bloop.frequency.exponentialRampToValueAtTime(540, t + 0.055);
+      bloop.frequency.exponentialRampToValueAtTime(460, t + 0.085);
+      bloop.frequency.exponentialRampToValueAtTime(880, t + 0.14);
+      bloopGain.gain.setValueAtTime(0.001, t);
+      bloopGain.gain.linearRampToValueAtTime(0.18, t + 0.015);
+      bloopGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      bloop.connect(bloopGain);
+      bloopGain.connect(dest);
+      bloop.start(t);
+      bloop.stop(t + 0.17);
+
+      trigVoice(390, t + 0.015, 0.145, 'sine', 0.11, 1320);
+      // Bubble pop release + sparkle
+      trigVoice(680, t + 0.14, 0.06, 'sine', 0.19, 1980);
+      this.trigNoiseBurst(t + 0.14, 0.025, 4200, 0.11);
+      trigVoice(1567.98, t + 0.155, 0.18, 'triangle', 0.08, 2093.0);
+      return;
+    }
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.connect(g);

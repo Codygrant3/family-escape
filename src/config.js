@@ -586,7 +586,12 @@ export const DIFFICULTY_MODES = {
     enemyDmgMult: 0.65,
     enemyFireMult: 1.35, // higher = slower cadence
     bossHpMult: 0.8,
-    scoreMult: 0.85
+    scoreMult: 0.85,
+    xpMult: 1.0,
+    bossBonusStar: false,
+    coyoteBonus: 0.05,
+    autoReviveOnce: true,
+    pitDmg: 12
   },
   family: {
     id: 'family',
@@ -596,7 +601,12 @@ export const DIFFICULTY_MODES = {
     enemyDmgMult: 1.0,
     enemyFireMult: 1.0,
     bossHpMult: 1.0,
-    scoreMult: 1.0
+    scoreMult: 1.0,
+    xpMult: 1.0,
+    bossBonusStar: false,
+    coyoteBonus: 0,
+    autoReviveOnce: false,
+    pitDmg: 25
   },
   heroic: {
     id: 'heroic',
@@ -606,7 +616,12 @@ export const DIFFICULTY_MODES = {
     enemyDmgMult: 1.25,
     enemyFireMult: 0.82,
     bossHpMult: 1.18,
-    scoreMult: 1.25
+    scoreMult: 1.25,
+    xpMult: 1.25,
+    bossBonusStar: true,
+    coyoteBonus: 0,
+    autoReviveOnce: false,
+    pitDmg: 25
   },
   nightmare: {
     id: 'nightmare',
@@ -616,7 +631,12 @@ export const DIFFICULTY_MODES = {
     enemyDmgMult: 1.5,
     enemyFireMult: 0.68,
     bossHpMult: 1.35,
-    scoreMult: 1.5
+    scoreMult: 1.5,
+    xpMult: 1.5,
+    bossBonusStar: true,
+    coyoteBonus: 0,
+    autoReviveOnce: false,
+    pitDmg: 30
   }
 };
 
@@ -675,31 +695,31 @@ export const HERO_SKINS = {
   cody: [
     { id: 'default', name: 'Classic Suit', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '👔' },
     { id: 'tactical', name: 'Tactical Riot', unlockDesc: '6 ★ or Saga 1', reqStars: 6, reqLevel: 5, filter: 'saturate(1.25) hue-rotate(-14deg)', accessory: 'visor_blue', badge: '🕶️' },
-    { id: 'rift_gold', name: 'Rift Champion', unlockDesc: '30 ★', reqStars: 30, filter: 'contrast(1.08) saturate(1.35)', accessory: 'cape_gold', badge: '👑' }
+    { id: 'rift_gold', name: 'Rift Champion', unlockDesc: '30 ★ or Defeat any EX Boss', reqStars: 30, reqFeat: 'beat_ex_boss', featDesc: 'Defeat any EX Boss', filter: 'contrast(1.08) saturate(1.35)', accessory: 'cape_gold', badge: '👑' }
   ],
   megan: [
     { id: 'default', name: 'Maple Dress', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '✨' },
-    { id: 'aero_pink', name: 'Aero Wing', unlockDesc: '8 ★ or Saga 2', reqStars: 8, reqLevel: 11, filter: 'saturate(1.3) hue-rotate(12deg)', accessory: 'wings_pink', badge: '🪽' },
+    { id: 'aero_pink', name: 'Aero Wing', unlockDesc: '8 ★, Saga 2, or Beat Lv 8 as Megan', reqStars: 8, reqLevel: 11, reqFeat: 'clear_lv8_megan', featDesc: 'Beat Lv 8 as Megan', filter: 'saturate(1.3) hue-rotate(12deg)', accessory: 'wings_pink', badge: '🪽' },
     { id: 'starlight', name: 'Starlight Commander', unlockDesc: '32 ★', reqStars: 32, filter: 'brightness(1.08) saturate(1.35)', accessory: 'halo_gold', badge: '🌟' }
   ],
   shep: [
     { id: 'default', name: 'Gray Hoodie', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '⚡' },
-    { id: 'cyber_neon', name: 'Cyber Runner', unlockDesc: '10 ★ or Saga 3', reqStars: 10, reqLevel: 16, filter: 'hue-rotate(155deg) saturate(1.4)', accessory: 'visor_cyan', badge: '🤖' },
+    { id: 'cyber_neon', name: 'Cyber Runner', unlockDesc: '10 ★, Saga 3, or Beat Lv 15 as Shep', reqStars: 10, reqLevel: 16, reqFeat: 'clear_lv15_shep', featDesc: 'Beat Lv 15 as Shep', filter: 'hue-rotate(155deg) saturate(1.4)', accessory: 'visor_cyan', badge: '🤖' },
     { id: 'volt_king', name: 'Lightning Ace', unlockDesc: '36 ★', reqStars: 36, filter: 'saturate(1.45) brightness(1.06)', accessory: 'aura_gold', badge: '⚡' }
   ],
   scooby: [
     { id: 'default', name: 'Blue Bandana', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '🐕' },
-    { id: 'astro_hound', name: 'Astro Hound', unlockDesc: '6 ★', reqStars: 6, filter: 'saturate(1.15)', accessory: 'space_helmet', badge: '🧑‍🚀' },
+    { id: 'astro_hound', name: 'Astro Hound', unlockDesc: '6 ★ or Beat Lv 4 as Scooby', reqStars: 6, reqFeat: 'clear_lv4_scooby', featDesc: 'Beat Lv 4 as Scooby', filter: 'saturate(1.15)', accessory: 'space_helmet', badge: '🧑‍🚀' },
     { id: 'quake_king', name: 'Seismic Titan', unlockDesc: '24 ★', reqStars: 24, filter: 'contrast(1.12) saturate(1.3)', accessory: 'cape_red', badge: '🌋' }
   ],
   brigitte: [
     { id: 'default', name: 'Leopard Hoodie', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '🦊' },
-    { id: 'super_pom', name: 'Super-Cape Pom', unlockDesc: '6 ★', reqStars: 6, filter: 'saturate(1.2)', accessory: 'cape_red', badge: '🦸' },
+    { id: 'super_pom', name: 'Super-Cape Pom', unlockDesc: '6 ★ or 5 Perfect Parries', reqStars: 6, reqFeat: 'parry_5', featDesc: 'Land 5 Perfect Parries', filter: 'saturate(1.2)', accessory: 'cape_red', badge: '🦸' },
     { id: 'royal_pom', name: 'Princess Sonic', unlockDesc: '28 ★', reqStars: 28, filter: 'brightness(1.07) saturate(1.28)', accessory: 'crown_gold', badge: '👑' }
   ],
   charlie: [
     { id: 'default', name: 'Scout Coat', unlockDesc: 'Unlocked', reqStars: 0, filter: '', accessory: null, badge: '🐾' },
-    { id: 'stealth_ops', name: 'Night-Ops Scout', unlockDesc: '8 ★', reqStars: 8, filter: 'contrast(1.12) saturate(1.2)', accessory: 'visor_green', badge: '🥽' },
+    { id: 'stealth_ops', name: 'Night-Ops Scout', unlockDesc: '8 ★ or Rescue 16 Neighbors', reqStars: 8, reqFeat: 'rescue_16', featDesc: 'Rescue 16 Neighbors', filter: 'contrast(1.12) saturate(1.2)', accessory: 'visor_green', badge: '🥽' },
     { id: 'emerald_dash', name: 'Rift Strider', unlockDesc: '28 ★', reqStars: 28, filter: 'hue-rotate(24deg) saturate(1.4)', accessory: 'scarf_cyan', badge: '💫' }
   ]
 };
@@ -1020,9 +1040,72 @@ export const RESCUE_NPCS = [
 ];
 
 /* =========================================================================
-   INDIVIDUAL HERO MASTERY LEVELS (Lv 1 → Lv 5) & SIGNATURE PASSIVES (#1)
+   INDIVIDUAL HERO MASTERY LEVELS (Lv 1 → Lv 10) & SIGNATURE PASSIVES
    ========================================================================= */
-export const HERO_MASTERY_XP = [0, 120, 320, 620, 1050]; // Lv 1..5 cumulative XP thresholds
+export const HERO_MASTERY_XP = [0, 120, 300, 560, 920, 1400, 2000, 2750, 3650, 4750]; // Lv 1..10 cumulative XP thresholds
+
+export const MASTERY_MILESTONES = {
+  3: { lv: 3, id: 'quick_cd', label: 'Rapid Reflex', desc: '-15% Special & Swap cooldown' },
+  5: { lv: 5, id: 'signature', label: 'Signature Passive', desc: 'Unlocks unique hero passive ability' },
+  7: { lv: 7, id: 'super_charge', label: 'Supercharged Shot', desc: '+25% Charged Shot damage & bigger blast' },
+  10: { lv: 10, id: 'gold_aura', label: 'Maple Legend Aura', desc: 'Golden hero aura & +20% Boss Finisher/Ultimate power' }
+};
+
+/* =========================================================================
+   HERO ROLE BALANCE PERKS (Wave 7 Balance #1)
+   ========================================================================= */
+export const HERO_ROLE_PERKS = {
+  cody: {
+    frontDmgMult: 0.75,
+    shieldBashReachMult: 1.2,
+    knockResist: 0.15,
+    poundRadiusMult: 1.0,
+    desc: '-25% frontal projectile damage & extended Shield Bash'
+  },
+  megan: {
+    frontDmgMult: 1.0,
+    shieldBashReachMult: 1.0,
+    knockResist: 0,
+    poundRadiusMult: 1.0,
+    glideSpeedMult: 1.12,
+    airFireMult: 1.1,
+    desc: 'Smoother aerial control & +10% mid-air shot damage'
+  },
+  shep: {
+    frontDmgMult: 1.0,
+    shieldBashReachMult: 1.0,
+    knockResist: 0,
+    poundRadiusMult: 1.0,
+    dashCooldownMult: 0.85,
+    critBonus: 0.05,
+    desc: '15% faster Dash cooldown & +5% crit chance'
+  },
+  scooby: {
+    frontDmgMult: 1.0,
+    shieldBashReachMult: 1.0,
+    knockResist: 0.55,
+    poundRadiusMult: 1.28,
+    desc: 'Heavy stagger resistance & +28% Ground-Pound shockwave'
+  },
+  brigitte: {
+    frontDmgMult: 1.0,
+    shieldBashReachMult: 1.0,
+    knockResist: 0,
+    poundRadiusMult: 1.0,
+    barkRadiusMult: 1.2,
+    odGainMult: 1.08,
+    desc: '+20% Sonic Bark clear radius & +8% Overdrive gain'
+  },
+  charlie: {
+    frontDmgMult: 1.0,
+    shieldBashReachMult: 1.0,
+    knockResist: 0,
+    poundRadiusMult: 1.0,
+    magnetBonus: 40,
+    sprintMult: 1.08,
+    desc: '+40px pickup magnet & +8% scout sprint speed'
+  }
+};
 
 export const HERO_PASSIVES = {
   cody: {
@@ -1291,4 +1374,327 @@ export const STYLE_RANKS = [
   { id: 'S', minPts: 82, label: 'SUPER SQUAD!', mult: 1.65, color: '#f97316' },
   { id: 'SS', minPts: 104, label: 'SENSATIONAL!!', mult: 1.85, color: '#ec4899' },
   { id: 'SSS', minPts: 128, label: 'FAMILY LEGEND!!', mult: 2.0, color: '#fde047' }
+];
+
+/* =========================================================================
+   COMIC MUTATORS (Wave 7 Loops #7)
+   ========================================================================= */
+export const MUTATORS = [
+  {
+    id: 'big_head',
+    name: 'Big Head Comic',
+    icon: '🎈',
+    desc: 'Oversized bobblehead comic heroes!',
+    scoreMult: 1.05
+  },
+  {
+    id: 'turbo',
+    name: 'Turbo 1.25×',
+    icon: '⏩',
+    desc: 'Everything runs 25% faster!',
+    scoreMult: 1.25
+  },
+  {
+    id: 'glass_cannon',
+    name: 'Glass Cannon',
+    icon: '💥',
+    desc: '2× hero damage dealt, 2× damage taken!',
+    scoreMult: 1.4
+  },
+  {
+    id: 'low_grav',
+    name: 'Moon Street',
+    icon: '🌙',
+    desc: 'Low-gravity mega-jumps across Maple Street!',
+    scoreMult: 1.1
+  },
+  {
+    id: 'hero_roulette',
+    name: 'Hero Roulette',
+    icon: '🎲',
+    desc: 'Auto-swaps to a random hero every 15s!',
+    scoreMult: 1.3
+  }
+];
+
+/* =========================================================================
+   DOGGY TREAT BONE CHARM SHOP (Wave 7 Economy #3)
+   ========================================================================= */
+export const BONE_CHARMS = [
+  {
+    id: 'lucky_bone',
+    name: 'Lucky Bone',
+    icon: '🍀',
+    cost: 6,
+    desc: '+15% Crit Chance on all hero attacks.',
+    effect: { critChance: 0.15 }
+  },
+  {
+    id: 'bounce_shoes',
+    name: 'Bounce Shoes',
+    icon: '👟',
+    cost: 8,
+    desc: '+1 Extra Air Bounce / mid-air jump.',
+    effect: { extraAirJump: 1 }
+  },
+  {
+    id: 'revive_collar',
+    name: 'Revive Collar',
+    icon: '🦴',
+    cost: 12,
+    desc: 'Survive 1 lethal hit/stage at 15 HP.',
+    effect: { reviveHp: 15 }
+  },
+  {
+    id: 'turbo_boots',
+    name: 'Turbo Boots',
+    icon: '🚀',
+    cost: 8,
+    desc: '+14% Sprint Speed on Chaser Stages.',
+    effect: { chaserSpeedMult: 1.14 }
+  },
+  {
+    id: 'overdrive_snack',
+    name: 'Overdrive Snack',
+    icon: '⚡',
+    cost: 10,
+    desc: '+18% Overdrive Charge from hits & cells.',
+    effect: { odGainMult: 1.18 }
+  },
+  {
+    id: 'shield_treat',
+    name: 'Shield Treat',
+    icon: '🛡️',
+    cost: 12,
+    desc: 'Start every stage with a 1-hit Barrier.',
+    effect: { startBarrier: 1 }
+  }
+];
+
+/* =========================================================================
+   PER-HERO EQUIPABLE COMIC BADGES (Wave 7 Economy #6 — 2 active slots)
+   ========================================================================= */
+export const COMIC_BADGES = [
+  {
+    id: 'quick_charge',
+    name: 'Quick Charge',
+    icon: '🔋',
+    desc: 'Charge shots 30% faster.',
+    unlockType: 'default',
+    unlockVal: 0,
+    effect: { chargeTimeMult: 0.7 }
+  },
+  {
+    id: 'vampiric_combo',
+    name: 'Vampiric Combo',
+    icon: '❤️‍🔥',
+    desc: 'Heal +4 HP every 10-hit combo.',
+    unlockType: 'stars',
+    unlockVal: 6,
+    effect: { comboHealAmt: 4, comboHealStep: 10 }
+  },
+  {
+    id: 'super_assist',
+    name: 'Super Assist',
+    icon: '🤝',
+    desc: '+35% Tag-Team Assist damage.',
+    unlockType: 'default',
+    unlockVal: 0,
+    effect: { assistDmgMult: 1.35 }
+  },
+  {
+    id: 'parry_master',
+    name: 'Parry Master',
+    icon: '⚔️',
+    desc: '+60ms wider Parry window & +10% OD on parry.',
+    unlockType: 'parries',
+    unlockVal: 3,
+    effect: { parryWindowBonusMs: 60, parryOdBonus: 10 }
+  },
+  {
+    id: 'pierce_core',
+    name: 'Pierce Core',
+    icon: '🎯',
+    desc: 'Normal shots pierce +1 enemy.',
+    unlockType: 'stars',
+    unlockVal: 10,
+    effect: { extraPierce: 1 }
+  },
+  {
+    id: 'boss_slayer',
+    name: 'Boss Slayer',
+    icon: '👑',
+    desc: '+15% damage vs Bosses & Mini-Bosses.',
+    unlockType: 'level',
+    unlockVal: 4,
+    effect: { bossDmgMult: 1.15 }
+  },
+  {
+    id: 'magnet_king',
+    name: 'Magnet King',
+    icon: '🧲',
+    desc: '+90px pickup magnet radius.',
+    unlockType: 'bones',
+    unlockVal: 5,
+    effect: { magnetBonus: 90 }
+  },
+  {
+    id: 'dash_spark',
+    name: 'Dash Spark',
+    icon: '✨',
+    desc: 'Specials leave electric shock sparks.',
+    unlockType: 'level',
+    unlockVal: 10,
+    effect: { specialSparks: true }
+  },
+  {
+    id: 'guardian_plate',
+    name: 'Guardian Plate',
+    icon: '🛡️',
+    desc: '-15% incoming hazard damage.',
+    unlockType: 'rescues',
+    unlockVal: 8,
+    effect: { hazardDmgMult: 0.85 }
+  },
+  {
+    id: 'style_star',
+    name: 'Style Star',
+    icon: '🌟',
+    desc: '+25% Style Rank points & slower decay.',
+    unlockType: 'stars',
+    unlockVal: 15,
+    effect: { styleGainMult: 1.25, styleDecayMult: 0.78 }
+  }
+];
+
+/* =========================================================================
+   RESCUE CAMP BASE MILESTONES (Wave 7 Loops #5 & Economy #4)
+   ========================================================================= */
+export const CAMP_RESCUE_TIERS = [
+  { count: 8, id: 'xp_boost', icon: '📘', label: '+10% Hero Mastery XP', desc: 'All 6 heroes earn +10% Mastery XP per run.', effect: { xpMult: 1.1 } },
+  { count: 16, id: 'score_boost', icon: '🏆', label: '+12% Stage Score', desc: 'Grateful neighbors cheer on your squad for +12% score.', effect: { scoreMult: 1.12 } },
+  { count: 24, id: 'start_od', icon: '⚡', label: 'Start every stage with 25% OD', desc: 'Begin every mission with 25% Overdrive pre-charged.', effect: { startOd: 25 } },
+  { count: 32, id: 'cp_medkit', icon: '➕', label: 'Bonus Medkit spawns at Checkpoints', desc: 'Every checkpoint beacon drops an extra Medkit.', effect: { checkpointMedkit: true } },
+  { count: 40, id: 'boss_shield', icon: '🛡️', label: 'Maple Street Hero Shield on Boss Intro', desc: 'Gain a 1-hit Barrier whenever a Boss battle begins.', effect: { bossIntroBarrier: true } }
+];
+
+/* =========================================================================
+   BESTIARY FIELD RESEARCH BOUNTIES (Wave 7 Loops #9)
+   ========================================================================= */
+export const BESTIARY_QUESTS = [
+  { id: 'shatter_shields', title: 'Shield Breaker', desc: 'Shatter 5 Riot Bot shields.', metric: 'shieldsShattered', target: 5, rewardStars: 1, rewardXp: 120 },
+  { id: 'parry_pro', title: 'Parry Prodigy', desc: 'Land 5 Perfect Parries.', metric: 'parriesLanded', target: 5, rewardStars: 1, rewardXp: 120 },
+  { id: 'miniboss_hunter', title: 'Elite Tracker', desc: 'Defeat 4 Elite Mini-Bosses.', metric: 'miniBossesDefeated', target: 4, rewardStars: 1, rewardXp: 120 },
+  { id: 'bowling_strikes', title: 'Strike Zone!', desc: 'Score 5 Bowling-Pin Knockback Strikes.', metric: 'bowlingStrikes', target: 5, rewardStars: 1, rewardXp: 120 },
+  { id: 'emp_chain', title: 'Circuit Overload', desc: 'Trigger 3 Repair Drone EMP Chain-Stuns.', metric: 'empChains', target: 3, rewardStars: 1, rewardXp: 120 },
+  { id: 'boss_finishers', title: 'Curtain Call', desc: 'Land 3 Boss Final Strikes.', metric: 'bossFinishers', target: 3, rewardStars: 1, rewardXp: 120 },
+  { id: 'mini_objectives', title: 'Bonus Specialist', desc: 'Complete 5 Mid-Stage Mini-Objectives.', metric: 'miniObjectivesCompleted', target: 5, rewardStars: 1, rewardXp: 120 },
+  { id: 'style_s_rank', title: 'Super Squad Style', desc: 'Reach S-Rank Style 3 times.', metric: 'styleSRanks', target: 3, rewardStars: 1, rewardXp: 120 }
+];
+
+/* =========================================================================
+   ENDLESS MODE WAVE SHOP PERKS (Wave 7 Economy #10)
+   ========================================================================= */
+export const ENDLESS_PERKS = [
+  { id: 'end_heal', name: 'Full Field Medkit', icon: '➕', desc: 'Restore +50 HP and gain +10 Max HP for this run.', effect: { heal: 50, maxHp: 10 } },
+  { id: 'end_dmg', name: 'Blaster Overclock', icon: '🔥', desc: '+18% hero shot & charged damage.', effect: { dmgMult: 1.18 } },
+  { id: 'end_fire', name: 'Rapid Repeater', icon: '🔫', desc: '+20% fire rate for all heroes.', effect: { fireRateMult: 1.2 } },
+  { id: 'end_od', name: 'Dynamo Cell', icon: '⚡', desc: '+30% Overdrive charge gain & +35 instant OD.', effect: { odGainMult: 1.3, instantOd: 35 } },
+  { id: 'end_shield', name: 'Aegis Bubble', icon: '🛡️', desc: 'Gain a 1-hit Barrier shield immediately.', effect: { barrier: 1 } },
+  { id: 'end_crit', name: 'Comic Crit Lens', icon: '💥', desc: '+15% Critical Hit chance.', effect: { critChance: 0.15 } },
+  { id: 'end_speed', name: 'Turbo Sneakers', icon: '👟', desc: '+12% move speed & faster jump arc.', effect: { speedMult: 1.12 } },
+  { id: 'end_magnet', name: 'Super Magnet', icon: '🧲', desc: '+110px pickup magnet & +15% wave score.', effect: { magnetBonus: 110, scoreMult: 1.15 } }
+];
+
+/* =========================================================================
+   BOSS RUSH MEDAL THRESHOLDS (Wave 7 Loops #6)
+   ========================================================================= */
+export const BOSS_RUSH_MEDALS = [
+  { id: 's_rank', label: 'S-RANK', icon: '💎', maxSec: 95, rewardStars: 3, color: '#fde047' },
+  { id: 'gold', label: 'GOLD', icon: '🥇', maxSec: 135, rewardStars: 2, color: '#f59e0b' },
+  { id: 'silver', label: 'SILVER', icon: '🥈', maxSec: 185, rewardStars: 1, color: '#cbd5e1' },
+  { id: 'bronze', label: 'BRONZE', icon: '🥉', maxSec: 999, rewardStars: 1, color: '#d97706' }
+];
+
+/* =========================================================================
+   DAILY DISPATCH TEMPLATES (Wave 7 Loops #1)
+   ========================================================================= */
+export const DAILY_DISPATCH_TEMPLATES = [
+  {
+    id: 'daily_maple_turbo',
+    title: 'Turbo Maple Sprint',
+    desc: 'Clear Level 1 with Turbo 1.25× and zero medkits!',
+    lv: 1,
+    heroFilter: null,
+    mutators: ['turbo'],
+    noMedkits: true,
+    rewardStars: 2,
+    rewardXp: 180
+  },
+  {
+    id: 'daily_dog_pack',
+    title: 'Good Boy Patrol',
+    desc: 'Clear Level 3 using only Scooby, Brigitte, or Charlie!',
+    lv: 3,
+    heroFilter: ['scooby', 'brigitte', 'charlie'],
+    mutators: ['big_head'],
+    noMedkits: false,
+    rewardStars: 2,
+    rewardXp: 180
+  },
+  {
+    id: 'daily_moon_overpass',
+    title: 'Moonlight Overpass',
+    desc: 'Float across Level 8 under Moon Street low gravity!',
+    lv: 8,
+    heroFilter: ['megan', 'shep', 'brigitte'],
+    mutators: ['low_grav'],
+    noMedkits: false,
+    rewardStars: 2,
+    rewardXp: 180
+  },
+  {
+    id: 'daily_glass_mothership',
+    title: 'Glass Cannon Saucer',
+    desc: 'Take down the Mothership on Lv 4 with Glass Cannon active!',
+    lv: 4,
+    heroFilter: null,
+    mutators: ['glass_cannon'],
+    noMedkits: true,
+    rewardStars: 2,
+    rewardXp: 180
+  },
+  {
+    id: 'daily_roulette_ash',
+    title: 'Ash Wall Roulette',
+    desc: 'Outrun the Pyroclastic Ash Wall (Lv 7) with Hero Roulette!',
+    lv: 7,
+    heroFilter: null,
+    mutators: ['hero_roulette', 'turbo'],
+    noMedkits: false,
+    rewardStars: 2,
+    rewardXp: 180
+  },
+  {
+    id: 'daily_cyber_gauntlet',
+    title: 'AEGIS High Voltage',
+    desc: 'Clear Level 14 with Glass Cannon & Big Head Comic!',
+    lv: 14,
+    heroFilter: ['cody', 'shep', 'charlie'],
+    mutators: ['glass_cannon', 'big_head'],
+    noMedkits: false,
+    rewardStars: 2,
+    rewardXp: 180
+  },
+  {
+    id: 'daily_rift_finale',
+    title: 'Rift Roulette Rush',
+    desc: 'Survive Level 17 with Hero Roulette & Moon Street!',
+    lv: 17,
+    heroFilter: null,
+    mutators: ['hero_roulette', 'low_grav'],
+    noMedkits: true,
+    rewardStars: 2,
+    rewardXp: 180
+  }
 ];

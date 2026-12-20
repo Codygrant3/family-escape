@@ -28,8 +28,33 @@ import {
   getExBossClearCount,
   HERO_MASTERY_XP,
   HERO_PASSIVES,
+  HERO_ROLE_PERKS,
+  MASTERY_MILESTONES,
+  MUTATORS,
+  BONE_CHARMS,
+  COMIC_BADGES,
+  CAMP_RESCUE_TIERS,
+  BESTIARY_QUESTS,
+  ENDLESS_PERKS,
+  BOSS_RUSH_MEDALS,
+  DAILY_DISPATCH_TEMPLATES,
   getHeroMastery,
   addHeroXp,
+  getActiveCharmEffects,
+  getActiveBadgeBonuses,
+  getCampRescueBonuses,
+  getActiveMutators,
+  getMutatorScoreMult,
+  computeStageMasteryXp,
+  recordDifficultyBossClear,
+  getDailyDispatchChallenge,
+  completeDailyDispatch,
+  recordProfileRivalry,
+  recordBossRushMedal,
+  recordEndlessWaveMilestone,
+  recordBestiaryQuestProgress,
+  syncBadgeUnlocks,
+  unlockSkinFeat,
   STYLE_RANKS
 } from './levels.js';
 import { audio } from './audio.js';
@@ -60,7 +85,8 @@ let uiCallbacks = {
   onLevelComplete: null,
   onGameOver: null,
   onAchievementUnlocked: null,
-  onHeroLevelUp: null
+  onHeroLevelUp: null,
+  onEndlessPerkDraft: null
 };
 
 function awardAchievement(id) {
@@ -175,9 +201,13 @@ export function awardHeroXp(heroId, xpAmt) {
         title: `${hero.name.toUpperCase()} LV ${res.newLevel}!`,
         subtitle:
           res.newLevel === 3
-            ? `PASSIVE UNLOCKED: ${(res.mastery?.passive?.name || 'SIGNATURE PASSIVE').toUpperCase()}`
+            ? 'MILESTONE: -15% SPECIAL & SWAP COOLDOWN!'
             : res.newLevel === 5
-            ? 'MAX MASTERY ACHIEVED!'
+            ? `PASSIVE UNLOCKED: ${(res.mastery?.passive?.name || 'SIGNATURE PASSIVE').toUpperCase()}`
+            : res.newLevel === 7
+            ? 'MILESTONE: +25% CHARGED SHOT POWER!'
+            : res.newLevel === 10
+            ? 'LEGEND AURA: +20% FINISHER & ULTIMATE!'
             : 'HERO MASTERY UP!',
         color: hero.color || '#facc15',
         accent: '#facc15',
@@ -275,10 +305,12 @@ export function addStylePoints(pts, actionTag = 'shot') {
   const tag = String(actionTag || 'shot');
   const hasVariety = Boolean(engineState.lastStyleTag && engineState.lastStyleTag !== tag);
   const gained = hasVariety ? Math.round(base * 1.35 * 10) / 10 : base;
+  const styleMultBadge = engineState.badgeBonuses?.styleGainMult || 1.0;
+  const totalGain = gained * styleMultBadge;
   const prevIdx = getStyleRankIndex(engineState.styleRank);
 
-  engineState.stylePoints = Math.min(STYLE_MAX_PTS, Math.max(0, (engineState.stylePoints || 0) + gained));
-  engineState.styleDecayTimer = 2.8;
+  engineState.stylePoints = Math.min(STYLE_MAX_PTS, Math.max(0, (engineState.stylePoints || 0) + totalGain));
+  engineState.styleDecayTimer = 3.5; // Wave 7 Balance #9: widened from 2.8s to 3.5s
   engineState.lastStyleTag = tag;
 
   const tier = getStyleTierForPoints(engineState.stylePoints);
@@ -388,6 +420,11 @@ function createPlayerState(overrides = {}) {
     tossHitSet: null,
     tossTrail: [],
     bonusAirJumps: 0,
+    barrierHits: 0,
+    parryWindow: 0,
+    speedBoostTimer: 0,
+    speedBoostMult: 1.0,
+    turboRamTimer: 0,
     ...overrides
   };
 }
@@ -474,6 +511,32 @@ export const engineState = {
   endlessWave: 1,
   endlessBreatherTimer: 0,
   endlessWaveBannerTimer: 0,
+  awaitingEndlessPerk: false,
+  endlessPerks: {
+    dmgMult: 1,
+    fireRateMult: 1,
+    odGainMult: 1,
+    critBonus: 0,
+    speedMult: 1,
+    magnetBonus: 0,
+    scoreMult: 1,
+    chainLightning: false
+  },
+  streakCount: Math.max(0, Math.min(5, Number(initialSave.winStreak) || 0)),
+  activeMutators: [],
+  charmEffects: {},
+  badgeBonuses: {},
+  campBonuses: {},
+  miniObjective: null,
+  rouletteTimer: 15,
+  coopZoom: 1.0,
+  parryCount: 0,
+  reviveCollarUsed: false,
+  kidAutoReviveUsed: false,
+  bossIntroShieldGranted: false,
+  vampiricLastStep: 0,
+  dailyChallenge: null,
+  noMedkits: false,
   score: 0,
   cameraX: 0,
   camLeadX: 0,
@@ -1044,6 +1107,170 @@ export async function startBossRush() {
   buildLevelFromConfig(cfg, { preserveHp: false, saveCampaign: false });
 }
 
+function getHeroRolePerk(heroId) {
+  return HERO_ROLE_PERKS?.[heroId] || {
+    frontDmgMult: 1.0,
+    shieldBashReachMult: 1.0,
+    knockResist: 0,
+    poundRadiusMult: 1.0
+  };
+}
+
+function hasMutator(id) {
+  return Array.isArray(engineState.activeMutators) && engineState.activeMutators.includes(id);
+}
+
+function resetEndlessPerks() {
+  engineState.awaitingEndlessPerk = false;
+  engineState.endlessPerks = {
+    dmgMult: 1,
+    fireRateMult: 1,
+    odGainMult: 1,
+    critBonus: 0,
+    speedMult: 1,
+    magnetBonus: 0,
+    scoreMult: 1,
+    chainLightning: false
+  };
+}
+
+function awardSkinFeatSafe(featId) {
+  try {
+    return unlockSkinFeat?.(featId);
+  } catch (_) {
+    return null;
+  }
+}
+
+export function getStageStreak() {
+  return engineState.streakCount || 0;
+}
+
+export function triggerP2BubbleRescue() {
+  if (!player2.active || engineState.gameState !== 'playing') return false;
+  const rx = Math.max(48, player.x - (player.facing || 1) * 54);
+  const ry = Math.max(80, player.y - 24);
+  player2.x = rx;
+  player2.y = ry;
+  player2.vx = 0;
+  player2.vy = -120;
+  player2.invuln = Math.max(player2.invuln || 0, 1.4);
+  player2.knockTimer = 0;
+  player2.dashTimer = 0;
+  player2.poundPending = false;
+  player2.downed = false;
+  if (player2.hp <= 0) {
+    player2.hp = Math.max(1, Math.round(player2.maxHp * 0.5));
+  }
+  audio.sfx('bubble_warp');
+  spawnRing(rx, ry - 32, 82, '#38bdf8', 0.45);
+  spawnParticles(rx, ry - 32, '#bae6fd', 16);
+  spawnPopup(rx, ry - 92, '🫧 BUBBLE RESCUE!', '#7dd3fc', 1.2);
+  uiCallbacks.onHudUpdate();
+  return true;
+}
+
+export async function startDailyDispatch() {
+  const challenge = getDailyDispatchChallenge();
+  if (!challenge) return launchSpecificLevel(1);
+  const baseCfg = getLevelConfig(challenge.lv || 1);
+  const cfg = {
+    ...baseCfg,
+    isDailyDispatch: true,
+    dailyTitle: challenge.title || 'DAILY DISPATCH',
+    dailyChallenge: challenge,
+    mutators: Array.isArray(challenge.mutators) ? [...challenge.mutators] : [],
+    noMedkits: Boolean(challenge.noMedkits)
+  };
+  // Enforce heroFilter (supports array of hero IDs or 'dogs')
+  const filter = challenge.heroFilter;
+  const dogSet = new Set(['scooby', 'brigitte', 'charlie']);
+  if (filter === 'dogs' && !dogSet.has(engineState.selectedHeroId)) {
+    engineState.selectedHeroId = 'scooby';
+  } else if (Array.isArray(filter) && filter.length > 0 && !filter.includes(engineState.selectedHeroId)) {
+    engineState.selectedHeroId = filter[0];
+  }
+  closeComicReader();
+  hideAllMenuOverlays();
+  engineState.mode = 'campaign';
+  engineState.dailyChallenge = challenge;
+  engineState.activeCfg = cfg;
+  engineState.selectedSagaId = cfg.saga;
+  engineState.currentLevelIdx = Math.max(0, (cfg.lv || 1) - 1);
+  engineState.score = 0;
+  audio.setPaused(false);
+  playStageTrack(getStageMusicKey(cfg), { crossfadeSec: 0.9 }, cfg.saga);
+  await preloadSagaAssets(cfg.saga);
+  const hudEl = document.getElementById('hud');
+  const touchEl = document.getElementById('touch-controls');
+  if (hudEl) hudEl.style.display = 'flex';
+  if (touchEl) touchEl.style.display = 'flex';
+  engineState.gameState = 'playing';
+  audio.setPaused(false);
+  buildLevelFromConfig(cfg, { preserveHp: false, saveCampaign: false });
+  audio.sfx('daily_fanfare');
+  spawnPopup(player.x, player.y - 108, `📅 ${cfg.dailyTitle.toUpperCase()}!`, '#facc15', 1.28);
+  return challenge;
+}
+
+export function applyEndlessPerk(perkId) {
+  const perk = (Array.isArray(ENDLESS_PERKS) ? ENDLESS_PERKS : []).find(p => p.id === perkId) || null;
+  if (!engineState.endlessPerks) resetEndlessPerks();
+  const ep = engineState.endlessPerks;
+  if (perk?.effect) {
+    const ef = perk.effect;
+    if (ef.heal) {
+      if (ef.maxHp) player.maxHp += ef.maxHp;
+      player.hp = Math.min(player.maxHp, player.hp + ef.heal);
+      if (player2.active && !player2.downed) {
+        if (ef.maxHp) player2.maxHp += ef.maxHp;
+        player2.hp = Math.min(player2.maxHp, player2.hp + ef.heal);
+      }
+    }
+    if (ef.fullHeal) {
+      player.hp = player.maxHp;
+      if (player2.active) {
+        player2.downed = false;
+        player2.hp = player2.maxHp;
+      }
+    }
+    if (ef.dmgMult) ep.dmgMult = Number(((ep.dmgMult || 1) * ef.dmgMult).toFixed(3));
+    if (ef.fireRateMult) ep.fireRateMult = Number(((ep.fireRateMult || 1) * ef.fireRateMult).toFixed(3));
+    if (ef.odGainMult) ep.odGainMult = Number(((ep.odGainMult || 1) * ef.odGainMult).toFixed(3));
+    if (ef.instantOd) player.od = Math.min(100, player.od + ef.instantOd);
+    if (ef.barrier) {
+      player.barrierHits = (player.barrierHits || 0) + ef.barrier;
+      if (player2.active) player2.barrierHits = (player2.barrierHits || 0) + ef.barrier;
+    }
+    if (ef.critChance) ep.critBonus = (ep.critBonus || 0) + ef.critChance;
+    if (ef.speedMult) ep.speedMult = Number(((ep.speedMult || 1) * ef.speedMult).toFixed(3));
+    if (ef.magnetBonus) ep.magnetBonus = (ep.magnetBonus || 0) + ef.magnetBonus;
+    if (ef.scoreMult) ep.scoreMult = Number(((ep.scoreMult || 1) * ef.scoreMult).toFixed(3));
+    if (ef.chainLightning) ep.chainLightning = true;
+  }
+  engineState.awaitingEndlessPerk = false;
+  engineState.endlessBreatherTimer = 0;
+  engineState.gameState = 'playing';
+  audio.setPaused(false);
+  audio.sfx('perk_pick');
+  spawnRing(player.x, player.y - 42, 118, '#facc15', 0.45);
+  spawnParticles(player.x, player.y - 42, '#fde047', 20);
+  if (perk) {
+    spawnPopup(player.x, player.y - 108, `${perk.icon || '⚡'} ${perk.name.toUpperCase()}!`, '#fde047', 1.25);
+  }
+  // Immediately launch the next Endless wave
+  engineState.endlessWave++;
+  const nextWaveCfg = getEndlessWaveConfig(engineState.endlessWave);
+  engineState.activeCfg = nextWaveCfg;
+  preloadSagaAssets(nextWaveCfg.saga);
+  playStageTrack(getStageMusicKey(nextWaveCfg), { crossfadeSec: 0.9 }, nextWaveCfg.saga);
+  engineState.endlessWaveBannerTimer = 2.0;
+  spawnEndlessWaveEnemies(engineState.endlessWave, engineState.groundY, nextWaveCfg);
+  spawnPopup(player.x, player.y - 134, `⚔️ WAVE ${engineState.endlessWave}!`, '#facc15', 1.3);
+  uiCallbacks.onHudUpdate();
+  return perk;
+}
+
 export async function startEndlessSurvival() {
   closeComicReader();
   hideAllMenuOverlays();
@@ -1051,6 +1278,7 @@ export async function startEndlessSurvival() {
   engineState.endlessWave = 1;
   engineState.endlessBreatherTimer = 0;
   engineState.endlessWaveBannerTimer = 2.0;
+  resetEndlessPerks();
   engineState.score = 0;
   const cfg = getEndlessWaveConfig(1);
   audio.setPaused(false);
@@ -1148,6 +1376,11 @@ export function returnToMenu() {
   engineState.cutIn = null;
   engineState.finisherSlowMo = 0;
   engineState.finisherShatter = null;
+  engineState.awaitingEndlessPerk = false;
+  engineState.miniObjective = null;
+  engineState.dailyChallenge = null;
+  engineState.noMedkits = false;
+  engineState.coopZoom = 1.0;
   resetStyleMeter();
   engineState.aftershocks = [];
   engineState.surfaceFx = [];
@@ -1270,6 +1503,43 @@ function buildLevelFromConfig(cfg, opts = {}) {
   }
   const upg = engineState.upgrades;
   const diff = engineState.difficulty;
+  // Wave 7: Cache Bone Charms, Comic Badges, Camp Rescue Bonuses, and Active Mutators
+  try {
+    engineState.charmEffects = getActiveCharmEffects(save) || {};
+  } catch (_) {
+    engineState.charmEffects = {};
+  }
+  try {
+    engineState.badgeBonuses = getActiveBadgeBonuses(save) || {};
+  } catch (_) {
+    engineState.badgeBonuses = {};
+  }
+  try {
+    engineState.campBonuses = getCampRescueBonuses(save) || {};
+  } catch (_) {
+    engineState.campBonuses = {};
+  }
+  if (cfg.isDailyDispatch && Array.isArray(cfg.mutators)) {
+    engineState.activeMutators = [...cfg.mutators];
+  } else {
+    try {
+      engineState.activeMutators = getActiveMutators(save) || [];
+    } catch (_) {
+      engineState.activeMutators = [];
+    }
+  }
+  engineState.noMedkits = Boolean(cfg.noMedkits);
+  engineState.dailyChallenge = cfg.isDailyDispatch ? (cfg.dailyChallenge || null) : null;
+  engineState.streakCount = Math.max(0, Math.min(5, Number(save.winStreak) || 0));
+  engineState.rouletteTimer = 15;
+  engineState.reviveCollarUsed = false;
+  engineState.kidAutoReviveUsed = false;
+  engineState.bossIntroShieldGranted = false;
+  engineState.vampiricLastStep = 0;
+  engineState.coopZoom = 1.0;
+  if (!cfg.isEndless) {
+    resetEndlessPerks();
+  }
   const hero = getHeroById(engineState.selectedHeroId);
   resizeCanvas();
   const { h: viewH } = getViewSize();
@@ -1338,6 +1608,14 @@ function buildLevelFromConfig(cfg, opts = {}) {
   player.tossHitSet = null;
   player.tossTrail = [];
   player.bonusAirJumps = 0;
+  player.barrierHits = (engineState.charmEffects?.startBarrier || 0) + (engineState.charmEffects?.startShield ? 1 : 0);
+  player.parryWindow = 0;
+  player.speedBoostTimer = 0;
+  player.speedBoostMult = 1.0;
+  player.turboRamTimer = 0;
+  if (!preserveHp && engineState.campBonuses?.startOd) {
+    player.od = Math.max(player.od, engineState.campBonuses.startOd);
+  }
 
   syncCoopPlayer2(true);
   player2.lastCombatHitTime = -999;
@@ -1418,9 +1696,68 @@ function buildLevelFromConfig(cfg, opts = {}) {
   engineState.rescuesFound = 0;
   engineState.rescuesTotal = engineState.hazards.filter(h => h.kind === 'rescue_pod').length;
   engineState.enemies = cfg.isBossRush || cfg.isEndless ? [] : entities.enemies;
-  engineState.pickups = cfg.isEndless
+  let loadedPickups = cfg.isEndless
     ? entities.pickups.filter(p => p.kind !== 'flag' && p.type !== 'collectible' && p.kind !== 'collectible')
     : entities.pickups;
+  if (engineState.noMedkits) {
+    loadedPickups = loadedPickups.filter(p => p.kind !== 'medkit');
+  }
+  // Camp Rescue Bonus: extra medkit at each checkpoint flag
+  if (engineState.campBonuses?.extraCheckpointMedkit && !engineState.noMedkits) {
+    const extraMeds = [];
+    loadedPickups.forEach(p => {
+      if (p.kind === 'flag') {
+        extraMeds.push({
+          x: p.x + 56,
+          y: p.y,
+          baseY: p.y,
+          bobAmp: 0,
+          bobSpeed: 0,
+          bobPhase: 0,
+          w: 42,
+          h: 36,
+          kind: 'medkit',
+          collected: false
+        });
+      }
+    });
+    loadedPickups = loadedPickups.concat(extraMeds);
+  }
+  // Balance #7: 2P Co-Op extra mid-level medkit & +35% Mini-Boss/Boss HP
+  if (player2.active && !cfg.isBossRush && !cfg.isEndless && !engineState.noMedkits) {
+    loadedPickups.push({
+      x: Math.round((cfg.length || 2000) * 0.5),
+      y: groundY,
+      baseY: groundY,
+      bobAmp: 0,
+      bobSpeed: 0,
+      bobPhase: 0,
+      w: 42,
+      h: 36,
+      kind: 'medkit',
+      collected: false
+    });
+  }
+  if (player2.active) {
+    engineState.enemies.forEach(e => {
+      if (e.isMiniBoss) {
+        e.maxHp = Math.round(e.maxHp * 1.35);
+        e.hp = e.maxHp;
+      }
+    });
+  }
+  engineState.pickups = loadedPickups;
+  engineState.miniObjective = entities.miniObjective
+    ? {
+        ...entities.miniObjective,
+        active: false,
+        completed: false,
+        failed: false,
+        remainingSec: entities.miniObjective.duration || 10,
+        progress: 0,
+        target: entities.miniObjective.targetCount || 2
+      }
+    : null;
   engineState.boss = entities.boss;
 
   // #6 Rideable Vehicle & Chase Sequences on marquee stages (Lv 7 SUV, Lv 9 Rescue Raft, Lv 12 Hover Skiff)
@@ -1479,7 +1816,8 @@ function buildLevelFromConfig(cfg, opts = {}) {
   }
 
   if (engineState.boss) {
-    const scaledHp = Math.max(80, Math.round(engineState.boss.maxHp * (diff.bossHpMult || 1)));
+    const coopBossMult = player2.active ? 1.35 : 1.0; // Wave 7 Balance #7
+    const scaledHp = Math.max(80, Math.round(engineState.boss.maxHp * (diff.bossHpMult || 1) * coopBossMult));
     engineState.boss.maxHp = scaledHp;
     engineState.boss.hp = scaledHp;
     engineState.boss.introShown = false;
@@ -1600,17 +1938,30 @@ const COMIC_HIT_VERBS = ['POW!', 'ZAP!', 'BAM!', 'WHAM!', 'KAPOW!'];
 function registerEnemyKill(e, verb = null) {
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const diff = engineState.difficulty || DEFAULT_DIFFICULTY;
+  const campScoreMult = engineState.campBonuses?.scoreMult || 1.0;
+  const mutScoreMult = getMutatorScoreMult(engineState.activeMutators) || 1.0;
+  const endScoreMult = engineState.mode === 'endless' ? (engineState.endlessPerks?.scoreMult || 1.0) : 1.0;
+  const totalScoreMult = (diff.scoreMult || 1) * campScoreMult * mutScoreMult * endScoreMult;
   engineState.combo = Math.min(20, engineState.combo + 1);
   if (engineState.combo > engineState.maxCombo) engineState.maxCombo = engineState.combo;
   if (engineState.combo >= 10) awardAchievement('combo_10');
+  // Wave 7 Comic Badge: Vampiric Combo (heal +4 HP every 10-hit combo)
+  if (engineState.badgeBonuses?.vampiricEvery10 && engineState.combo >= 10 && engineState.combo % 10 === 0 && engineState.vampiricLastStep !== engineState.combo) {
+    engineState.vampiricLastStep = engineState.combo;
+    player.hp = Math.min(player.maxHp, player.hp + (engineState.badgeBonuses.vampiricEvery10 || 4));
+    spawnPopup(player.x, player.y - 84, '❤️‍🔥 +4 HP!', '#fb7185', 1.0);
+  }
+  if (engineState.combo < 10) engineState.vampiricLastStep = 0;
   engineState.comboTimer = 3.2 + (upg.comboBonusSec || 0);
   const scoreCombo = Math.min(10, engineState.combo);
   const styleMult = getStyleTierForPoints(engineState.stylePoints)?.mult || 1.0;
   const pts = e.isMiniBoss
-    ? Math.round((e.miniBossScore || 1000) * (diff.scoreMult || 1) * styleMult)
-    : Math.round(150 * scoreCombo * (diff.scoreMult || 1) * styleMult);
+    ? Math.round((e.miniBossScore || 1000) * totalScoreMult * styleMult)
+    : Math.round(150 * scoreCombo * totalScoreMult * styleMult);
   engineState.score += pts;
-  player.od = Math.min(100, player.od + (e.isMiniBoss ? 28 : 16) * (upg.odGainMult || 1));
+  const odGainCharm = engineState.charmEffects?.odGainMult || 1.0;
+  const odGainEndless = engineState.mode === 'endless' ? (engineState.endlessPerks?.odGainMult || 1.0) : 1.0;
+  player.od = Math.min(100, player.od + (e.isMiniBoss ? 28 : 16) * (upg.odGainMult || 1) * odGainCharm * odGainEndless);
   engineState.hitStop = Math.max(engineState.hitStop, e.isMiniBoss ? 0.06 : 0.04);
   if (!e.defeatLogged) {
     e.defeatLogged = true;
@@ -1619,6 +1970,52 @@ function registerEnemyKill(e, verb = null) {
       const bid = getBestiaryIdForEnemy(cfg.saga, Boolean(e.flying), Boolean(e.isBoulder), e.spriteIdx || 0);
       if (bid) recordBestiaryEncounter(bid, true);
     } catch (_) {}
+  }
+
+  // Wave 7 Gameplay #7: Repair Drone (healer) defeat emits 220px cyan EMP Chain-Stun ring!
+  if (e.specialist === 'healer') {
+    const ex = e.x;
+    const ey = e.y - e.h * 0.5;
+    audio.sfx('chain_emp');
+    spawnRing(ex, ey, 220, '#22d3ee', 0.52);
+    spawnRing(ex, ey, 145, '#ecfeff', 0.36);
+    spawnParticles(ex, ey, '#22d3ee', 22);
+    spawnComicBurst(ex, ey - 38, 'EMP!', '#22d3ee');
+    spawnPopup(ex, ey - 70, '⚡ EMP CHAIN!', '#67e8f9', 1.25);
+    let stunnedCount = 0;
+    engineState.enemies.forEach(ally => {
+      if (ally === e || ally.hp <= 0) return;
+      const ad = Math.hypot(ally.x - ex, (ally.y - ally.h * 0.5) - ey);
+      if (ad <= 220) {
+        ally.stunTimer = Math.max(ally.stunTimer || 0, 1.6);
+        if (ally.specialist === 'riot' && ally.shieldHp > 0) shatterRiotShield(ally);
+        spawnParticles(ally.x, ally.y - ally.h * 0.5, '#67e8f9', 8);
+        engineState.chainArcs.push({
+          x1: ex,
+          y1: ey,
+          x2: ally.x,
+          y2: ally.y - ally.h * 0.5,
+          color: '#22d3ee',
+          life: 0.28,
+          maxLife: 0.28
+        });
+        stunnedCount++;
+      }
+    });
+    if (stunnedCount > 0) {
+      try {
+        recordBestiaryQuestProgress('emp_chain', 1);
+      } catch (_) {}
+    }
+  }
+
+  // Wave 7 Gameplay #10: Active mid-stage Mini-Objective progress
+  const mo = engineState.miniObjective;
+  if (mo && mo.active && !mo.completed && !mo.failed) {
+    mo.progress = Math.min(mo.target, (mo.progress || 0) + 1);
+    if (mo.progress >= mo.target) {
+      completeMiniObjective();
+    }
   }
 
   if (e.isMiniBoss) {
@@ -1960,9 +2357,29 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
   }
 
   if (engineState.mode === 'campaign') {
-    engineState.score += Math.round(500 * (diff.scoreMult || 1));
-    awardHeroXp(engineState.selectedHeroId, 80);
+    const campScoreMult = engineState.campBonuses?.scoreMult || 1.0;
+    const mutScoreMult = getMutatorScoreMult(engineState.activeMutators) || 1.0;
+    engineState.score += Math.round(500 * (diff.scoreMult || 1) * campScoreMult * mutScoreMult);
+    // Wave 7 Economy: Win Streak (max 5) + Score-to-XP mastery conversion
+    const nextStreak = Math.min(5, (engineState.streakCount || 0) + 1);
+    engineState.streakCount = nextStreak;
     const levelEarned = engineState.score - engineState.levelStartScore;
+    let bonusXp = 80;
+    let streakMult = 1 + nextStreak * 0.06;
+    try {
+      const xpInfo = computeStageMasteryXp({
+        baseScore: levelEarned,
+        styleRankId: engineState.maxStyleRank || null,
+        difficultyId: diff.id || 'family',
+        streakCount: nextStreak,
+        campXpMult: engineState.campBonuses?.xpMult || 1.0
+      });
+      if (xpInfo && Number.isFinite(xpInfo.xp)) {
+        bonusXp = Math.max(80, Math.round(xpInfo.xp));
+        if (xpInfo.streakMult) streakMult = xpInfo.streakMult;
+      }
+    } catch (_) {}
+    awardHeroXp(engineState.selectedHeroId, bonusXp);
     let earnedStars = 1;
     if (levelEarned >= 650) earnedStars = 2;
     if (engineState.levelDeaths === 0 && (player.hp >= player.maxHp * 0.45 || levelEarned >= 1000)) {
@@ -1991,15 +2408,53 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
       saveSpeedrunGhost(cfg.lv, finishTime, engineState.ghostSplits, engineState.ghostSamples);
     } catch (_) {}
 
+    // Wave 7 Loops: Daily Dispatch, Profile Rivalry, Difficulty Boss Stars, Skin Feats, Badges
+    let dailyCompleted = false;
+    let dailyRewardStars = 0;
+    if (cfg.isDailyDispatch) {
+      try {
+        const dRes = completeDailyDispatch(levelEarned, finishTime);
+        dailyCompleted = true;
+        dailyRewardStars = dRes?.rewardStars || 0;
+        if (dRes?.rewardXp) awardHeroXp(engineState.selectedHeroId, dRes.rewardXp);
+        audio.sfx('daily_fanfare');
+      } catch (_) {}
+    }
+
+    let diffBonusStar = false;
+    if (cfg.boss || isBossKill) {
+      try {
+        const dbRes = recordDifficultyBossClear(cfg.lv, diff.id || 'family');
+        diffBonusStar = Boolean(dbRes?.newlyAwarded || dbRes?.bonusAwarded || dbRes?.added);
+      } catch (_) {}
+    }
+
+    let rivalryHeadline = null;
+    try {
+      const riv = recordProfileRivalry(cfg.lv, levelEarned, finishTime);
+      if (riv?.headline || riv?.title || riv?.broken) {
+        rivalryHeadline = riv.headline || riv.title || `New Family Record on Lv ${cfg.lv}!`;
+        audio.sfx('rivalry_alert');
+      }
+    } catch (_) {}
+
+    // Unlock Wave 7 Skin Feats
+    const usedSet = engineState.heroesUsedThisLevel || new Set([engineState.selectedHeroId]);
+    if (cfg.lv === 4 && (engineState.selectedHeroId === 'scooby' || usedSet.has('scooby'))) awardSkinFeatSafe('clear_lv4_scooby');
+    if (cfg.lv === 15 && (engineState.selectedHeroId === 'shep' || usedSet.has('shep'))) awardSkinFeatSafe('clear_lv15_shep');
+    if (cfg.lv === 8 && (engineState.selectedHeroId === 'megan' || usedSet.has('megan'))) awardSkinFeatSafe('clear_lv8_megan');
+    if (engineState.boss?.isEx) awardSkinFeatSafe('beat_ex_boss');
+
     const isFinalLevel = engineState.currentLevelIdx + 1 >= LEVEL_CONFIGS.length;
     const nextCfg = isFinalLevel ? null : LEVEL_CONFIGS[engineState.currentLevelIdx + 1];
     const exPatch = engineState.boss?.isEx ? { exBossClears: { [String(cfg.lv)]: true } } : {};
-    saveProgress({
-      highestLevel: isFinalLevel ? 20 : nextCfg.lv,
-      lastLevel: isFinalLevel ? 20 : nextCfg.lv,
+    const saveAfter = saveProgress({
+      highestLevel: cfg.isDailyDispatch ? undefined : (isFinalLevel ? 20 : nextCfg.lv),
+      lastLevel: cfg.isDailyDispatch ? undefined : (isFinalLevel ? 20 : nextCfg.lv),
       bestScore: engineState.score,
       selectedHeroId: engineState.selectedHeroId,
-      completedGame: isFinalLevel ? true : undefined,
+      winStreak: nextStreak,
+      completedGame: !cfg.isDailyDispatch && isFinalLevel ? true : undefined,
       levelStars: { [cfg.lv]: earnedStars },
       levelScores: { [cfg.lv]: levelEarned },
       levelCollectibles: { [cfg.lv]: engineState.collectiblesFound },
@@ -2007,6 +2462,11 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
       levelBestStyle: engineState.maxStyleRank ? { [cfg.lv]: engineState.maxStyleRank } : undefined,
       ...exPatch
     });
+    try {
+      const totalRescues = Object.values(saveAfter?.levelRescues || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+      if (totalRescues >= 16) awardSkinFeatSafe('rescue_16');
+      syncBadgeUnlocks(saveAfter, { parries: engineState.parryCount || 0 });
+    } catch (_) {}
 
     recordProfileLeaderboard('campaign', {
       score: engineState.score,
@@ -2015,7 +2475,7 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
 
     awardAchievement('first_clear');
     if (engineState.damageTaken === 0) awardAchievement('untouchable');
-    const usedHeroes = Array.from(engineState.heroesUsedThisLevel || []);
+    const usedHeroes = Array.from(usedSet);
     const dogIds = new Set(['scooby', 'brigitte', 'charlie']);
     if (usedHeroes.length > 0 && usedHeroes.every(id => dogIds.has(id))) {
       awardAchievement('dog_pack');
@@ -2029,7 +2489,20 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
       if (getTotalStars() >= 30) awardAchievement('star_collector');
     } catch (_) {}
 
-    const summary = buildRunSummary(cfg, { stars: earnedStars, isGameWin: isFinalLevel, pbDeltaSec, isNewPb });
+    const summary = buildRunSummary(cfg, {
+      stars: earnedStars,
+      isGameWin: isFinalLevel && !cfg.isDailyDispatch,
+      pbDeltaSec,
+      isNewPb,
+      streakCount: nextStreak,
+      streakMult,
+      bonusXp,
+      dailyCompleted,
+      dailyRewardStars,
+      diffBonusStar,
+      rivalryHeadline,
+      styleRankId: engineState.maxStyleRank || null
+    });
     startVictorySequence({
       isBossKill,
       summary,
@@ -2058,6 +2531,25 @@ function finishCampaignOrCustomLevel(cfg, isBossKill = false) {
       }
     });
   }
+}
+
+function completeMiniObjective() {
+  const mo = engineState.miniObjective;
+  if (!mo || mo.completed) return;
+  mo.completed = true;
+  mo.active = false;
+  const pts = mo.rewardScore || 500;
+  engineState.score += pts;
+  player.od = Math.min(100, player.od + (mo.rewardOd || 35));
+  audio.sfx('daily_fanfare');
+  spawnRing(player.x, player.y - 42, 130, '#4ade80', 0.48);
+  spawnParticles(player.x, player.y - 42, '#fde047', 22);
+  spawnComicBurst(player.x, player.y - 96, 'CLEAR!', '#4ade80');
+  spawnPopup(player.x, player.y - 122, `🎯 OBJECTIVE COMPLETE! +${pts}`, '#4ade80', 1.25);
+  try {
+    recordBestiaryQuestProgress('mini_objectives', 1);
+  } catch (_) {}
+  uiCallbacks.onHudUpdate();
 }
 
 function isPlatformSolid(p) {
@@ -2224,8 +2716,15 @@ function hitEnemy(e, dmg, srcX, opts = {}) {
   if (!opts.fromAssist) {
     player.lastCombatHitTime = engineState.levelElapsed;
   }
-  let amount = dmg;
-  const crit = opts.canCrit && Math.random() < CRIT_CHANCE;
+  const glassMult = hasMutator('glass_cannon') ? 2.0 : 1.0;
+  const endDmgMult = engineState.mode === 'endless' ? (engineState.endlessPerks?.dmgMult || 1.0) : 1.0;
+  const bossSlayerMult = e.isMiniBoss ? (engineState.badgeBonuses?.bossDmgMult || 1.0) : 1.0;
+  let amount = Math.round(dmg * glassMult * endDmgMult * bossSlayerMult);
+  const roleCrit = getHeroRolePerk(engineState.selectedHeroId)?.critBonus || 0;
+  const charmCrit = engineState.charmEffects?.critBonus || 0;
+  const endCrit = engineState.mode === 'endless' ? (engineState.endlessPerks?.critBonus || 0) : 0;
+  const critChance = CRIT_CHANCE + roleCrit + charmCrit + endCrit;
+  const crit = opts.forceCrit || (opts.canCrit && Math.random() < critChance);
   if (crit) amount = Math.round(amount * 2);
   e.hp -= amount;
   e.hitFlash = 0.14;
@@ -2438,8 +2937,15 @@ export function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
     player.lastCombatHitTime = engineState.levelElapsed;
   }
 
+  const glassMult = hasMutator('glass_cannon') ? 2.0 : 1.0;
+  const bossSlayerMult = engineState.badgeBonuses?.bossDmgMult || 1.0;
+  const lv10FinisherMult =
+    (opts.isFinisherMove || opts.fromUltimate) && getSafeHeroMastery(engineState.selectedHeroId)?.level >= 10
+      ? 1.2
+      : 1.0;
+  const scaledDmg = Math.max(1, Math.round(dmg * glassMult * bossSlayerMult * lv10FinisherMult));
   const finisherThreshold = Math.max(18, boss.maxHp * 0.05);
-  const nextHp = Math.max(0, boss.hp - dmg);
+  const nextHp = Math.max(0, boss.hp - scaledDmg);
   let triggeredFinalStrike = false;
 
   if (!boss.finisherWindowActive && !boss.finisherDone && nextHp <= finisherThreshold) {
@@ -2476,10 +2982,10 @@ export function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
   } else {
     boss.hp = nextHp;
     boss.hitFlash = 0.14;
-    // Physical hit recoil impulse on animated bosses (Saga 1 Mothership, Saga 3 AI Core, Saga 4 Rift Overlord)
-    if (boss.saga === 1 || boss.saga === 3 || boss.saga === 4) {
+    // Physical hit recoil impulse on animated bosses (Saga 1 Mothership, Saga 2 Mega-Tremor, Saga 3 AI Core, Saga 4 Rift Overlord)
+    if (boss.saga === 1 || boss.saga === 2 || boss.saga === 3 || boss.saga === 4) {
       const pushDir = hitX <= boss.x ? 1 : -1;
-      const heavyHit = dmg >= 35 || Boolean(opts.isFinisherMove);
+      const heavyHit = scaledDmg >= 35 || Boolean(opts.isFinisherMove);
       boss.vx = (boss.vx || 0) + pushDir * (heavyHit ? 165 : 68);
       boss.vy = (boss.vy || 0) - (heavyHit ? 58 : 22);
       boss.recoilTimer = Math.max(boss.recoilTimer || 0, heavyHit ? 0.2 : 0.1);
@@ -2577,11 +3083,15 @@ export function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
         if (engineState.bossRushTimer < 180) {
           awardAchievement('boss_rush_fast');
         }
+        let bossRushMedal = null;
+        try {
+          bossRushMedal = recordBossRushMedal(engineState.bossRushTimer);
+        } catch (_) {}
         recordProfileLeaderboard('boss_rush', {
           score: engineState.score,
           timeSec: engineState.bossRushTimer
         });
-        const summary = buildRunSummary(cfg, { stars: 3, isGameWin: true });
+        const summary = buildRunSummary(cfg, { stars: 3, isGameWin: true, bossRushMedal });
         startVictorySequence({
           isBossKill: true,
           summary,
@@ -2631,7 +3141,17 @@ function buildRunSummary(cfg, extra = {}) {
     endlessWave: engineState.endlessWave,
     pbDeltaSec: extra.pbDeltaSec !== undefined ? extra.pbDeltaSec : null,
     isNewPb: Boolean(extra.isNewPb),
-    isGameWin: Boolean(extra.isGameWin)
+    isGameWin: Boolean(extra.isGameWin),
+    // Wave 7 summary fields
+    streakCount: extra.streakCount ?? (engineState.streakCount || 0),
+    streakMult: extra.streakMult ?? (1 + (engineState.streakCount || 0) * 0.06),
+    bonusXp: extra.bonusXp ?? 0,
+    dailyCompleted: Boolean(extra.dailyCompleted),
+    dailyRewardStars: extra.dailyRewardStars ?? 0,
+    diffBonusStar: Boolean(extra.diffBonusStar),
+    bossRushMedal: extra.bossRushMedal || null,
+    rivalryHeadline: extra.rivalryHeadline || null,
+    styleRankId: extra.styleRankId ?? (engineState.maxStyleRank || null)
   };
 }
 
@@ -2708,10 +3228,22 @@ function respawnAtActiveCheckpoint() {
   spawnPopup(rx, ry - 84, label, '#f59e0b', 1.15);
 }
 
-export function damagePlayer(amt, srcX = null, target = player) {
+export function damagePlayer(amt, srcX = null, target = player, opts = {}) {
   const isP2 = target === player2;
   if (isP2 && !player2.active) return;
   if (target.downed || target.invuln > 0 || (!isP2 && player.odActive) || engineState.ultimate || engineState.victorySeq) return;
+
+  // Wave 7 Barrier Shield (Shield Treat charm, Camp Boss Intro Shield, Endless Aegis Bubble)
+  if ((target.barrierHits || 0) > 0) {
+    target.barrierHits--;
+    target.invuln = 0.85;
+    audio.sfx('shield_clang');
+    spawnRing(target.x, target.y - 40, 74, '#38bdf8', 0.36);
+    spawnParticles(target.x, target.y - 40, '#bae6fd', 14);
+    spawnPopup(target.x, target.y - 88, '🛡️ BARRIER BLOCKED!', '#38bdf8', 1.1);
+    uiCallbacks.onHudUpdate();
+    return;
+  }
 
   // #6 Rideable Vehicle Armor: absorbs 2 hits before ejecting the hero safely!
   if (target.vehicle && target.vehicle.hp > 0) {
@@ -2738,7 +3270,16 @@ export function damagePlayer(amt, srcX = null, target = player) {
   }
 
   const diff = engineState.difficulty || DEFAULT_DIFFICULTY;
-  const scaledAmt = Math.max(1, Math.round(amt * (diff.enemyDmgMult || 1)));
+  const heroId = isP2 ? target.heroId : engineState.selectedHeroId;
+  const rolePerk = getHeroRolePerk(heroId);
+  const glassMult = hasMutator('glass_cannon') ? 2.0 : 1.0;
+  const hazMult = opts.isHazard ? (engineState.badgeBonuses?.hazardDmgMult || 1.0) : 1.0;
+  let frontMult = 1.0;
+  if (opts.isProjectile && rolePerk.frontDmgMult < 1.0 && srcX !== null) {
+    const facingFromSrc = (srcX - target.x) * (target.facing || 1) >= 0;
+    if (facingFromSrc) frontMult = rolePerk.frontDmgMult;
+  }
+  const scaledAmt = Math.max(1, Math.round(amt * (diff.enemyDmgMult || 1) * glassMult * hazMult * frontMult));
 
   target.hp = Math.max(0, target.hp - scaledAmt);
   target.invuln = 1.05;
@@ -2752,11 +3293,12 @@ export function damagePlayer(amt, srcX = null, target = player) {
   engineState.shakeTimer = 0.25;
 
   const dir = srcX !== null && Number.isFinite(srcX) ? (target.x >= srcX ? 1 : -1) : -target.facing;
-  target.knockTimer = 0.16;
-  target.knockVx = dir * 260;
+  const kbScale = Math.max(0.25, 1 - (rolePerk.knockResist || 0)); // Scooby 55% knockback resistance!
+  target.knockTimer = 0.16 * kbScale;
+  target.knockVx = dir * 260 * kbScale;
   target.dashTimer = 0;
   if (target.grounded) {
-    target.vy = -230;
+    target.vy = -230 * kbScale;
     target.grounded = false;
   }
   vibrate(35);
@@ -2765,6 +3307,30 @@ export function damagePlayer(amt, srcX = null, target = player) {
   spawnPopup(target.x, target.y - 68, `-${scaledAmt}`, '#f87171', 0.95);
 
   if (target.hp <= 0) {
+    // Wave 7 Bone Charm: Revive Collar (1 lethal hit save at 15 HP)
+    if (!isP2 && engineState.charmEffects?.reviveCollar && !engineState.reviveCollarUsed) {
+      engineState.reviveCollarUsed = true;
+      target.hp = Math.max(15, engineState.charmEffects.reviveHp || 15);
+      target.invuln = 2.0;
+      audio.sfx('revive');
+      spawnRing(target.x, target.y - 38, 108, '#facc15', 0.52);
+      spawnParticles(target.x, target.y - 38, '#fde047', 22);
+      spawnPopup(target.x, target.y - 98, '🦴 REVIVE COLLAR!', '#fde047', 1.25);
+      uiCallbacks.onHudUpdate();
+      return;
+    }
+    // Wave 7 Balance #10: Story/Kid Mode 1 free auto-revive per stage at 50% HP
+    if (!isP2 && diff.id === 'kid' && !engineState.kidAutoReviveUsed) {
+      engineState.kidAutoReviveUsed = true;
+      target.hp = Math.max(1, Math.round(target.maxHp * 0.5));
+      target.invuln = 2.2;
+      audio.sfx('revive');
+      spawnRing(target.x, target.y - 38, 108, '#4ade80', 0.52);
+      spawnParticles(target.x, target.y - 38, '#86efac', 22);
+      spawnPopup(target.x, target.y - 98, '🛡️ STORY REVIVE!', '#4ade80', 1.25);
+      uiCallbacks.onHudUpdate();
+      return;
+    }
     // 2P Co-Op Downed / Revive check!
     if (engineState.settings.coopEnabled && player2.active) {
       const other = isP2 ? player : player2;
@@ -2876,9 +3442,9 @@ export function triggerP2JumpRelease() {
   }
 }
 
-export function swapHero(targetIdOrDir = 1) {
+export function swapHero(targetIdOrDir = 1, bypassCooldown = false) {
   if (engineState.gameState !== 'playing' || player.downed) return false;
-  if (player.swapCooldown > 0) return false;
+  if (!bypassCooldown && player.swapCooldown > 0) return false;
 
   const curIdx = Math.max(0, HEROES.findIndex(h => h.id === engineState.selectedHeroId));
   let nextHero = null;
@@ -2924,7 +3490,8 @@ export function swapHero(targetIdOrDir = 1) {
   player.charging = false;
   player.chargeTime = 0;
   player.chargeReadyPlayed = false;
-  player.swapCooldown = 1.0;
+  const nextMastery = getSafeHeroMastery(nextHero.id);
+  player.swapCooldown = bypassCooldown ? 0 : (nextMastery.level >= 3 ? 0.85 : 1.0); // Mastery Lv 3: -15% swap CD
   player.swapFlashTimer = 0.24;
   player.landSquash = 0.5;
 
@@ -2952,7 +3519,8 @@ function triggerTagAssistStrike(outgoingHeroId) {
   const outHero = getHeroById(outgoingHeroId);
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const specMult = upg.specialMult || 1;
-  const dmgMult = upg.dmgMult || 1;
+  const assistBadgeMult = engineState.badgeBonuses?.assistDmgMult || 1.0;
+  const dmgMult = (upg.dmgMult || 1) * assistBadgeMult;
   const ax = player.x - player.facing * 24;
   const ay = player.y;
   const dir = player.facing || 1;
@@ -3221,7 +3789,23 @@ export function getHudSnapshot() {
     ultReady: player.od >= 100 && !engineState.ultimate,
     swapCooldown: Math.max(0, player.swapCooldown || 0),
     heroMastery: getSafeHeroMastery(engineState.selectedHeroId),
-    style: getStyleSnapshot()
+    style: getStyleSnapshot(),
+    // Wave 7 HUD snapshot extensions
+    miniObjective: engineState.miniObjective
+      ? {
+          title: engineState.miniObjective.title,
+          kind: engineState.miniObjective.kind,
+          remainingSec: Math.max(0, Number((engineState.miniObjective.remainingSec ?? 0).toFixed(1))),
+          progress: engineState.miniObjective.progress || 0,
+          target: engineState.miniObjective.target || 2,
+          completed: Boolean(engineState.miniObjective.completed)
+        }
+      : null,
+    streakCount: engineState.streakCount || 0,
+    dailyTitle: engineState.activeCfg?.dailyTitle || null,
+    activeMutators: Array.isArray(engineState.activeMutators) ? [...engineState.activeMutators] : [],
+    p2NeedsRescue: Boolean(player2.active && Math.abs(player2.x - player.x) > 560),
+    activeShieldHits: player.barrierHits || 0
   };
 }
 
@@ -3266,8 +3850,10 @@ function triggerAttackFor(p, id) {
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const od = p === player && player.odActive;
   const isSkiff = p.vehicle?.type === 'skiff';
-  const baseCd = isSkiff ? 0.13 : od ? 0.12 : 0.18;
-  p.atkTimer = baseCd / Math.max(0.5, upg.fireRateMult || 1);
+  const hasVehicle = Boolean(p.vehicle);
+  const endFireMult = engineState.mode === 'endless' ? (engineState.endlessPerks?.fireRateMult || 1.0) : 1.0;
+  const baseCd = hasVehicle ? 0.14 : od ? 0.12 : 0.18;
+  p.atkTimer = baseCd / Math.max(0.5, (upg.fireRateMult || 1) * endFireMult);
   audio.sfx('attack');
 
   const dmgMult = upg.dmgMult || 1;
@@ -3311,26 +3897,36 @@ function triggerAttackFor(p, id) {
     damageBoss(Math.round((od ? 65 : 35) * dmgMult), boss.x, boss.y, '#38bdf8');
   }
 
-  // Emit fast hero comic projectile on every attack (twin volley in Overdrive or Hover Skiff!)
+  // Emit fast hero comic projectile on every attack (twin volley in Overdrive or any Vehicle roof-blaster!)
   const spec = isSkiff
     ? { style: 'laser', color: '#22d3ee', accent: '#ecfeff', speed: 840, dmg: 34, size: 1.15 }
+    : hasVehicle
+    ? { style: 'laser', color: '#facc15', accent: '#fef9c3', speed: 820, dmg: 32, size: 1.12 }
     : getHeroProjectileSpec(id);
-  const muzzleX = p.x + p.facing * (isSkiff ? 48 : 38);
-  const muzzleY = p.y - (isSkiff ? 36 : id === 'charlie' || id === 'brigitte' || id === 'scooby' ? 35 : 54);
-  const angles = od || isSkiff ? [-0.08, 0.08] : [0];
+  const muzzleX = p.x + p.facing * (hasVehicle ? 48 : 38);
+  const muzzleY = p.y - (hasVehicle ? 38 : id === 'charlie' || id === 'brigitte' || id === 'scooby' ? 35 : 54);
+  const aimUp = (p === player ? keys.up : (keys.p2Up || keys2.up)) && !p.grounded;
+  const baseAimAng = aimUp ? -0.59 : 0; // Wave 7 Gameplay #4: -34° upward diagonal aiming!
+  const offsets = od || hasVehicle ? [-0.08, 0.08] : [0];
   const meganStarBonus =
-    id === 'megan' && !isSkiff && getSafeHeroMastery('megan').passiveUnlocked && getSafeHeroMastery('megan').isLv5
+    id === 'megan' && !hasVehicle && getSafeHeroMastery('megan').passiveUnlocked && getSafeHeroMastery('megan').isLv5
       ? 1.1
       : 1;
-  angles.forEach(ang => {
+  const meganAirBonus = id === 'megan' && !p.grounded ? (getHeroRolePerk('megan')?.airFireMult || 1.1) : 1;
+  const pierceBonus = engineState.badgeBonuses?.extraPierce || 0;
+  offsets.forEach((angOff, i) => {
+    const ang = baseAimAng + angOff;
+    const dyOff = hasVehicle && !od ? (i === 0 ? -7 : 7) : 0;
     engineState.projectiles.push({
       x: muzzleX,
-      y: muzzleY,
+      y: muzzleY + dyOff,
       vx: Math.cos(ang) * p.facing * spec.speed,
       vy: Math.sin(ang) * spec.speed,
       friendly: true,
+      pierceLeft: pierceBonus > 0 ? pierceBonus : 0,
+      hitSet: pierceBonus > 0 ? new Set() : null,
       life: 1.25,
-      dmg: Math.round((od ? spec.dmg * 1.4 : spec.dmg) * dmgMult * meganStarBonus),
+      dmg: Math.round((od ? spec.dmg * 1.4 : spec.dmg) * dmgMult * meganStarBonus * meganAirBonus),
       style: spec.style,
       color: spec.color,
       accent: spec.accent,
@@ -3365,11 +3961,17 @@ export function triggerAttack() {
 function fireChargedShotFor(p, id) {
   if (engineState.gameState !== 'playing' || p.downed || engineState.victorySeq) return false;
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
-  const dmgMult = upg.dmgMult || 1;
+  const lv7ChargeMult = getSafeHeroMastery(id)?.level >= 7 ? 1.25 : 1.0; // Mastery Lv 7: +25% charged shot dmg
+  const dmgMult = (upg.dmgMult || 1) * lv7ChargeMult;
   const dir = p.facing || 1;
+  const aimUp = p === player ? keys.up : (keys.p2Up || keys2.up);
+  const aimAng = aimUp ? -0.59 : 0; // Wave 7 Gameplay #4: -34° upward diagonal aiming!
+  const aimCos = Math.cos(aimAng);
+  const aimSin = Math.sin(aimAng);
   const isDog = id === 'scooby' || id === 'brigitte' || id === 'charlie';
   const muzzleX = p.x + dir * 42;
   const muzzleY = p.y - (isDog ? 36 : 54);
+  const chargeSizeBoost = lv7ChargeMult > 1 ? 1.18 : 1.0;
 
   p.atkTimer = 0.22;
   audio.sfx('charged_shot');
@@ -3380,10 +3982,12 @@ function fireChargedShotFor(p, id) {
     engineState.projectiles.push({
       x: muzzleX,
       y: muzzleY,
-      vx: dir * 740,
-      vy: 0,
+      vx: dir * aimCos * 740,
+      vy: aimSin * 740,
       friendly: true,
       charged: true,
+      forceCrit: true,
+      pierceLeft: 2,
       chargedKind: 'shield_disc',
       bouncesLeft: 3,
       hitSet: new Set(),
@@ -3392,7 +3996,7 @@ function fireChargedShotFor(p, id) {
       style: 'shield_disc',
       color: '#38bdf8',
       accent: '#fef08a',
-      size: 1.48
+      size: 1.48 * chargeSizeBoost
     });
     spawnRing(muzzleX, muzzleY, 64, '#38bdf8', 0.28);
     spawnParticles(muzzleX, muzzleY, '#38bdf8', 12);
@@ -3403,10 +4007,11 @@ function fireChargedShotFor(p, id) {
     engineState.projectiles.push({
       x: muzzleX,
       y: muzzleY,
-      vx: dir * 820,
-      vy: 0,
+      vx: dir * aimCos * 820,
+      vy: aimSin * 820,
       friendly: true,
       charged: true,
+      forceCrit: true,
       chargedKind: 'star_beam',
       piercing: true,
       hitSet: new Set(),
@@ -3416,7 +4021,7 @@ function fireChargedShotFor(p, id) {
       style: 'star_beam',
       color: '#f472b6',
       accent: '#fef08a',
-      size: 1.55
+      size: 1.55 * chargeSizeBoost
     });
     spawnRing(muzzleX, muzzleY, 68, '#f472b6', 0.28);
     spawnParticles(muzzleX, muzzleY, '#f472b6', 14);
@@ -3425,17 +4030,20 @@ function fireChargedShotFor(p, id) {
     engineState.projectiles.push({
       x: muzzleX,
       y: muzzleY,
-      vx: dir * 920,
-      vy: 0,
+      vx: dir * aimCos * 920,
+      vy: aimSin * 920,
       friendly: true,
       charged: true,
+      forceCrit: true,
+      pierceLeft: 2,
+      hitSet: new Set(),
       chargedKind: 'chain_bolt',
       life: 1.45,
       dmg: Math.round(54 * dmgMult),
       style: 'chain_bolt',
       color: '#facc15',
       accent: '#fef08a',
-      size: 1.48
+      size: 1.48 * chargeSizeBoost
     });
     spawnRing(muzzleX, muzzleY, 64, '#facc15', 0.28);
     spawnParticles(muzzleX, muzzleY, '#fde047', 14);
@@ -3444,10 +4052,11 @@ function fireChargedShotFor(p, id) {
     engineState.projectiles.push({
       x: muzzleX,
       y: muzzleY,
-      vx: dir * 640,
-      vy: 0,
+      vx: dir * aimCos * 640,
+      vy: aimSin * 640,
       friendly: true,
       charged: true,
+      forceCrit: true,
       chargedKind: 'shock_bark',
       piercing: true,
       hitSet: new Set(),
@@ -3460,7 +4069,7 @@ function fireChargedShotFor(p, id) {
       style: 'shock_bark',
       color: '#f59e0b',
       accent: '#fef08a',
-      size: 1.68
+      size: 1.68 * chargeSizeBoost
     });
     spawnRing(muzzleX, muzzleY, 76, '#f59e0b', 0.32);
     spawnParticles(muzzleX, muzzleY, '#fb923c', 16);
@@ -3469,10 +4078,11 @@ function fireChargedShotFor(p, id) {
     engineState.projectiles.push({
       x: muzzleX,
       y: muzzleY,
-      vx: dir * 580,
-      vy: 0,
+      vx: dir * aimCos * 580,
+      vy: aimSin * 580,
       friendly: true,
       charged: true,
+      forceCrit: true,
       chargedKind: 'echo_ring',
       piercing: true,
       clearsEnemyProj: true,
@@ -3484,7 +4094,7 @@ function fireChargedShotFor(p, id) {
       style: 'echo_ring',
       color: '#fb923c',
       accent: '#fef08a',
-      size: 1.5
+      size: 1.5 * chargeSizeBoost
     });
     spawnRing(muzzleX, muzzleY, 74, '#fb923c', 0.34);
     spawnParticles(muzzleX, muzzleY, '#fb923c', 14);
@@ -3494,10 +4104,13 @@ function fireChargedShotFor(p, id) {
     engineState.projectiles.push({
       x: muzzleX,
       y: muzzleY,
-      vx: dir * 700,
-      vy: 0,
+      vx: dir * aimCos * 700,
+      vy: aimSin * 700,
       friendly: true,
       charged: true,
+      forceCrit: true,
+      pierceLeft: 2,
+      hitSet: new Set(),
       chargedKind: 'homing_dart',
       homing: true,
       speed: 700,
@@ -3506,7 +4119,7 @@ function fireChargedShotFor(p, id) {
       style: 'homing_dart',
       color: '#10b981',
       accent: '#bbf7d0',
-      size: 1.4
+      size: 1.4 * chargeSizeBoost
     });
     spawnRing(muzzleX, muzzleY, 64, '#10b981', 0.28);
     spawnParticles(muzzleX, muzzleY, '#34d399', 14);
@@ -3530,7 +4143,8 @@ export function startAttackHold() {
 
 export function releaseAttackHold() {
   keys.atk = false;
-  const wasCharged = player.charging && player.chargeTime >= 0.6;
+  const chargeThresh = 0.6 * (engineState.badgeBonuses?.chargeSpeedMult || 1.0);
+  const wasCharged = player.charging && player.chargeTime >= chargeThresh;
   player.charging = false;
   player.chargeTime = 0;
   player.chargeReadyPlayed = false;
@@ -3544,9 +4158,149 @@ export function triggerP2Attack() {
   triggerAttackFor(player2, player2.heroId);
 }
 
+/* =========================================================================
+   WAVE 7 HELPERS: PERFECT PARRY, HERO OBSTACLES & BOSS ARENA SET-PIECES
+   ========================================================================= */
+function executePerfectParry(p, pr) {
+  if (!pr || pr.friendly) return false;
+  const outDir = Math.sign(pr.x - p.x) || p.facing || 1;
+  const spd = Math.max(760, Math.hypot(pr.vx || 0, pr.vy || 0) * 1.4);
+  const ang = Math.atan2(pr.y - (p.y - 38), pr.x - p.x);
+  pr.friendly = true;
+  pr.isSpecial = true;
+  pr.piercing = true;
+  pr.parried = true;
+  pr.hitSet = new Set();
+  pr.vx = (Math.abs(pr.vx || 0) > 20 ? -Math.sign(pr.vx) : outDir) * spd * Math.max(0.65, Math.abs(Math.cos(ang)));
+  pr.vy = Math.sin(ang) * spd * 0.45;
+  pr.dmg = Math.round((pr.dmg || 24) * 2.5);
+  pr.color = '#fde047';
+  pr.accent = '#ffffff';
+  pr.life = Math.max(pr.life || 0, 1.5);
+  engineState.hitStop = Math.max(engineState.hitStop, 0.06);
+  engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.18);
+  const odBonus = 25 + (engineState.badgeBonuses?.parryOdBonus || 0);
+  player.od = Math.min(100, player.od + odBonus);
+  addStylePoints(24, 'parry');
+  audio.sfx('parry');
+  spawnRing(pr.x, pr.y, 92, '#fde047', 0.36);
+  spawnParticles(pr.x, pr.y, '#fef08a', 16);
+  spawnComicBurst(p.x, p.y - 98, 'PARRY!!', '#facc15');
+  spawnPopup(p.x, p.y - 122, '⚡ PERFECT PARRY!!', '#fde047', 1.24);
+  engineState.parryCount = (engineState.parryCount || 0) + 1;
+  try {
+    recordBestiaryQuestProgress('parry_pro', 1);
+    if (engineState.parryCount >= 5) awardSkinFeatSafe('parry_5');
+  } catch (_) {}
+  return true;
+}
+
+function breachHeroObstacle(h, label = '🚪 BREACHED!') {
+  if (!h || h.destroyed) return false;
+  h.destroyed = true;
+  h.hp = 0;
+  audio.sfx('puzzle_break');
+  engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.24);
+  engineState.hitStop = Math.max(engineState.hitStop, 0.045);
+  const hy = h.y - (h.h || 112) * 0.5;
+  spawnExplosion(h.x, hy, 128);
+  spawnRing(h.x, hy, 118, h.kind === 'sonic_glass' ? '#fbbf24' : '#38bdf8', 0.44);
+  spawnParticles(h.x, hy, h.kind === 'sonic_glass' ? '#fef08a' : '#94a3b8', 22);
+  spawnComicBurst(h.x, hy - 34, h.kind === 'sonic_glass' ? 'SHATTER!' : 'BREACH!', h.kind === 'sonic_glass' ? '#fbbf24' : '#38bdf8');
+  spawnPopup(h.x, hy - 68, label, h.kind === 'sonic_glass' ? '#fde047' : '#7dd3fc', 1.22);
+  addStylePoints(20, 'puzzle');
+  engineState.score += 300;
+  return true;
+}
+
+function triggerBossSetPiece(h, actor = player) {
+  if (!h || h.destroyed || h.cooldown > 0) return false;
+  h.destroyed = true;
+  h.respawnTimer = 14.0;
+  const boss = engineState.boss;
+  const hy = h.y - (h.h || 64) * 0.5;
+  engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.34);
+  engineState.hitStop = Math.max(engineState.hitStop, 0.055);
+  if (h.kind === 'boss_relay') {
+    audio.sfx('chain_emp');
+    spawnRing(h.x, hy, 220, '#22d3ee', 0.5);
+    spawnParticles(h.x, hy, '#67e8f9', 24);
+    spawnPopup(h.x, hy - 74, '⚡ SHIELD SHORTED!', '#67e8f9', 1.28);
+    if (boss && boss.hp > 0) {
+      boss.shielded = false;
+      boss.recoilTimer = 0.5;
+      damageBoss(65, boss.x, boss.y, '#22d3ee', { bypassShield: true, styleTag: 'special', stylePts: 22 });
+      engineState.chainArcs.push({ x1: h.x, y1: hy, x2: boss.x, y2: boss.y, color: '#22d3ee', life: 0.35, maxLife: 0.35 });
+    }
+  } else if (h.kind === 'boss_car') {
+    audio.sfx('car_boom');
+    spawnExplosion(h.x, hy, 185);
+    spawnRing(h.x, hy, 210, '#f97316', 0.48);
+    spawnParticles(h.x, hy, '#fde047', 26);
+    spawnPopup(h.x, hy - 78, '💥 CAR LAUNCHED! -70', '#fb923c', 1.24);
+    if (boss && boss.hp > 0) {
+      damageBoss(70, boss.x, boss.y, '#f97316', { bypassShield: true, styleTag: 'special', stylePts: 22 });
+    }
+  } else if (h.kind === 'boss_magma_vent') {
+    audio.sfx('krakoom');
+    spawnExplosion(h.x, hy - 40, 165);
+    spawnRing(h.x, hy - 30, 195, '#fb923c', 0.46);
+    spawnParticles(h.x, hy - 20, '#f97316', 26);
+    spawnPopup(h.x, hy - 84, '🌋 MAGMA ERUPTION! -70', '#fb923c', 1.24);
+    if (boss && boss.hp > 0) {
+      damageBoss(70, boss.x, boss.y, '#f97316', { bypassShield: true, styleTag: 'special', stylePts: 22 });
+    }
+  } else if (h.kind === 'boss_crystal') {
+    audio.sfx('puzzle_break');
+    spawnRing(h.x, hy, 185, '#c084fc', 0.48);
+    spawnParticles(h.x, hy, '#f5d0fe', 24);
+    spawnPopup(h.x, hy - 78, '💎 RIFT SHARDS! -75', '#d8b4fe', 1.26);
+    if (boss && boss.hp > 0) {
+      for (let i = -1; i <= 1; i++) {
+        engineState.projectiles.push({
+          x: h.x + i * 16,
+          y: hy - 24,
+          vx: i * 90,
+          vy: -360,
+          friendly: true,
+          homing: true,
+          speed: 780,
+          dmg: 25,
+          life: 1.8,
+          style: 'star',
+          color: '#c084fc',
+          accent: '#f5d0fe',
+          size: 1.35
+        });
+      }
+      damageBoss(25, boss.x, boss.y, '#c084fc', { bypassShield: true, styleTag: 'special', stylePts: 20 });
+    }
+  }
+  addStylePoints(22, 'setpiece');
+  return true;
+}
+
 function triggerSpecialFor(p, id) {
   if (engineState.gameState !== 'playing' || p.downed) return;
+  // Wave 7 Gameplay #9: Vehicle Turbo Ram!
+  if (p.vehicle && p.specTimer <= 0) {
+    p.specTimer = 0.55;
+    p.turboRamTimer = 0.38;
+    p.dashTimer = 0.38;
+    p.dashVx = (p.facing || 1) * 640;
+    p.dashKind = 'turbo_ram';
+    p.invuln = Math.max(p.invuln, 0.48);
+    p.hitDuringDash = new Set();
+    audio.sfx('krakoom');
+    engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.22);
+    spawnRing(p.x + (p.facing || 1) * 32, p.y - 32, 92, '#facc15', 0.34);
+    spawnParticles(p.x - (p.facing || 1) * 34, p.y - 24, '#f97316', 18);
+    spawnComicBurst(p.x, p.y - 84, 'RAM!', '#f97316');
+    spawnPopup(p.x, p.y - 108, '🚗 TURBO RAM!', '#fde047', 1.2);
+    return;
+  }
   const heroMastery = getSafeHeroMastery(id);
+  const lv3CdMult = heroMastery.level >= 3 ? 0.85 : 1.0; // Mastery Lv 3: -15% special CD
   const shepDoubleDash = id === 'shep' && heroMastery.passiveUnlocked;
   if (shepDoubleDash) {
     if (p.dashCharges === undefined) p.dashCharges = 2;
@@ -3555,29 +4309,35 @@ function triggerSpecialFor(p, id) {
   } else if (p.specTimer > 0) {
     return;
   }
-  p.specTimer = 0.38;
+  p.specTimer = 0.38 * lv3CdMult;
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const specMult = upg.specialMult || 1;
   const dmgMult = upg.dmgMult || 1;
   const hero = getHeroById(id);
   const boss = engineState.boss;
+  const parryDur = 0.22 + (engineState.badgeBonuses?.parryWindowBonus || 0);
+  // Wave 7 Comic Badge: Dash Spark leaves electric shock sparks on specials
+  if (engineState.badgeBonuses?.dashSpark) {
+    spawnParticles(p.x, p.y - 32, '#fde047', 10);
+    engineState.enemies.forEach(e => {
+      if (e.hp > 0 && Math.hypot(e.x - p.x, (e.y - e.h * 0.5) - (p.y - 34)) < 130) {
+        hitEnemy(e, 18, p.x, { color: '#fde047', verb: 'SPARK!', styleTag: 'special', stylePts: 6 });
+      }
+    });
+  }
 
   if (id === 'cody') {
-    // SHIELD BASH: energy-shield charge that reflects fire & smashes heavy obstacles
+    // SHIELD BASH: energy-shield charge that reflects fire, grants Perfect Parry & smashes heavy doors!
     const codyLv5Mult = heroMastery.passiveUnlocked && heroMastery.isLv5 ? 1.08 : 1;
-    const reachDist = Math.round(170 * specMult);
+    const codyReachPerk = getHeroRolePerk('cody')?.shieldBashReachMult || 1.2;
+    const reachDist = Math.round(170 * specMult * codyReachPerk);
+    p.parryWindow = Math.max(p.parryWindow || 0, parryDur);
     startDashFor(p, 0.2, 640, 'cody');
     p.invuln = Math.max(p.invuln, 0.25);
     engineState.projectiles.forEach(pr => {
       const ahead = (pr.x - p.x) * p.facing;
-      if (!pr.friendly && ahead > -30 && ahead < 190 * specMult && Math.abs(pr.y - (p.y - 36)) < 90 * specMult) {
-        pr.friendly = true;
-        pr.vx = p.facing * 700;
-        pr.vy *= -0.25;
-        pr.color = '#38bdf8';
-        pr.accent = '#fef08a';
-        pr.dmg = Math.round(60 * specMult * codyLv5Mult);
-        spawnParticles(pr.x, pr.y, '#38bdf8', 8);
+      if (!pr.friendly && ahead > -30 && ahead < 190 * specMult * codyReachPerk && Math.abs(pr.y - (p.y - 36)) < 90 * specMult) {
+        executePerfectParry(p, pr);
       }
     });
     engineState.hazards.forEach(h => {
@@ -3588,6 +4348,14 @@ function triggerSpecialFor(p, id) {
       }
       if (h.kind === 'switch' && !h.triggered && ahead > -20 && ahead < reachDist) {
         triggerStageSwitch(h);
+        return;
+      }
+      if (h.kind === 'heavy_door' && !h.destroyed && ahead > -20 && ahead < reachDist) {
+        breachHeroObstacle(h, '🚪 BREACHED!');
+        return;
+      }
+      if (h.bossProp && !h.destroyed && ahead > -24 && ahead < reachDist) {
+        triggerBossSetPiece(h, p);
         return;
       }
       if ((h.kind === 'obstacle' || h.destructible || h.kind === 'tesla' || h.kind === 'downed_pole') && !h.destroyed && ahead > -20 && ahead < reachDist) {
@@ -3646,7 +4414,7 @@ function triggerSpecialFor(p, id) {
     p.poundPending = true;
     p.jumps = Math.max(p.jumps, 1);
   } else if (id === 'brigitte') {
-    // SONIC BARK: 360° soundwave turns hostile shots outward & repels drones (+ Resonant Sonic Bark Passive!)
+    // SONIC BARK: 360° soundwave turns hostile shots outward, grants Perfect Parry & shatters sonic_glass!
     const cx = p.x;
     const cy = p.y - 26;
     const resonant = heroMastery.passiveUnlocked;
@@ -3654,21 +4422,22 @@ function triggerSpecialFor(p, id) {
     const barkDmgMult = resonant && heroMastery.isLv5 ? 1.25 : 1.0;
     const airStun = resonant ? (heroMastery.isLv5 ? 1.75 : 1.5) : 1.1;
     const rad = Math.round(270 * specMult * radMult);
+    p.parryWindow = Math.max(p.parryWindow || 0, parryDur);
     let barkReflected = false;
     engineState.projectiles.forEach(pr => {
       const dx = pr.x - cx;
       const dy = pr.y - cy;
       if (!pr.friendly && dx * dx + dy * dy < rad * rad) {
-        const a = Math.atan2(dy, dx);
-        pr.friendly = true;
-        pr.isSpecial = true;
-        pr.vx = Math.cos(a) * 640;
-        pr.vy = Math.sin(a) * 640;
-        pr.color = '#38bdf8';
-        pr.accent = '#fb923c';
-        pr.dmg = Math.round(50 * specMult * barkDmgMult);
-        pr.life = Math.max(pr.life, 0.9);
+        executePerfectParry(p, pr);
         barkReflected = true;
+      }
+    });
+    engineState.hazards.forEach(h => {
+      if (h.kind === 'sonic_glass' && !h.destroyed && Math.hypot(h.x - cx, (h.y - (h.h || 112) * 0.5) - cy) < rad) {
+        breachHeroObstacle(h, '🔊 SHATTERED!');
+      }
+      if (h.bossProp && !h.destroyed && Math.hypot(h.x - cx, (h.y - 40) - cy) < rad) {
+        triggerBossSetPiece(h, p);
       }
     });
     let barkHit = false;
@@ -3801,13 +4570,14 @@ export function triggerP2Special() {
   triggerSpecialFor(player2, player2.heroId);
 }
 
-// Scooby's seismic shockwave on landing after a Ground-Pound
+// Scooby's seismic shockwave on landing after a Ground-Pound (1.28x radius from HERO_ROLE_PERKS!)
 function resolveGroundPoundFor(p) {
   p.poundPending = false;
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const specMult = upg.specialMult || 1;
+  const poundPerk = getHeroRolePerk('scooby')?.poundRadiusMult || 1.28;
   const cx = p.x;
-  const rad = Math.round(240 * specMult);
+  const rad = Math.round(240 * specMult * poundPerk);
   engineState.shakeTimer = Math.max(engineState.shakeTimer, 0.38);
   engineState.hitStop = Math.max(engineState.hitStop, 0.05);
   vibrate(60);
@@ -3829,6 +4599,14 @@ function resolveGroundPoundFor(p) {
     }
     if (h.kind === 'switch' && !h.triggered && Math.abs(h.x - cx) < 230 * specMult) {
       triggerStageSwitch(h);
+      return;
+    }
+    if (h.kind === 'heavy_door' && !h.destroyed && Math.abs(h.x - cx) < rad) {
+      breachHeroObstacle(h, '🚪 BREACHED!');
+      return;
+    }
+    if (h.bossProp && !h.destroyed && Math.abs(h.x - cx) < rad) {
+      triggerBossSetPiece(h, p);
       return;
     }
     if ((h.kind === 'obstacle' || h.destructible || h.kind === 'tesla' || h.kind === 'downed_pole') && !h.destroyed && Math.abs(h.x - cx) < 230 * specMult) {
@@ -4107,6 +4885,12 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   if (p.autoReflectFlash > 0) p.autoReflectFlash = Math.max(0, p.autoReflectFlash - dt);
   if (p.dashSparkCd > 0) p.dashSparkCd = Math.max(0, p.dashSparkCd - dt);
   if (p.bounceCd > 0) p.bounceCd = Math.max(0, p.bounceCd - dt);
+  if (p.parryWindow > 0) p.parryWindow = Math.max(0, p.parryWindow - dt);
+  if (p.speedBoostTimer > 0) {
+    p.speedBoostTimer = Math.max(0, p.speedBoostTimer - dt);
+    if (p.speedBoostTimer <= 0) p.speedBoostMult = 1.0;
+  }
+  if (p.turboRamTimer > 0) p.turboRamTimer = Math.max(0, p.turboRamTimer - dt);
 
   const pMastery = getSafeHeroMastery(heroId);
   if (heroId === 'shep' && pMastery.passiveUnlocked) {
@@ -4154,8 +4938,9 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
         if (p.atkTimer <= 0) triggerAttackFor(p, heroId);
       } else {
         const chargeDt = engineState.finisherSlowMo > 0 ? Math.min(0.05, dt / 0.24) : dt;
-        p.chargeTime = Math.min(0.65, (p.chargeTime || 0) + chargeDt);
-        if (p.chargeTime >= 0.6 && !p.chargeReadyPlayed) {
+        const chargeThresh = 0.6 * (engineState.badgeBonuses?.chargeSpeedMult || 1.0);
+        p.chargeTime = Math.min(Math.max(0.65, chargeThresh + 0.05), (p.chargeTime || 0) + chargeDt);
+        if (p.chargeTime >= chargeThresh && !p.chargeReadyPlayed) {
           p.chargeReadyPlayed = true;
           audio.sfx('charge_ready');
           spawnRing(p.x, p.y - 40, 62, hero.color || '#facc15', 0.28);
@@ -4163,7 +4948,8 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
         }
       }
     } else if (p.charging) {
-      const wasCharged = p.chargeTime >= 0.6;
+      const chargeThresh = 0.6 * (engineState.badgeBonuses?.chargeSpeedMult || 1.0);
+      const wasCharged = p.chargeTime >= chargeThresh;
       p.charging = false;
       p.chargeTime = 0;
       p.chargeReadyPlayed = false;
@@ -4179,7 +4965,10 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
     p.vehicle?.type === 'suv' ? 1.34 :
     p.vehicle?.type === 'skiff' ? 1.30 :
     p.vehicle?.type === 'raft' ? 1.28 : 1.0;
-  const spd = hero.speed * (p === player && player.odActive ? 1.25 : 1.0) * vehSpeedMult;
+  const chaserCharmSpeed = cfg.chaser ? (engineState.charmEffects?.chaserSpeedMult || 1.0) : 1.0;
+  const endSpeedMult = engineState.mode === 'endless' ? (engineState.endlessPerks?.speedMult || 1.0) : 1.0;
+  const padSpeedMult = p.speedBoostTimer > 0 ? (p.speedBoostMult || 1.38) : 1.0;
+  const spd = hero.speed * (p === player && player.odActive ? 1.25 : 1.0) * vehSpeedMult * chaserCharmSpeed * endSpeedMult * padSpeedMult;
   if (p.vehicle) {
     p.vehicle.bouncePhase = (p.vehicle.bouncePhase || 0) + dt * (Math.abs(p.vx) > 40 ? 18 : 6);
     if (Math.abs(p.vx) > 60 && Math.random() < 0.45) {
@@ -4203,8 +4992,23 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   if (p.dashTimer > 0) {
     p.dashTimer = Math.max(0, p.dashTimer - dt);
     p.vx = p.dashVx;
-    const dashCol = p.dashKind === 'shep' ? '#fde047' : p.dashKind === 'charlie' ? '#34d399' : '#38bdf8';
+    const dashCol = p.dashKind === 'turbo_ram' ? '#f97316' : p.dashKind === 'shep' ? '#fde047' : p.dashKind === 'charlie' ? '#34d399' : '#38bdf8';
     spawnParticles(p.x - p.facing * 20, p.y - 30, dashCol, 2);
+    if (p.dashKind === 'turbo_ram') {
+      const rRect = getPlayerRect(p);
+      engineState.enemies.forEach(e => {
+        if (e.hp > 0 && !p.hitDuringDash?.has(e) && rectsOverlap(rRect, { x: e.x - e.w * 0.5, y: e.y - e.h, w: e.w, h: e.h })) {
+          p.hitDuringDash?.add(e);
+          if (e.specialist === 'riot' && e.shieldHp > 0) shatterRiotShield(e);
+          hitEnemy(e, 65, p.x - p.facing * 40, { knock: 420, knockY: -320, kbTimer: 0.55, heavy: true, canCrit: true, color: '#f97316', verb: 'RAM!', styleTag: 'special', stylePts: 16 });
+        }
+      });
+      engineState.hazards.forEach(h => {
+        if (!h.destroyed && (h.destructible || h.kind === 'obstacle') && rectsOverlap(rRect, { x: h.x - (h.w || 64) * 0.5, y: h.y - (h.h || 56), w: h.w || 64, h: h.h || 56 })) {
+          smashHazard(h, 'TURBO RAM!');
+        }
+      });
+    }
     if (p.dashKind === 'shep' || p.dashKind === 'charlie') {
       const dRect = getPlayerRect(p);
       const specMult = upg.specialMult || 1;
@@ -4332,6 +5136,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   if (p.poundPending && p.vy > 0) grav = 3400;
   if ((p.tossTimer || 0) > 0) grav = 1120;
   if (engineState.bonusRoom) grav *= 0.55;
+  if (hasMutator('low_grav')) grav *= 0.68; // Wave 7 Mutator: Moon Street low gravity!
   if (p.jumpCutReady && !inp.up && p.vy < -200) {
     p.vy *= 0.5;
     p.jumpCutReady = false;
@@ -4391,8 +5196,10 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   }
 
   if (p.grounded) {
-    p.coyoteTimer = COYOTE_TIME;
+    const kidCoyote = engineState.difficulty?.id === 'kid' ? (engineState.difficulty?.coyoteBonus || 0.05) : 0;
+    p.coyoteTimer = COYOTE_TIME + kidCoyote;
     p.swapAirJumpUsed = false;
+    p.bonusAirJumps = engineState.charmEffects?.extraAirBounce || 0; // Bone Charm: Bounce Shoes
     if (p.poundPending) resolveGroundPoundFor(p);
     if (p.jumpBuffer > 0) tryConsumeJumpFor(p, heroId);
   } else if (p.coyoteTimer > 0) {
@@ -4424,7 +5231,8 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
       }
     } else {
       const cp = engineState.lastCheckpoint;
-      damagePlayer(35, null, p);
+      const pitDmg = engineState.difficulty?.id === 'kid' ? (engineState.difficulty?.pitDmg || 12) : 35;
+      damagePlayer(pitDmg, null, p, { isHazard: true });
       if (engineState.gameState !== 'playing') return prevY;
       if (!p.downed) {
         p.x = cp ? cp.x : p.checkpointX;
@@ -4560,7 +5368,7 @@ export function update(rawDt) {
   }
 
   // #1 Cinematic Boss Intro Splash (1.5s at subtle 0.35x slow-mo!)
-  let dt = rawDt;
+  let dt = rawDt * (hasMutator('turbo') ? 1.25 : 1.0); // Wave 7 Mutator: Turbo 1.25x!
   if (engineState.bossIntro) {
     engineState.bossIntro.timer -= rawDt;
     dt = rawDt * 0.35;
@@ -4772,6 +5580,39 @@ export function update(rawDt) {
 
   engineState.levelElapsed += dt;
   const elapsed = engineState.levelElapsed;
+
+  // Wave 7 Mutator: Hero Roulette (auto-swap to a random distinct hero every 15s!)
+  if (hasMutator('hero_roulette') && !engineState.victorySeq && !engineState.bonusRoom) {
+    engineState.rouletteTimer = (engineState.rouletteTimer ?? 15) - dt;
+    if (engineState.rouletteTimer <= 0) {
+      engineState.rouletteTimer = 15;
+      const pool = HEROES.filter(h => h.id !== engineState.selectedHeroId);
+      if (pool.length > 0) {
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        swapHero(pick.id, true);
+        spawnPopup(player.x, player.y - 118, '🎲 ROULETTE SWAP!', '#facc15', 1.15);
+      }
+    }
+  }
+
+  // Wave 7 Gameplay #10: Mid-Stage 10s Mini-Objective activation & countdown
+  const mo = engineState.miniObjective;
+  if (mo && !mo.completed && !mo.failed && !engineState.bonusRoom) {
+    if (!mo.active && player.x >= mo.triggerX) {
+      mo.active = true;
+      mo.remainingSec = mo.duration || 10;
+      audio.sfx('daily_fanfare');
+      spawnPopup(player.x, player.y - 112, `🎯 ${mo.title}`, '#facc15', 1.24);
+    } else if (mo.active) {
+      mo.remainingSec -= dt;
+      if (mo.remainingSec <= 0) {
+        mo.remainingSec = 0;
+        mo.active = false;
+        mo.failed = true;
+        spawnPopup(player.x, player.y - 102, 'OBJECTIVE MISSED!', '#94a3b8', 1.05);
+      }
+    }
+  }
   // #9 Sample Speedrun Ghost position every 0.15s during normal campaign levels
   if (engineState.mode === 'campaign') {
     engineState.ghostSampleTimer += dt;
@@ -4822,7 +5663,10 @@ export function update(rawDt) {
         }
       });
       if (engineState.boss && engineState.boss.hp > 0 && Math.abs(engineState.boss.x - camCenter) < 1200) {
-        damageBoss(ultDmg, engineState.boss.x, engineState.boss.y, '#facc15', { bypassShield: true, isFinisherMove: true, styleTag: 'special', stylePts: 16 });
+        // Wave 7 Balance #8: Cap single-Ultimate damage vs Saga Boss at 25% maxHp!
+        const lv10Mult = getSafeHeroMastery(engineState.selectedHeroId)?.level >= 10 ? 1.2 : 1.0;
+        const cappedBossUltDmg = Math.min(Math.round(ultDmg * lv10Mult), Math.round(engineState.boss.maxHp * 0.25));
+        damageBoss(cappedBossUltDmg, engineState.boss.x, engineState.boss.y, '#facc15', { bypassShield: true, isFinisherMove: true, fromUltimate: true, styleTag: 'special', stylePts: 16 });
         spawnComicBurst(engineState.boss.x, engineState.boss.y - 44, 'WHAM!', '#facc15');
       }
       engineState.hazards.forEach(h => {
@@ -4922,6 +5766,23 @@ export function update(rawDt) {
       } else {
         engineState.endlessBreatherTimer -= rawDt;
         if (engineState.endlessBreatherTimer <= 0) {
+          // Wave 7 Economy #10: Draft 1 of 3 Endless Perks every 3rd cleared wave!
+          if (engineState.endlessWave % 3 === 0 && !engineState.awaitingEndlessPerk && typeof uiCallbacks.onEndlessPerkDraft === 'function') {
+            try {
+              recordEndlessWaveMilestone(engineState.endlessWave);
+            } catch (_) {}
+            const pool = Array.isArray(ENDLESS_PERKS) ? [...ENDLESS_PERKS] : [];
+            for (let i = pool.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [pool[i], pool[j]] = [pool[j], pool[i]];
+            }
+            const choices = pool.slice(0, 3);
+            engineState.awaitingEndlessPerk = true;
+            engineState.gameState = 'paused';
+            audio.setPaused(true);
+            uiCallbacks.onEndlessPerkDraft({ wave: engineState.endlessWave, choices });
+            return;
+          }
           engineState.endlessWave++;
           const nextWaveCfg = getEndlessWaveConfig(engineState.endlessWave);
           engineState.activeCfg = nextWaveCfg;
@@ -4947,7 +5808,8 @@ export function update(rawDt) {
   if (engineState.styleDecayTimer > 0) {
     engineState.styleDecayTimer = Math.max(0, engineState.styleDecayTimer - dt);
   } else if (engineState.stylePoints > 0) {
-    engineState.stylePoints = Math.max(0, engineState.stylePoints - 10 * dt);
+    const decayMult = engineState.badgeBonuses?.styleDecayMult || 1.0;
+    engineState.stylePoints = Math.max(0, engineState.stylePoints - 10 * decayMult * dt);
     const decayedTier = getStyleTierForPoints(engineState.stylePoints);
     engineState.styleRank = decayedTier ? decayedTier.id : null;
     if (engineState.stylePoints <= 0) {
@@ -5008,14 +5870,9 @@ export function update(rawDt) {
     p2PrevY = stepPlayerPhysics(player2, player2.heroId, p2Input, cfg, groundY, viewH, dt, bossLocked);
     if (engineState.gameState !== 'playing') return;
 
-    // Co-Op Tether: teleport P2 forward if left > 620px behind P1
-    if (!player.downed && player.x - player2.x > 620) {
-      player2.x = Math.max(40, player.x - 68);
-      player2.y = player.y - 16;
-      player2.vx = 0;
-      player2.vy = 0;
-      player2.invuln = Math.max(player2.invuln, 0.8);
-      spawnParticles(player2.x, player2.y - 34, '#38bdf8', 12);
+    // Co-Op Bubble Rescue: automatically rescue P2 if >720px behind P1!
+    if (!player.downed && player.x - player2.x > 720) {
+      triggerP2BubbleRescue();
     } else if (player.downed && !player2.downed && player2.x - player.x > 620) {
       player.x = Math.max(40, player2.x - 68);
       player.y = player2.y - 16;
@@ -5139,13 +5996,19 @@ export function update(rawDt) {
   if (cfg.chaser) {
     const leadX = livePlayers.reduce((mx, lp) => Math.max(mx, lp.p.x), player.x);
     const gap = leadX - engineState.chaserX;
-    // Fair elastic pacing: keeps tension high when far ahead, eases slightly when close so every hero can outrun it
-    const chaserSpeed = gap > 520 ? 235 : gap < 180 ? 152 : 178;
+    // Wave 7 Balance #6: scale chaser rubber-band speed slightly to active hero speed
+    const leadHeroSpd = getHeroById(engineState.selectedHeroId)?.speed || 345;
+    const chaserScale = Math.max(0.84, Math.min(1.0, leadHeroSpd / 345));
+    const chaserSpeed = (gap > 520 ? 235 : gap < 180 ? 152 : 178) * chaserScale;
     engineState.chaserX = Math.min(cfg.length - 260, engineState.chaserX + chaserSpeed * dt);
 
     let triggeredBlastOut = false;
     for (const lp of livePlayers) {
       if (lp.p.x - 32 < engineState.chaserX) {
+        if (lp.isP2 && !player.downed) {
+          triggerP2BubbleRescue();
+          continue;
+        }
         const isTsunami = cfg.lv === 9;
         // Fair damage only when not already invulnerable (no instant multi-tick death)
         if (lp.p.invuln <= 0) {
@@ -5192,7 +6055,7 @@ export function update(rawDt) {
         const cMastery = lp.heroId === 'charlie' ? getSafeHeroMastery('charlie') : null;
         const charlieLv5Magnet = cMastery?.passiveUnlocked && cMastery?.isLv5 ? 70 : 0;
         const charlieBase = lp.heroId === 'charlie' ? (lp.p.magnetTimer > 0 ? 300 : 95) + charlieLv5Magnet : 0;
-        const magnetR = charlieBase + (upg.magnetPx || 0);
+        const magnetR = charlieBase + (upg.magnetPx || 0) + (engineState.badgeBonuses?.extraMagnet || 0) + (engineState.mode === 'endless' ? (engineState.endlessPerks?.magnetBonus || 0) : 0);
         if (magnetR > 0) {
           const mdx = lp.p.x - item.x;
           const mdy = lp.p.y - 30 - (item.y - ih * 0.5);
@@ -5285,8 +6148,69 @@ export function update(rawDt) {
   // Hazards (Saga 1 Lift Beams, Saga 2 Lightning, Saga 3 Laser Gates/Crushers/Tesla, Saga 4 Portals)
   const fireMult = diff.enemyFireMult || 1;
   for (const h of engineState.hazards) {
+    if (h.bossProp && h.destroyed && h.respawnTimer > 0) {
+      h.respawnTimer -= dt;
+      if (h.respawnTimer <= 0) {
+        h.destroyed = false;
+        h.hp = h.maxHp || 50;
+        h.respawnTimer = 0;
+        spawnRing(h.x, h.y - 38, 64, '#38bdf8', 0.35);
+      }
+      continue;
+    }
     if (h.destroyed) continue;
     if (h.hitFlash > 0) h.hitFlash = Math.max(0, h.hitFlash - dt);
+
+    // Wave 7 Balance #6: Chaser stage speed_pad road boosts!
+    if (h.kind === 'speed_pad') {
+      const spRect = { x: h.x - (h.w || 96) * 0.5, y: h.y - 28, w: h.w || 96, h: 32 };
+      for (const lp of livePlayers) {
+        if ((lp.p.speedBoostTimer || 0) <= 0.2 && rectsOverlap(getPlayerRect(lp.p), spRect)) {
+          lp.p.speedBoostTimer = h.boostDur || 1.4;
+          lp.p.speedBoostMult = h.boostMult || 1.38;
+          lp.p.vx = Math.max(lp.p.vx, (getHeroById(lp.heroId)?.speed || 345) * lp.p.speedBoostMult);
+          audio.sfx('perk_pick');
+          spawnRing(h.x, h.y - 16, 68, '#22d3ee', 0.3);
+          spawnPopup(lp.p.x, lp.p.y - 88, '⚡ SPEED PAD!', '#67e8f9', 1.15);
+        }
+      }
+      continue;
+    }
+
+    // Wave 7 Gameplay #2: Hero-specific world obstacles (heavy_door, sonic_glass, laser_duct)
+    if (h.kind === 'heavy_door' || h.kind === 'sonic_glass') {
+      const oRect = { x: h.x - (h.w || 60) * 0.5, y: h.y - (h.h || 112), w: h.w || 60, h: h.h || 112 };
+      for (const lp of livePlayers) {
+        if (rectsOverlap(getPlayerRect(lp.p), oRect)) {
+          // Gentle pushback wall until breached!
+          if (lp.p.x < h.x) lp.p.x = oRect.x - 18;
+          else lp.p.x = oRect.x + oRect.w + 18;
+          lp.p.vx = 0;
+        }
+      }
+      continue;
+    }
+
+    if (h.kind === 'laser_duct') {
+      const ldRect = { x: h.x - (h.w || 88) * 0.44, y: h.y - (h.h || 64) + 12, w: (h.w || 88) * 0.88, h: (h.h || 64) - 12 };
+      for (const lp of livePlayers) {
+        const charlieSlip = lp.heroId === 'charlie' && lp.p.grounded && (lp.p.specTimer > 0 || Math.abs(lp.p.vx) > 210);
+        if (!charlieSlip && rectsOverlap(getPlayerRect(lp.p), ldRect)) {
+          damagePlayer(18, h.x, lp.p, { isHazard: true });
+        }
+      }
+      continue;
+    }
+
+    // Wave 7 Gameplay #5: Boss arena interactive set-pieces
+    if (h.bossProp) {
+      if (h.kind === 'boss_magma_vent') {
+        h.ventTimer = (h.ventTimer || 0) + dt;
+        h.active = (h.ventTimer % (h.cyclePeriod || 3.4)) < (h.activeWindow || 1.3);
+        h.warning = !h.active && (h.ventTimer % (h.cyclePeriod || 3.4)) > (h.cyclePeriod || 3.4) - 0.6;
+      }
+      continue;
+    }
 
     if (h.kind === 'bonus_portal') {
       if (!h.entered && !engineState.bonusRoom) {
@@ -5744,6 +6668,21 @@ export function update(rawDt) {
         e.kbTimer = Math.max(0, e.kbTimer - dt);
         e.chargeWindup = 0;
         e.bullRushTimer = 0;
+        // Wave 7 Gameplay #7: Bowling-Pin Knockback collision!
+        if (Math.abs(e.vx) > 220 && !e.bowlingHitSet) e.bowlingHitSet = new Set();
+        if (Math.abs(e.vx) > 220) {
+          for (const e2 of engineState.enemies) {
+            if (e2 === e || e2.hp <= 0 || e.bowlingHitSet?.has(e2)) continue;
+            if (Math.hypot(e2.x - e.x, (e2.y - e2.h * 0.5) - (e.y - e.h * 0.5)) < 58) {
+              e.bowlingHitSet.add(e2);
+              hitEnemy(e2, 35, e.x, { knock: 340, knockY: -220, kbTimer: 0.42, heavy: true, color: '#facc15', verb: 'STRIKE!', styleTag: 'special', stylePts: 14 });
+              spawnPopup(e2.x, e2.y - e2.h - 24, '🎳 STRIKE!', '#fde047', 1.15);
+              try {
+                recordBestiaryQuestProgress('bowling_strikes', 1);
+              } catch (_) {}
+            }
+          }
+        }
         if (e.onGround) {
           e.vx *= Math.pow(0.06, dt);
           if (Math.abs(e.vx) > 75 && e.skidDustCd <= 0) {
@@ -5755,6 +6694,7 @@ export function update(rawDt) {
           e.vx *= Math.pow(0.88, dt);
         }
       } else if (stunned || sniperAiming) {
+        if (e.bowlingHitSet) e.bowlingHitSet = null;
         e.chargeWindup = 0;
         e.bullRushTimer = 0;
         if (e.onGround) {
@@ -6422,6 +7362,7 @@ export function update(rawDt) {
           const hitOpts = pr.charged
             ? {
                 canCrit: true,
+                forceCrit: Boolean(pr.forceCrit),
                 color: pr.color || '#38bdf8',
                 heavy: true,
                 knock: pr.knock ?? 320,
@@ -6502,8 +7443,12 @@ export function update(rawDt) {
               break;
             }
           } else if (!pr.piercing) {
-            pr.life = 0;
-            break;
+            if ((pr.pierceLeft || 0) > 0) {
+              pr.pierceLeft--;
+            } else {
+              pr.life = 0;
+              break;
+            }
           }
         }
       }
@@ -6532,6 +7477,35 @@ export function update(rawDt) {
             pr.y < h.y + 8
           ) {
             triggerStageSwitch(h);
+            if (!pr.piercing) {
+              pr.life = 0;
+              break;
+            }
+            continue;
+          }
+          if (
+            !h.destroyed &&
+            (h.kind === 'heavy_door' || h.kind === 'sonic_glass') &&
+            pr.charged &&
+            Math.abs(pr.x - h.x) < (h.w || 64) * 0.65 &&
+            pr.y > h.y - (h.h || 112) - 8 &&
+            pr.y < h.y + 8
+          ) {
+            breachHeroObstacle(h, h.kind === 'sonic_glass' ? '🔊 SHATTERED!' : '🚪 BREACHED!');
+            if (!pr.piercing) {
+              pr.life = 0;
+              break;
+            }
+            continue;
+          }
+          if (
+            h.bossProp &&
+            !h.destroyed &&
+            Math.abs(pr.x - h.x) < Math.max(46, (h.w || 64) * 0.65) &&
+            pr.y > h.y - (h.h || 86) - 10 &&
+            pr.y < h.y + 8
+          ) {
+            triggerBossSetPiece(h, player);
             if (!pr.piercing) {
               pr.life = 0;
               break;
@@ -6619,6 +7593,11 @@ export function update(rawDt) {
         const prRect = { x: pr.x - 11, y: pr.y - 11, w: 22, h: 22 };
         for (const lp of livePlayers) {
           if (rectsOverlap(getPlayerRect(lp.p), prRect)) {
+            // Wave 7 Gameplay #3: Perfect Parry window (Cody Shield Bash / Brigitte Sonic Bark)
+            if ((lp.p.parryWindow || 0) > 0 && !lp.p.downed) {
+              executePerfectParry(lp.p, pr);
+              break;
+            }
             // Cody Mastery Passive: Auto-Reflect Aegis (auto-reflects 1 enemy projectile every 6s / 4s at Lv 5!)
             if (lp.heroId === 'cody' && !lp.p.downed && (lp.p.autoReflectCd || 0) <= 0) {
               const codyM = getSafeHeroMastery('cody');
@@ -6641,7 +7620,7 @@ export function update(rawDt) {
               }
             }
             pr.life = 0;
-            damagePlayer(pr.dmg || 15, pr.x - (pr.vx || 0) * 0.05, lp.p);
+            damagePlayer(pr.dmg || 15, pr.x - (pr.vx || 0) * 0.05, lp.p, { isProjectile: true });
             break;
           }
         }
@@ -6708,12 +7687,19 @@ export function update(rawDt) {
     syncAudioDynamicState({ tension: nextTension, danger: nextDanger });
   }
 
-  // #15 Directional Camera Look-Ahead (±110px) + Co-Op Centering + Boss Fight Framing!
+  // #15 Directional Camera Look-Ahead (±110px) + Co-Op Centering + Smart Zoom-Out Framing!
   let focusX = player.x;
+  let desiredZoom = 1.0;
   if (player2.active) {
-    if (!player.downed && !player2.downed) focusX = (player.x + player2.x) * 0.5;
-    else if (player.downed && !player2.downed) focusX = player2.x;
+    if (!player.downed && !player2.downed) {
+      focusX = (player.x + player2.x) * 0.5;
+      const spread = Math.abs(player.x - player2.x);
+      desiredZoom = spread > 420 ? Math.max(0.8, 1.0 - ((spread - 420) / 560) * 0.2) : 1.0;
+    } else if (player.downed && !player2.downed) {
+      focusX = player2.x;
+    }
   }
+  engineState.coopZoom = (engineState.coopZoom || 1.0) + (desiredZoom - (engineState.coopZoom || 1.0)) * Math.min(1, rawDt * 4.5);
   const moveDir = Math.abs(player.vx) > 25 ? Math.sign(player.vx) : player.facing;
   const desiredLead = moveDir * 110;
   engineState.camLeadX += (desiredLead - engineState.camLeadX) * Math.min(1, rawDt * 4.2);
@@ -6788,6 +7774,12 @@ export function renderGame() {
   }
 
   ctx.save();
+  const z = engineState.coopZoom && engineState.coopZoom < 0.999 ? engineState.coopZoom : 1.0;
+  if (z < 1.0) {
+    ctx.translate(w * 0.5, h * 0.55);
+    ctx.scale(z, z);
+    ctx.translate(-w * 0.5, -h * 0.55);
+  }
   ctx.translate(-cameraX, 0);
 
   const sagaMap = SPRITE_MAP[cfg.saga] || SPRITE_MAP[1];
@@ -6900,6 +7892,150 @@ export function renderGame() {
       if (!hz.rescued) {
         drawRescuePod(ctx, hz, elapsed);
       }
+      continue;
+    }
+
+    // Wave 7 Balance #6: Glowing cyan road speed pad
+    if (hz.kind === 'speed_pad') {
+      ctx.save();
+      const pw = hz.w || 96;
+      const pulse = 0.72 + Math.sin(elapsed * 10) * 0.25;
+      ctx.fillStyle = `rgba(34, 211, 238, ${0.32 * pulse})`;
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(hz.x - pw * 0.5, hz.y - 12, pw, 14, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '900 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('»» BOOST »»', hz.x, hz.y - 1);
+      ctx.restore();
+      continue;
+    }
+
+    // Wave 7 Gameplay #2: Hero-Specific World Obstacles (heavy_door, sonic_glass, laser_duct, high_vault)
+    if (hz.kind === 'heavy_door') {
+      const dw = hz.w || 64;
+      const dh = hz.h || 112;
+      ctx.save();
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3.2;
+      ctx.fillRect(hz.x - dw * 0.5, hz.y - dh, dw, dh);
+      ctx.strokeRect(hz.x - dw * 0.5, hz.y - dh, dw, dh);
+      ctx.fillStyle = '#f59e0b';
+      for (let sy = hz.y - dh + 16; sy < hz.y - 12; sy += 24) {
+        ctx.fillRect(hz.x - dw * 0.42, sy, dw * 0.84, 6);
+      }
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '900 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🛡️/🐾', hz.x, hz.y - dh - 20);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText('BASH / SLAM', hz.x, hz.y - dh - 7);
+      ctx.restore();
+      continue;
+    }
+    if (hz.kind === 'sonic_glass') {
+      const gw = hz.w || 58;
+      const gh = hz.h || 112;
+      ctx.save();
+      const grad = ctx.createLinearGradient(hz.x - gw * 0.5, hz.y - gh, hz.x + gw * 0.5, hz.y);
+      grad.addColorStop(0, 'rgba(253, 224, 71, 0.72)');
+      grad.addColorStop(0.5, 'rgba(245, 158, 11, 0.54)');
+      grad.addColorStop(1, 'rgba(254, 243, 199, 0.78)');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(hz.x - gw * 0.5, hz.y - gh, gw, gh, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.font = '900 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🔊 BARK', hz.x, hz.y - gh - 10);
+      ctx.restore();
+      continue;
+    }
+    if (hz.kind === 'laser_duct') {
+      const lw = hz.w || 88;
+      const lh = hz.h || 64;
+      ctx.save();
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 5;
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 12;
+      for (let by = hz.y - lh + 16; by <= hz.y - 12; by += 18) {
+        ctx.beginPath();
+        ctx.moveTo(hz.x - lw * 0.45, by);
+        ctx.lineTo(hz.x + lw * 0.45, by);
+        ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(hz.x - lw * 0.5, hz.y - lh, 10, lh);
+      ctx.fillRect(hz.x + lw * 0.5 - 10, hz.y - lh, 10, lh);
+      ctx.fillStyle = '#34d399';
+      ctx.font = '900 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('CHARLIE SLIP', hz.x, hz.y - lh - 8);
+      ctx.restore();
+      continue;
+    }
+    if (hz.kind === 'high_vault') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.28)';
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.roundRect(hz.x - (hz.w || 150) * 0.5, hz.y - (hz.h || 32), hz.w || 150, hz.h || 32, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fbcfe8';
+      ctx.font = '900 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('✨ MEGAN VAULT', hz.x, hz.y - (hz.h || 32) - 6);
+      ctx.restore();
+      continue;
+    }
+
+    // Wave 7 Gameplay #5: Boss Arena Interactive Set-Pieces
+    if (hz.bossProp) {
+      ctx.save();
+      const bw = hz.w || 64;
+      const bh = hz.h || 72;
+      const pulse = 0.78 + Math.sin(elapsed * 8 + (hz.phase || 0)) * 0.22;
+      const col =
+        hz.kind === 'boss_relay' ? '#22d3ee' :
+        hz.kind === 'boss_car' ? '#f97316' :
+        hz.kind === 'boss_magma_vent' ? '#fb923c' : '#c084fc';
+      const icon =
+        hz.kind === 'boss_relay' ? '⚡' :
+        hz.kind === 'boss_car' ? '🚗' :
+        hz.kind === 'boss_magma_vent' ? '🌋' : '💎';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 14 * pulse;
+      ctx.beginPath();
+      ctx.roundRect(hz.x - bw * 0.45, hz.y - bh, bw * 0.9, bh, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = col;
+      ctx.font = '900 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(icon, hz.x, hz.y - bh * 0.38);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '900 10px sans-serif';
+      ctx.fillText('HIT!', hz.x, hz.y - bh - 8);
+      ctx.restore();
       continue;
     }
 
@@ -8249,10 +9385,45 @@ function drawHeroEntity(ctx, p, heroId, groundY, elapsed, badgeText) {
   }
   ctx.restore();
 
+  // Wave 7 Mastery Lv 10: Golden Maple Legend Aura + Active Barrier Shield Ring!
+  const heroM = getSafeHeroMastery(heroId);
+  if (heroM?.level >= 10 && !p.downed) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${0.48 + Math.sin(elapsed * 6) * 0.2})`;
+    ctx.lineWidth = 3.5;
+    ctx.shadowColor = '#facc15';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y - 42, 34 + Math.sin(elapsed * 5) * 3, 46, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if ((p.barrierHits || 0) > 0 && !p.downed) {
+    ctx.save();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.lineWidth = 3;
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - 44, 42 + Math.sin(elapsed * 9) * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (hasMutator('big_head') && !p.downed) {
+    ctx.save();
+    ctx.font = '900 18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🎈', p.x, p.y - p.h - 24);
+    ctx.restore();
+  }
+
   // #1 Hold-to-Charge Swirling Energy Aura & Pulsing Progress Ring (visible while chargeTime >= 0.18s)
   if (!p.downed && (p.chargeTime || 0) >= 0.18) {
-    const frac = Math.max(0, Math.min(1, (p.chargeTime - 0.18) / (0.6 - 0.18)));
-    const ready = p.chargeTime >= 0.6;
+    const chargeThresh = 0.6 * (engineState.badgeBonuses?.chargeSpeedMult || 1.0);
+    const frac = Math.max(0, Math.min(1, (p.chargeTime - 0.18) / Math.max(0.08, chargeThresh - 0.18)));
+    const ready = p.chargeTime >= chargeThresh;
     const hCol = getHeroById(heroId).color || '#facc15';
     const cx = p.x;
     const cy = p.y - 42;
@@ -9355,10 +10526,18 @@ function updateBossFight(boss, cfg, groundY, livePlayers, dt, elapsed) {
   boss.yOffset = boss.yOffset || 0;
   boss.zones = boss.zones || [];
 
+  // Wave 7 Camp Rescue Bonus: Boss Intro Shield!
+  if (!engineState.bossIntroShieldGranted && engineState.campBonuses?.bossIntroShield && bossNear) {
+    engineState.bossIntroShieldGranted = true;
+    player.barrierHits = (player.barrierHits || 0) + 1;
+    spawnRing(player.x, player.y - 42, 86, '#38bdf8', 0.44);
+    spawnPopup(player.x, player.y - 98, '🛡️ CAMP SHIELD!', '#7dd3fc', 1.18);
+  }
+
   const isP2 = boss.phase === 2;
   const arenaMin = cfg.length - 620;
   const arenaMax = cfg.length - 110;
-  const isAdvancedBoss = cfg.lv === 4 || cfg.lv === 15 || cfg.lv === 20;
+  const isAdvancedBoss = cfg.lv === 4 || cfg.lv === 10 || cfg.lv === 15 || cfg.lv === 20;
 
   if (isAdvancedBoss) {
     // Real inertial flight physics, player-tracking spacing, tactical dives & weighted banking
@@ -9493,7 +10672,10 @@ function updateBossFight(boss, cfg, groundY, livePlayers, dt, elapsed) {
     boss.zones = [];
     if (boss.moveTimer <= 0) {
       boss.movePhase = 'telegraph';
-      boss.moveTimer = isP2 ? 0.8 : 1.0;
+      // Wave 7 Balance #3: Fair Boss Telegraph durations (>= 0.85s Kid/Family/Heroic, >= 0.65s Nightmare/EX)
+      const hardMode = engineState.difficulty?.id === 'nightmare' || Boolean(boss.isEx);
+      const minTele = hardMode ? 0.65 : 0.85;
+      boss.moveTimer = Math.max(minTele, isP2 ? 0.8 : 1.0);
       boss.moveExecuted = false;
       boss.subBurstTimer = 0;
       boss.laserAngle = Math.atan2(
@@ -9502,8 +10684,11 @@ function updateBossFight(boss, cfg, groundY, livePlayers, dt, elapsed) {
       );
       spawnPopup(boss.x, boss.y - boss.h * 0.65, `⚠️ ${boss.moveName}!`, '#fde047', 1.05);
 
-      // Setup ground strike zones during telegraph so player has full 0.8–1.0s to reposition!
-      if ((cfg.lv === 4 && boss.moveIdx === 1) || (cfg.lv === 10 && boss.moveIdx === 2) || (cfg.lv === 15 && boss.moveIdx === 2)) {
+      // Setup ground strike zones during telegraph so player has full telegraph time (never overlaps beams/laser/nova!)
+      if (
+        !boss.beamWarn && !boss.beamActive && !boss.laserWarn && !boss.laserActive && !boss.novaWarn &&
+        ((cfg.lv === 4 && boss.moveIdx === 1) || (cfg.lv === 10 && boss.moveIdx === 2) || (cfg.lv === 15 && boss.moveIdx === 2))
+      ) {
         const count = isP2 ? 5 : 4;
         const baseX = Math.max(arenaMin - 80, leadPlayer.x - 240);
         const spacing = 165;
@@ -9980,7 +11165,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     ctx.restore();
   }
 
-  const isAdvancedBoss = cfg.lv === 4 || cfg.lv === 15 || cfg.lv === 20;
+  const isAdvancedBoss = cfg.lv === 4 || cfg.lv === 10 || cfg.lv === 15 || cfg.lv === 20;
   const speedRatio = isAdvancedBoss ? Math.min(1, Math.hypot(boss.vx || 0, boss.vy || 0) / 210) : 0;
   const turnScaleX = 1 - Math.sin((boss.turnSquash || 0) * Math.PI) * 0.42;
 
@@ -9988,7 +11173,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
   if (isAdvancedBoss) {
     const altitude = Math.max(40, groundY - bossHoverY);
     const altFrac = Math.max(0.35, Math.min(1.0, 1.18 - altitude / 420));
-    const shadowRx = (cfg.lv === 4 ? 132 : cfg.lv === 15 ? 112 : 126) * altFrac;
+    const shadowRx = (cfg.lv === 4 ? 132 : cfg.lv === 10 ? 138 : cfg.lv === 15 ? 112 : 126) * altFrac;
     const shadowRy = 19 * altFrac;
     ctx.save();
     const shGrad = ctx.createRadialGradient(boss.x, groundY + 4, 8, boss.x, groundY + 4, shadowRx);
@@ -10002,11 +11187,15 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
 
     // Reflected colored ground light pool pulsing across the road below the boss
     ctx.globalCompositeOperation = 'lighter';
-    const glowRx = (cfg.lv === 4 ? 178 : cfg.lv === 15 ? 165 : 185) * altFrac + Math.sin(elapsed * 7) * 14;
+    const glowRx = (cfg.lv === 4 ? 178 : cfg.lv === 10 ? 190 : cfg.lv === 15 ? 165 : 185) * altFrac + Math.sin(elapsed * 7) * 14;
     const gGrad = ctx.createRadialGradient(boss.x, groundY + 2, 6, boss.x, groundY + 2, glowRx);
     if (cfg.lv === 4) {
       gGrad.addColorStop(0, isP2 ? `rgba(217, 70, 239, ${0.46 * altFrac})` : `rgba(74, 222, 128, ${0.46 * altFrac})`);
       gGrad.addColorStop(0.55, isP2 ? `rgba(168, 85, 247, ${0.2 * altFrac})` : `rgba(34, 197, 94, ${0.2 * altFrac})`);
+      gGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    } else if (cfg.lv === 10) {
+      gGrad.addColorStop(0, `rgba(249, 115, 22, ${0.55 * altFrac})`);
+      gGrad.addColorStop(0.55, `rgba(234, 88, 12, ${0.24 * altFrac})`);
       gGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     } else if (cfg.lv === 15) {
       gGrad.addColorStop(0, isP2 ? `rgba(244, 63, 94, ${0.46 * altFrac})` : `rgba(56, 189, 248, ${0.44 * altFrac})`);
@@ -10146,20 +11335,57 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     ctx.restore();
   }
 
-  // Lv 10 Wrecked Mothership billowing crash smoke & volcanic hull arcs
+  // Lv 10 BACK LAYER: Fiery shoulder exhaust plumes & orbiting 3D volcanic rock shards!
   if (cfg.lv === 10) {
     ctx.save();
-    ctx.translate(boss.x, bossHoverY);
-    for (let i = 0; i < 5; i++) {
-      const sf = (elapsed * 0.9 + i * 0.2) % 1;
-      const sx = (i % 2 === 0 ? -48 : 42) + Math.sin(elapsed * 2 + i) * 16;
-      const sy = -28 - sf * 84;
-      ctx.fillStyle = `rgba(30, 41, 59, ${(1 - sf) * 0.68})`;
+    ctx.globalCompositeOperation = 'lighter';
+    [-46, 46].forEach((exOff, ei) => {
+      const ex = boss.x + exOff * bossFacing;
+      const ey = bossHoverY - 26;
+      const flameH = 42 + Math.sin(elapsed * 26 + ei * 2.3) * 12;
+      const fg = ctx.createLinearGradient(ex, ey, ex, ey - flameH);
+      fg.addColorStop(0, 'rgba(254, 240, 138, 0.9)');
+      fg.addColorStop(0.5, 'rgba(249, 115, 22, 0.72)');
+      fg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.arc(sx, sy, 14 + sf * 24, 0, Math.PI * 2);
+      ctx.moveTo(ex - 16, ey);
+      ctx.lineTo(ex + 16, ey);
+      ctx.lineTo(ex + Math.sin(elapsed * 14 + ei) * 8, ey - flameH);
+      ctx.closePath();
       ctx.fill();
-    }
+    });
     ctx.restore();
+
+    const drawMagmaShards = isFront => {
+      for (let si = 0; si < 6; si++) {
+        const ang = elapsed * 1.6 + (si * Math.PI * 2) / 6;
+        const depth = Math.sin(ang);
+        if (isFront ? depth < 0 : depth >= 0) continue;
+        const sx = boss.x + Math.cos(ang) * (isP2 ? 146 : 128);
+        const sy = bossHoverY + depth * 36 + Math.sin(elapsed * 3.8 + si) * 6;
+        const sc = 0.75 + (depth + 1) * 0.22;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(elapsed * 1.5 + si);
+        ctx.scale(sc, sc);
+        ctx.fillStyle = isFront ? '#fb923c' : '#7c2d12';
+        ctx.strokeStyle = '#090d16';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.lineTo(10, -4);
+        ctx.lineTo(6, 13);
+        ctx.lineTo(-9, 9);
+        ctx.lineTo(-10, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+    boss._drawMagmaShardsFront = () => drawMagmaShards(true);
+    drawMagmaShards(false);
   }
 
   // Lv 20 BACK LAYER: Atmospheric Sky-Torn Rift Portal, Trailing Shadow-Smoke Ribbons & Back Orbiting 3D Shards
@@ -10277,7 +11503,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     }
   }
 
-  // 3. Main Boss Sprite (4-frame animated facing sprites for Lv 4, Lv 15 & Lv 20, classic sprite for Lv 10)
+  // 3. Main Boss Sprite (4-frame animated facing sprites for Lv 4, Lv 10, Lv 15 & Lv 20!)
   const animBossFrame = isAdvancedBoss
     ? getBossAnimFrame(cfg.saga, {
         movePhase: boss.movePhase,
@@ -10293,8 +11519,9 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
 
   ctx.save();
   const shakeX = boss.hitFlash > 0 ? (Math.random() - 0.5) * 9 : 0;
+  const slamDrop = cfg.lv === 10 && boss.moveIdx === 0 && boss.movePhase !== 'idle' ? (boss.yOffset || 0) : 0;
   const drawY = isAdvancedBoss
-    ? boss.y + Math.sin(elapsed * (cfg.lv === 4 ? 2.8 : cfg.lv === 15 ? 3.2 : 2.5)) * 7 - bossRecoil * 5
+    ? boss.y + slamDrop + Math.sin(elapsed * (cfg.lv === 4 ? 2.8 : cfg.lv === 10 ? 3.1 : cfg.lv === 15 ? 3.2 : 2.5)) * 7 - bossRecoil * 5
     : bossHoverY - bossRecoil * 6;
   ctx.translate(boss.x + shakeX, drawY);
 
@@ -10303,7 +11530,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     const flipX = bossFacing < 0 ? 1 : -1;
     ctx.scale(flipX * turnScaleX, 1 + Math.sin(elapsed * 4.2) * 0.018);
     ctx.rotate((boss.tilt || 0) + bossRecoil * 0.11);
-    const drawBox = cfg.lv === 4 ? 286 : cfg.lv === 15 ? 256 : 292;
+    const drawBox = cfg.lv === 4 ? 286 : cfg.lv === 10 ? 278 : cfg.lv === 15 ? 256 : 292;
     ctx.drawImage(animBossFrame, -drawBox * 0.5, -drawBox * 0.5, drawBox, drawBox);
 
     // Live player-tracking optic / dome glow & weapon muzzle charge flare (in sprite local left-facing space)
@@ -10458,6 +11685,9 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     }
   }
 
+  if (cfg.lv === 10 && typeof boss._drawMagmaShardsFront === 'function') {
+    boss._drawMagmaShardsFront();
+  }
   if (cfg.lv === 15) {
     if (typeof boss._drawAiGyroFront === 'function') boss._drawAiGyroFront();
 

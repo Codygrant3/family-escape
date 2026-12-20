@@ -9,7 +9,8 @@
     "enemies_anim": "assets/enemies_anim.png",
     "flyers_anim": "assets/flyers_anim.png",
     "bosses_anim": "assets/bosses_anim.png",
-    "boss_mothership_anim": "assets/boss_mothership_anim.png"
+    "boss_mothership_anim": "assets/boss_mothership_anim.png",
+    "boss_tremor_anim": "assets/boss_tremor_anim.png"
   },
   "heroCards": {
     "cody": "assets/cards/cody.jpg",

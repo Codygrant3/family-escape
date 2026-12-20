@@ -15,9 +15,19 @@ import {
   MINI_BOSS_DEFS,
   RESCUE_NPCS,
   HERO_MASTERY_XP,
+  MASTERY_MILESTONES,
+  HERO_ROLE_PERKS,
   HERO_PASSIVES,
   OST_TRACKS,
-  STYLE_RANKS
+  STYLE_RANKS,
+  MUTATORS,
+  BONE_CHARMS,
+  COMIC_BADGES,
+  CAMP_RESCUE_TIERS,
+  BESTIARY_QUESTS,
+  ENDLESS_PERKS,
+  BOSS_RUSH_MEDALS,
+  DAILY_DISPATCH_TEMPLATES
 } from './config.js';
 
 // Canonical data lives in ./config.js — re-exported for consumers & backwards compatibility
@@ -38,9 +48,19 @@ export {
   MINI_BOSS_DEFS,
   RESCUE_NPCS,
   HERO_MASTERY_XP,
+  MASTERY_MILESTONES,
+  HERO_ROLE_PERKS,
   HERO_PASSIVES,
   OST_TRACKS,
-  STYLE_RANKS
+  STYLE_RANKS,
+  MUTATORS,
+  BONE_CHARMS,
+  COMIC_BADGES,
+  CAMP_RESCUE_TIERS,
+  BESTIARY_QUESTS,
+  ENDLESS_PERKS,
+  BOSS_RUSH_MEDALS,
+  DAILY_DISPATCH_TEMPLATES
 };
 
 export function getHeroById(id) {
@@ -508,19 +528,32 @@ function generateBossRushEntities(cfg, groundY) {
 
   // Cover barricade / crate on the arena floor
   hazards.push(makeObstacleHazard(720, groundY, cfg.saga, cfg.saga === 2 ? 3 : 0, cfg.saga === 2 ? 'car' : 'barricade'));
+  addBossArenaProps(cfg, groundY, hazards);
 
-  const bossScale = cfg.saga === 1 || cfg.saga === 2 ? 1.54 : 1.3;
+  const isAnimatedBoss = cfg.saga === 1 || cfg.saga === 2 || cfg.saga === 3 || cfg.saga === 4;
   const baseHp = Math.round((260 + cfg.saga * 90) * 1.3);
+  const bossW = cfg.saga === 1 ? 228 : cfg.saga === 2 ? 220 : cfg.saga === 3 ? 196 : 210;
+  const bossH = cfg.saga === 1 ? 162 : cfg.saga === 2 ? 196 : cfg.saga === 3 ? 186 : 224;
+  const baseY = cfg.saga === 1 ? groundY - 224 : cfg.saga === 2 ? groundY - 208 : cfg.saga === 3 ? groundY - 206 : groundY - 216;
   const boss = {
     name: cfg.bossName,
     saga: cfg.saga,
     x: cfg.length - 260,
-    y: cfg.saga === 1 || cfg.saga === 2 ? groundY - 225 : groundY - 210,
-    w: Math.round(150 * bossScale),
-    h: Math.round(95 * bossScale),
+    y: baseY,
+    baseY,
+    w: bossW,
+    h: bossH,
     hp: baseHp,
     maxHp: baseHp,
     dir: -1,
+    facing: -1,
+    vx: 0,
+    vy: 0,
+    tilt: 0,
+    turnSquash: 0,
+    cableSway: 0,
+    trail: [],
+    isAnimatedBoss,
     shootTimer: 1.1,
     phase: 1,
     riftAngle: 0,
@@ -532,7 +565,7 @@ function generateBossRushEntities(cfg, groundY) {
     zones: []
   };
 
-  return { platforms, hazards, enemies, pickups, boss };
+  return { platforms, hazards, enemies, pickups, boss, miniObjective: null };
 }
 
 function generateEndlessEntities(cfg, groundY) {
@@ -622,7 +655,7 @@ function generateEndlessEntities(cfg, groundY) {
     });
   }
 
-  return { platforms, hazards, enemies, pickups, boss: null };
+  return { platforms, hazards, enemies, pickups, boss: null, miniObjective: null };
 }
 
 const BONUS_PORTAL_LEVELS = new Set([2, 6, 8, 12, 14, 17, 19]);
@@ -1289,7 +1322,207 @@ function generateCustomLevelEntities(cfg, groundY) {
     }
   }
 
-  return { platforms, hazards, enemies, pickups, boss };
+  return { platforms, hazards, enemies, pickups, boss, miniObjective: null };
+}
+
+/* =========================================================================
+   WAVE 7 LEVEL-GEN HELPERS:
+   Hero Route Obstacles, High Road / Low Road, Boss Arena Props, Speed Pads
+   ========================================================================= */
+function addHeroRouteObstacles(cfg, groundY, platforms, hazards, pickups) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+  const lv = Number(cfg.lv) || 1;
+  const obstacleDefs = [
+    { kind: 'heavy_door', requiredHero: ['cody', 'scooby'], w: 64, h: 112, hp: 90, label: 'BASH / SLAM' },
+    { kind: 'sonic_glass', requiredHero: ['brigitte'], w: 58, h: 112, hp: 70, label: 'SONIC BARK' },
+    { kind: 'laser_duct', requiredHero: ['charlie'], w: 88, h: 64, hp: 0, label: 'SCOUT SLIP' },
+    { kind: 'high_vault', requiredHero: ['megan'], w: 150, h: 32, hp: 0, label: 'AERO VAULT' }
+  ];
+
+  // Rotate 2 distinct hero obstacles per level so every hero feels rewarded
+  const pickIndices = [lv % obstacleDefs.length, (lv + 2) % obstacleDefs.length];
+  const ratios = [0.3, 0.68];
+
+  pickIndices.forEach((defIdx, slot) => {
+    const def = obstacleDefs[defIdx];
+    const desiredX = Math.round(cfg.length * ratios[slot]);
+    const clearX = findClearGroundX(desiredX, groundY, platforms, hazards, 72);
+
+    if (def.kind === 'high_vault') {
+      const vaultY = groundY - 242;
+      platforms.push({
+        x: clearX - Math.round(def.w / 2),
+        y: vaultY,
+        baseY: vaultY,
+        prevY: vaultY,
+        w: def.w,
+        h: def.h,
+        kind: 'high_vault',
+        requiredHero: def.requiredHero,
+        routeHint: def.label,
+        tileIdx: slot % 4,
+        conveyorSpeed: 0,
+        bobAmp: 0,
+        bobSpeed: 0,
+        bobPhase: 0,
+        crumbleTimer: 0,
+        fallen: false
+      });
+      pickups.push({
+        x: clearX,
+        y: vaultY,
+        baseY: vaultY,
+        bobAmp: 0,
+        bobSpeed: 0,
+        bobPhase: 0,
+        w: 44,
+        h: 44,
+        kind: slot === 0 ? 'collectible' : 'cell',
+        type: slot === 0 ? 'collectible' : 'cell',
+        variant: 'bone',
+        secretLoot: true,
+        collected: false
+      });
+    } else {
+      const oy = def.kind === 'laser_duct' ? groundY - 56 : groundY;
+      hazards.push({
+        x: clearX,
+        y: oy,
+        w: def.w,
+        h: def.h,
+        kind: def.kind,
+        requiredHero: def.requiredHero,
+        routeHint: def.label,
+        destructible: def.hp > 0,
+        passThroughLow: def.kind === 'laser_duct',
+        hp: def.hp,
+        maxHp: def.hp,
+        broken: false
+      });
+      pickups.push({
+        x: clearX + 76,
+        y: groundY - 12,
+        baseY: groundY - 12,
+        bobAmp: 0,
+        bobSpeed: 0,
+        bobPhase: 0,
+        w: 44,
+        h: 44,
+        kind: slot === 0 ? 'cell' : 'collectible',
+        type: slot === 0 ? 'cell' : 'collectible',
+        variant: 'bone',
+        secretLoot: true,
+        collected: false
+      });
+    }
+  });
+}
+
+function addHighRoadPath(cfg, groundY, platforms, pickups) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+  const startX = Math.round(cfg.length * 0.36);
+  const count = cfg.length >= 4200 ? 3 : 2;
+  const platKind = cfg.saga === 4 ? 'monolith' : cfg.saga === 3 ? 'conveyor' : 'plat';
+
+  // Entry stepping stone so Low-Road heroes can hop onto the High Road cleanly
+  const stepY = groundY - 124;
+  platforms.push({
+    x: startX - 185,
+    y: stepY,
+    baseY: stepY,
+    prevY: stepY,
+    w: 140,
+    h: 34,
+    kind: 'plat',
+    tileIdx: 0,
+    conveyorSpeed: 0,
+    bobAmp: 0,
+    bobSpeed: 0,
+    bobPhase: 0,
+    crumbleTimer: 0,
+    fallen: false,
+    isHighRoad: true
+  });
+
+  for (let i = 0; i < count; i++) {
+    const px = startX + i * 240;
+    const py = groundY - (214 + (i % 2) * 30);
+    const bobAmp = platKind === 'monolith' ? 16 : 0;
+    const bobSpeed = platKind === 'monolith' ? 1.5 : 0;
+    const bobPhase = i * 1.1;
+    platforms.push({
+      x: px,
+      y: py,
+      baseY: py,
+      prevY: py,
+      w: 196,
+      h: 36,
+      kind: platKind,
+      tileIdx: i % 4,
+      conveyorSpeed: platKind === 'conveyor' ? 95 : 0,
+      bobAmp,
+      bobSpeed,
+      bobPhase,
+      crumbleTimer: 0,
+      fallen: false,
+      isHighRoad: true
+    });
+    pickups.push({
+      x: px + 98,
+      y: py,
+      baseY: py,
+      bobAmp,
+      bobSpeed,
+      bobPhase,
+      w: 44,
+      h: 38,
+      kind: i === count - 1 ? 'collectible' : 'cell',
+      type: i === count - 1 ? 'collectible' : 'cell',
+      variant: 'photo',
+      secretLoot: i === count - 1,
+      isHighRoadLoot: true,
+      collected: false
+    });
+  }
+}
+
+function addBossArenaProps(cfg, groundY, hazards) {
+  if (!cfg.boss || cfg.isEndless || cfg.isCustom) return;
+  const xs = [cfg.length - 510, cfg.length - 245];
+  const propBySaga = {
+    1: { kind: 'boss_car', w: 112, h: 64, hp: 50, maxHp: 50, destructible: true },
+    2: { kind: 'boss_magma_vent', w: 76, h: 42, cyclePeriod: 3.4, activeWindow: 1.3, active: false, warning: false },
+    3: { kind: 'boss_relay', w: 58, h: 96, hp: 45, maxHp: 45, destructible: true },
+    4: { kind: 'boss_crystal', w: 64, h: 92, hp: 50, maxHp: 50, destructible: true }
+  };
+  const def = propBySaga[cfg.saga] || propBySaga[1];
+  xs.forEach((px, i) => {
+    hazards.push({
+      x: Math.max(260, px),
+      y: groundY,
+      ...def,
+      phase: i * 1.6,
+      bossProp: true
+    });
+  });
+}
+
+function addChaserSpeedPads(cfg, groundY, platforms, hazards) {
+  if (!cfg.chaser || cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+  const ratios = [0.26, 0.52, 0.76];
+  ratios.forEach((ratio, i) => {
+    const x = findClearGroundX(Math.round(cfg.length * ratio), groundY, platforms, hazards, 56);
+    hazards.push({
+      x,
+      y: groundY,
+      w: 96,
+      h: 20,
+      kind: 'speed_pad',
+      boostMult: 1.45,
+      boostDur: 2.2,
+      padIdx: i
+    });
+  });
 }
 
 export function generateLevelEntities(cfg, groundY) {
@@ -1493,13 +1726,25 @@ export function generateLevelEntities(cfg, groundY) {
         hazards.push({ x: gx + 120, y: groundY - 132, w: 84, h: 84, r: 38, kind: 'portal' });
       }
 
-      // 3x Adversary Squad per Segment (staggered ground + aerial formation for high-intensity action!)
+      // Smooth difficulty-ramped enemy squad per segment (Balance #2)
+      const lvNum = Number(cfg.lv) || 1;
+      const enemySoftCap =
+        lvNum <= 2 ? 12 :
+        lvNum <= 4 ? 16 :
+        cfg.saga === 2 ? 18 :
+        24;
+      const desiredPerSeg =
+        lvNum <= 2 ? 2 :
+        lvNum <= 4 ? (segIdx % 2 === 0 ? 3 : 2) :
+        cfg.saga === 2 ? (segIdx % 3 === 0 ? 3 : 2) :
+        3;
       const squadSlots = [
         { offsetX: Math.round(segW * 0.24), flyerBias: false, dirSign: -1, altOffset: 0 },
         { offsetX: Math.round(segW * 0.56), flyerBias: (segIdx % 2 === 0), dirSign: 1, altOffset: -24 },
         { offsetX: Math.round(segW * 0.86), flyerBias: (segIdx % 3 === 1), dirSign: -1, altOffset: 12 }
       ];
-      for (let slot = 0; slot < squadSlots.length; slot++) {
+      for (let slot = 0; slot < Math.min(desiredPerSeg, squadSlots.length); slot++) {
+        if (enemies.length >= enemySoftCap) break;
         const sDef = squadSlots[slot];
         const isFlyer = sDef.flyerBias;
         const isBoulder = cfg.saga === 2 && !isFlyer && slot === 1 && segIdx % 3 === 2;
@@ -1561,14 +1806,21 @@ export function generateLevelEntities(cfg, groundY) {
   // Rescuable Maple Street Neighbors & Lost Pets (#7 — 2 pods per campaign level)
   addRescuePods(cfg, groundY, platforms, hazards);
 
+  // Wave 7: Hero-specific secret route obstacles & Multi-path High Road
+  addHeroRouteObstacles(cfg, groundY, platforms, hazards, pickups);
+  addHighRoadPath(cfg, groundY, platforms, pickups);
+
+  // Wave 7 Balance #6: Chaser Speed-Boost Pads on Lv 7 & Lv 9
+  addChaserSpeedPads(cfg, groundY, platforms, hazards);
+
   // End-of-stage Boss if applicable (+30% stronger HP + 3-move boss attack sequencer)
   if (cfg.boss) {
-    const isAnimatedBoss = cfg.saga === 1 || cfg.saga === 3 || cfg.saga === 4;
-    const bossScale = cfg.saga === 2 ? 1.54 : 1.3;
+    addBossArenaProps(cfg, groundY, hazards);
+    const isAnimatedBoss = cfg.saga === 1 || cfg.saga === 2 || cfg.saga === 3 || cfg.saga === 4;
     const baseHp = Math.round((260 + cfg.saga * 90) * 1.3);
-    const bossW = cfg.saga === 1 ? 228 : cfg.saga === 3 ? 196 : cfg.saga === 4 ? 210 : Math.round(150 * bossScale);
-    const bossH = cfg.saga === 1 ? 162 : cfg.saga === 3 ? 186 : cfg.saga === 4 ? 224 : Math.round(95 * bossScale);
-    const baseY = cfg.saga === 1 ? groundY - 224 : cfg.saga === 3 ? groundY - 206 : cfg.saga === 4 ? groundY - 216 : groundY - 225;
+    const bossW = cfg.saga === 1 ? 228 : cfg.saga === 2 ? 220 : cfg.saga === 3 ? 196 : 210;
+    const bossH = cfg.saga === 1 ? 162 : cfg.saga === 2 ? 196 : cfg.saga === 3 ? 186 : 224;
+    const baseY = cfg.saga === 1 ? groundY - 224 : cfg.saga === 2 ? groundY - 208 : cfg.saga === 3 ? groundY - 206 : groundY - 216;
     boss = {
       name: cfg.bossName,
       saga: cfg.saga,
@@ -1600,7 +1852,18 @@ export function generateLevelEntities(cfg, groundY) {
     };
   }
 
-  return { platforms, hazards, enemies, pickups, boss };
+  // Wave 7 Gameplay #10: Mid-Stage Mini-Objective metadata
+  const miniObjective = {
+    kind: cfg.saga % 2 === 1 ? 'hack_relays' : 'defend_zone',
+    triggerX: Math.round(cfg.length * 0.48),
+    duration: 10,
+    targetCount: 2,
+    title: cfg.saga % 2 === 1 ? 'HACK 2 POWER RELAYS!' : 'HOLD THE RESCUE ZONE!',
+    rewardScore: 450,
+    rewardOd: 25
+  };
+
+  return { platforms, hazards, enemies, pickups, boss, miniObjective };
 }
 
 /* =========================================================================
@@ -1611,9 +1874,17 @@ const LEGACY_SAVE_KEY = 'family_escape_save_v1';
 const ACTIVE_PROFILE_KEY = 'family_escape_active_profile_v1';
 const PROFILE_NAMES_KEY = 'family_escape_profile_names_v1';
 const LEADERBOARD_KEY = 'family_escape_leaderboard_v1';
+const RIVALRY_KEY = 'family_escape_rivalries_v1';
 
 const VALID_ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 const VALID_BESTIARY_IDS = new Set(BESTIARY_ENTRIES.map(b => b.id));
+const VALID_MUTATOR_IDS = new Set(MUTATORS.map(m => m.id));
+const VALID_BONE_CHARM_IDS = new Set(BONE_CHARMS.map(c => c.id));
+const VALID_BADGE_IDS = new Set(COMIC_BADGES.map(b => b.id));
+const DEFAULT_BADGE_IDS = COMIC_BADGES.filter(b => b.unlockType === 'default').map(b => b.id);
+const VALID_BOSS_RUSH_MEDAL_IDS = new Set(BOSS_RUSH_MEDALS.map(m => m.id));
+const BOSS_RUSH_MEDAL_ORDER = ['bronze', 'silver', 'gold', 's_rank'];
+const ENDLESS_MILESTONE_WAVES = [5, 10, 15, 20];
 const STYLE_RANK_ORDER = new Map(STYLE_RANKS.map((r, idx) => [r.id, idx]));
 const EX_SAGA_BOSS_KEYS = ['4', '10', '15', '20'];
 const VALID_EX_BOSS_KEYS = new Set([...EX_SAGA_BOSS_KEYS, 'boss_rush']);
@@ -1632,6 +1903,7 @@ export const DEFAULT_SETTINGS = {
   checkpointRespawn: true,
   showGhost: true,
   exBossMode: false,
+  activeMutators: [],
   keybinds: {
     jump: 'Space',
     attack: 'KeyJ',
@@ -1785,6 +2057,9 @@ function cleanSettings(raw) {
     if (typeof raw.checkpointRespawn === 'boolean') s.checkpointRespawn = raw.checkpointRespawn;
     if (typeof raw.showGhost === 'boolean') s.showGhost = raw.showGhost;
     if (typeof raw.exBossMode === 'boolean') s.exBossMode = raw.exBossMode;
+    if (Array.isArray(raw.activeMutators)) {
+      s.activeMutators = [...new Set(raw.activeMutators.filter(id => VALID_MUTATOR_IDS.has(id)))];
+    }
     if (raw.keybinds && typeof raw.keybinds === 'object') {
       for (const action of Object.keys(DEFAULT_SETTINGS.keybinds)) {
         const code = raw.keybinds[action];
@@ -2020,6 +2295,71 @@ function cleanLevelBestStyle(raw) {
   return out;
 }
 
+function cleanStringList(raw, validSet, maxLen = 64) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && validSet.has(item) && !out.includes(item)) {
+      out.push(item);
+      if (out.length >= maxLen) break;
+    }
+  }
+  return out;
+}
+
+function cleanNumberMap(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([k, v]) => {
+      const key = String(k).trim();
+      const num = Math.max(0, Math.round(Number(v) || 0));
+      if (key && num > 0) out[key] = num;
+    });
+  }
+  return out;
+}
+
+function cleanBoolMap(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([k, v]) => {
+      const key = String(k).trim();
+      if (key && v) out[key] = typeof v === 'number' && v > 0 ? Math.round(v) : true;
+    });
+  }
+  return out;
+}
+
+function cleanEndlessMilestones(raw) {
+  if (!Array.isArray(raw)) return [];
+  const valid = new Set(ENDLESS_MILESTONE_WAVES);
+  const out = [];
+  for (const v of raw) {
+    const n = Math.round(Number(v) || 0);
+    if (valid.has(n) && !out.includes(n)) out.push(n);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+function cleanDailyCompleted(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([k, v]) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v) return;
+      if (typeof v === 'object') {
+        out[k] = {
+          score: Math.max(0, Math.round(Number(v.score) || 0)),
+          timeSec: v.timeSec != null && Number.isFinite(Number(v.timeSec)) ? Math.round(Number(v.timeSec) * 100) / 100 : null,
+          ts: Number.isFinite(Number(v.ts)) ? Math.round(Number(v.ts)) : Date.now()
+        };
+      } else {
+        out[k] = { score: 0, timeSec: null, ts: Date.now() };
+      }
+    });
+  }
+  return out;
+}
+
 function loadProgressForProfile(profileId) {
   const id = normalizeProfileId(profileId);
   const profileBase = FAMILY_PROFILES.find(p => p.id === id) || FAMILY_PROFILES[0];
@@ -2037,8 +2377,12 @@ function loadProgressForProfile(profileId) {
     selectedSkins: { ...DEFAULT_SKINS },
     heroXp: { ...DEFAULT_HERO_XP },
     bossRushBestTime: null,
+    bestBossRushMedal: null,
+    bossRushBonusStars: 0,
     endlessBestScore: 0,
     endlessBestWave: 0,
+    endlessMilestones: [],
+    endlessBonusStars: 0,
     achievements: {},
     bestiary: {},
     speedrunGhosts: {},
@@ -2046,6 +2390,17 @@ function loadProgressForProfile(profileId) {
     exBossClears: {},
     totalRescues: 0,
     levelRescues: {},
+    boughtCharms: [],
+    equippedCharms: [],
+    unlockedBadges: [...DEFAULT_BADGE_IDS],
+    equippedBadges: [],
+    skinFeats: {},
+    diffBossStars: {},
+    questProgress: {},
+    claimedQuests: {},
+    dailyCompleted: {},
+    dailyBonusStars: 0,
+    winStreak: 0,
     settings: cleanSettings(null)
   };
   try {
@@ -2090,6 +2445,13 @@ function loadProgressForProfile(profileId) {
         ? Math.round(rawBrTime * 100) / 100
         : null;
 
+    const boughtCharms = cleanStringList(parsed.boughtCharms, VALID_BONE_CHARM_IDS, BONE_CHARMS.length);
+    const equippedCharms = cleanStringList(parsed.equippedCharms, VALID_BONE_CHARM_IDS, 3).filter(c => boughtCharms.includes(c));
+    const parsedBadges = cleanStringList(parsed.unlockedBadges, VALID_BADGE_IDS, COMIC_BADGES.length);
+    const unlockedBadges = [...new Set([...DEFAULT_BADGE_IDS, ...parsedBadges])];
+    const equippedBadges = cleanStringList(parsed.equippedBadges, VALID_BADGE_IDS, 2).filter(b => unlockedBadges.includes(b));
+    const bestBossRushMedal = VALID_BOSS_RUSH_MEDAL_IDS.has(parsed.bestBossRushMedal) ? parsed.bestBossRushMedal : null;
+
     return {
       highestLevel: Math.max(1, Math.min(20, Number(parsed.highestLevel) || 1)),
       lastLevel: Math.max(1, Math.min(20, Number(parsed.lastLevel) || 1)),
@@ -2106,8 +2468,12 @@ function loadProgressForProfile(profileId) {
       selectedSkins: cleanSkins(parsed.selectedSkins),
       heroXp: cleanHeroXp(parsed.heroXp),
       bossRushBestTime,
+      bestBossRushMedal,
+      bossRushBonusStars: Math.max(0, Math.round(Number(parsed.bossRushBonusStars) || 0)),
       endlessBestScore: Math.max(0, Math.round(Number(parsed.endlessBestScore) || 0)),
       endlessBestWave: Math.max(0, Math.round(Number(parsed.endlessBestWave) || 0)),
+      endlessMilestones: cleanEndlessMilestones(parsed.endlessMilestones),
+      endlessBonusStars: Math.max(0, Math.round(Number(parsed.endlessBonusStars) || 0)),
       achievements: cleanAchievements(parsed.achievements),
       bestiary: cleanBestiary(parsed.bestiary),
       speedrunGhosts: cleanSpeedrunGhosts(parsed.speedrunGhosts),
@@ -2115,6 +2481,17 @@ function loadProgressForProfile(profileId) {
       exBossClears: cleanExBossClears(parsed.exBossClears),
       totalRescues: Math.max(0, Math.round(Number(parsed.totalRescues) || 0)),
       levelRescues: cleanLevelRescues(parsed.levelRescues),
+      boughtCharms,
+      equippedCharms,
+      unlockedBadges,
+      equippedBadges,
+      skinFeats: cleanBoolMap(parsed.skinFeats),
+      diffBossStars: cleanBoolMap(parsed.diffBossStars),
+      questProgress: cleanNumberMap(parsed.questProgress),
+      claimedQuests: cleanBoolMap(parsed.claimedQuests),
+      dailyCompleted: cleanDailyCompleted(parsed.dailyCompleted),
+      dailyBonusStars: Math.max(0, Math.round(Number(parsed.dailyBonusStars) || 0)),
+      winStreak: Math.max(0, Math.round(Number(parsed.winStreak) || 0)),
       settings: cleanSettings(parsed.settings)
     };
   } catch (_) {
@@ -2276,6 +2653,44 @@ export function saveProgress(patch = {}) {
       }
     };
 
+    const nextBoughtCharms = Array.isArray(patch.boughtCharms)
+      ? cleanStringList(patch.boughtCharms, VALID_BONE_CHARM_IDS, BONE_CHARMS.length)
+      : cur.boughtCharms;
+    const rawEquippedCharms = Array.isArray(patch.equippedCharms)
+      ? cleanStringList(patch.equippedCharms, VALID_BONE_CHARM_IDS, 3)
+      : cur.equippedCharms;
+    const nextEquippedCharms = rawEquippedCharms.filter(c => nextBoughtCharms.includes(c));
+
+    const nextUnlockedBadgesRaw = Array.isArray(patch.unlockedBadges)
+      ? cleanStringList(patch.unlockedBadges, VALID_BADGE_IDS, COMIC_BADGES.length)
+      : cur.unlockedBadges;
+    const nextUnlockedBadges = [...new Set([...DEFAULT_BADGE_IDS, ...nextUnlockedBadgesRaw])];
+    const rawEquippedBadges = Array.isArray(patch.equippedBadges)
+      ? cleanStringList(patch.equippedBadges, VALID_BADGE_IDS, 2)
+      : cur.equippedBadges;
+    const nextEquippedBadges = rawEquippedBadges.filter(b => nextUnlockedBadges.includes(b));
+
+    const nextSkinFeats = { ...cur.skinFeats, ...(patch.skinFeats ? cleanBoolMap(patch.skinFeats) : {}) };
+    const nextDiffBossStars = { ...cur.diffBossStars, ...(patch.diffBossStars ? cleanBoolMap(patch.diffBossStars) : {}) };
+    const nextQuestProgress = { ...cur.questProgress };
+    if (patch.questProgress && typeof patch.questProgress === 'object') {
+      Object.entries(patch.questProgress).forEach(([k, v]) => {
+        const key = String(k).trim();
+        const n = Math.max(0, Math.round(Number(v) || 0));
+        if (key && n > (nextQuestProgress[key] || 0)) nextQuestProgress[key] = n;
+      });
+    }
+    const nextClaimedQuests = { ...cur.claimedQuests, ...(patch.claimedQuests ? cleanBoolMap(patch.claimedQuests) : {}) };
+    const nextDailyCompleted = { ...cur.dailyCompleted, ...(patch.dailyCompleted ? cleanDailyCompleted(patch.dailyCompleted) : {}) };
+    const nextEndlessMilestones = Array.isArray(patch.endlessMilestones)
+      ? cleanEndlessMilestones([...cur.endlessMilestones, ...patch.endlessMilestones])
+      : cur.endlessMilestones;
+    const nextBestBossRushMedal = VALID_BOSS_RUSH_MEDAL_IDS.has(patch.bestBossRushMedal)
+      ? (BOSS_RUSH_MEDAL_ORDER.indexOf(patch.bestBossRushMedal) > BOSS_RUSH_MEDAL_ORDER.indexOf(cur.bestBossRushMedal || '')
+          ? patch.bestBossRushMedal
+          : cur.bestBossRushMedal)
+      : cur.bestBossRushMedal;
+
     const next = {
       highestLevel: Math.max(cur.highestLevel, Number(patch.highestLevel) || cur.highestLevel),
       lastLevel: patch.lastLevel ? Math.max(1, Math.min(20, Number(patch.lastLevel))) : cur.lastLevel,
@@ -2290,8 +2705,12 @@ export function saveProgress(patch = {}) {
       selectedSkins: cleanSkins({ ...cur.selectedSkins, ...(patch.selectedSkins || {}) }),
       heroXp: mergedHeroXp,
       bossRushBestTime: nextBossRushBestTime,
+      bestBossRushMedal: nextBestBossRushMedal,
+      bossRushBonusStars: Math.max(cur.bossRushBonusStars || 0, Math.round(Number(patch.bossRushBonusStars) || 0)),
       endlessBestScore: Math.max(cur.endlessBestScore || 0, Math.round(Number(patch.endlessBestScore) || 0)),
       endlessBestWave: Math.max(cur.endlessBestWave || 0, Math.round(Number(patch.endlessBestWave) || 0)),
+      endlessMilestones: nextEndlessMilestones,
+      endlessBonusStars: Math.max(cur.endlessBonusStars || 0, Math.round(Number(patch.endlessBonusStars) || 0)),
       achievements: mergedAchievements,
       bestiary: mergedBestiary,
       speedrunGhosts: mergedGhosts,
@@ -2299,6 +2718,17 @@ export function saveProgress(patch = {}) {
       exBossClears: mergedExBossClears,
       totalRescues: nextTotalRescues,
       levelRescues: mergedLevelRescues,
+      boughtCharms: nextBoughtCharms,
+      equippedCharms: nextEquippedCharms,
+      unlockedBadges: nextUnlockedBadges,
+      equippedBadges: nextEquippedBadges,
+      skinFeats: nextSkinFeats,
+      diffBossStars: nextDiffBossStars,
+      questProgress: nextQuestProgress,
+      claimedQuests: nextClaimedQuests,
+      dailyCompleted: nextDailyCompleted,
+      dailyBonusStars: Math.max(cur.dailyBonusStars || 0, Math.round(Number(patch.dailyBonusStars) || 0)),
+      winStreak: patch.winStreak != null ? Math.max(0, Math.round(Number(patch.winStreak) || 0)) : (cur.winStreak || 0),
       settings: cleanSettings(mergedSettingsInput)
     };
     const storage = getStorage();
@@ -2324,6 +2754,7 @@ export function getAllProfilesSummary() {
       ...meta,
       active: isActive,
       isActive,
+      campaignStars: getCampaignStars(save),
       totalStars,
       availableStars,
       totalCollectibles: getTotalCollectibles(save),
@@ -2634,9 +3065,34 @@ export function decodeCustomLevel(str) {
   });
 }
 
-export function getTotalStars(save = null) {
+export function getCampaignStars(save = null) {
   const s = save || loadProgress();
   return Object.values(s.levelStars || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
+}
+
+export function getTotalStars(save = null) {
+  const s = save || loadProgress();
+  const campaign = getCampaignStars(s);
+  const trophyStars = Object.keys(s.achievements || {}).length;
+  const exStars = getExBossClearCount(s) * 3;
+  const questStars = Object.keys(s.claimedQuests || {}).length;
+  const diffBossStars = Object.keys(s.diffBossStars || {}).length;
+  const bossRushBonus = Math.max(0, Math.round(Number(s.bossRushBonusStars) || 0));
+  const dailyBonus = Math.max(0, Math.round(Number(s.dailyBonusStars) || 0));
+  const endlessBonus = Math.max(0, Math.round(Number(s.endlessBonusStars) || 0));
+  return campaign + trophyStars + exStars + questStars + diffBossStars + bossRushBonus + dailyBonus + endlessBonus;
+}
+
+export function refundAllUpgrades() {
+  return saveProgress({
+    upgrades: {
+      od_turbo: 0,
+      shield_amp: 0,
+      rapid_fire: 0,
+      iron_heart: 0,
+      magnet_pulse: 0
+    }
+  });
 }
 
 export function getSpentStars(save = null) {
@@ -2690,6 +3146,7 @@ export function isSkinUnlocked(heroId, skinId, save = null) {
   if (!skin) return false;
   if (skin.id === 'default' || (skin.reqStars || 0) <= 0) return true;
   if (s.settings?.unlockAll) return true;
+  if (skin.reqFeat && Boolean(s.skinFeats?.[skin.reqFeat])) return true;
   const totalStars = getTotalStars(s);
   if (skin.reqStars != null && totalStars >= skin.reqStars) return true;
   if (skin.reqLevel != null && (s.highestLevel || 1) >= skin.reqLevel) return true;
@@ -2728,19 +3185,28 @@ export function getHeroMastery(heroId, save = null) {
     ? 100
     : Math.max(0, Math.min(99, Math.round(((xp - curLvXp) / span) * 100)));
   const passive = HERO_PASSIVES[resolvedId] || null;
-  const passiveUnlocked = level >= (passive?.unlockLv || 3) || Boolean(s.settings?.unlockAll);
+  const passiveUnlocked = level >= 5 || Boolean(s.settings?.unlockAll);
   const isLv5 = level >= 5;
+  const milestones = {
+    lv3: level >= 3,
+    lv5: level >= 5,
+    lv7: level >= 7,
+    lv10: level >= 10
+  };
   return {
     heroId: resolvedId,
     xp,
     level,
+    maxLevel,
     isMax,
     curLvXp,
     nextLvXp,
     pct,
     passive,
     passiveUnlocked,
-    isLv5
+    isLv5,
+    milestones,
+    milestoneDefs: MASTERY_MILESTONES
   };
 }
 
@@ -2808,4 +3274,612 @@ export function resetProgress() {
     storage?.setItem(key, JSON.stringify({ ...fresh, settings: keepSettings, customLevels: keepCustomLevels }));
   } catch (_) {}
   return loadProgressForProfile(activeId);
+}
+
+/* =========================================================================
+   WAVE 7 ECONOMY, PROGRESSION & REPLAYABILITY LOOPS
+   ========================================================================= */
+
+// --- Economy #3: Golden Bones Doggy Treat Shop ---
+export function getSpentBones(save = null) {
+  const s = save || loadProgress();
+  const bought = Array.isArray(s.boughtCharms) ? s.boughtCharms : [];
+  let spent = 0;
+  for (const id of bought) {
+    const charm = BONE_CHARMS.find(c => c.id === id);
+    if (charm) spent += charm.cost || 0;
+  }
+  return spent;
+}
+
+export function getAvailableBones(save = null) {
+  const s = save || loadProgress();
+  return Math.max(0, getTotalCollectibles(s) - getSpentBones(s));
+}
+
+export function buyBoneCharm(charmId) {
+  const charm = BONE_CHARMS.find(c => c.id === charmId);
+  const cur = loadProgress();
+  if (!charm) return { ok: false, reason: 'invalid_charm', charm: null, save: cur, availableBones: getAvailableBones(cur) };
+  if (cur.boughtCharms.includes(charmId)) {
+    return { ok: false, reason: 'already_owned', charm, save: cur, availableBones: getAvailableBones(cur) };
+  }
+  const avail = getAvailableBones(cur);
+  if (avail < charm.cost) {
+    return { ok: false, reason: 'insufficient_bones', charm, save: cur, availableBones: avail };
+  }
+  const nextBought = [...cur.boughtCharms, charmId];
+  const nextEquipped = cur.equippedCharms.length < 3
+    ? [...cur.equippedCharms, charmId]
+    : cur.equippedCharms;
+  const saved = saveProgress({ boughtCharms: nextBought, equippedCharms: nextEquipped });
+  return {
+    ok: true,
+    charm,
+    autoEquipped: nextEquipped.includes(charmId) && !cur.equippedCharms.includes(charmId),
+    save: saved,
+    availableBones: getAvailableBones(saved)
+  };
+}
+
+export function toggleBoneCharm(charmId) {
+  const cur = loadProgress();
+  if (!cur.boughtCharms.includes(charmId)) {
+    return { ok: false, reason: 'not_owned', equipped: false, equippedCharms: cur.equippedCharms, save: cur };
+  }
+  let nextEquipped = cur.equippedCharms.slice();
+  let equipped = false;
+  if (nextEquipped.includes(charmId)) {
+    nextEquipped = nextEquipped.filter(id => id !== charmId);
+    equipped = false;
+  } else {
+    if (nextEquipped.length >= 3) nextEquipped.shift();
+    nextEquipped.push(charmId);
+    equipped = true;
+  }
+  const saved = saveProgress({ equippedCharms: nextEquipped });
+  return { ok: true, equipped, equippedCharms: saved.equippedCharms, save: saved };
+}
+
+export function getActiveCharmEffects(save = null) {
+  const s = save || loadProgress();
+  const active = new Set((s.equippedCharms || []).filter(id => (s.boughtCharms || []).includes(id)));
+  return {
+    critBonus: active.has('lucky_bone') ? 0.15 : 0,
+    extraAirBounce: active.has('bounce_shoes') ? 1 : 0,
+    reviveCollar: active.has('revive_collar'),
+    reviveHp: active.has('revive_collar') ? 15 : 0,
+    chaserSpeedMult: active.has('turbo_boots') ? 1.14 : 1,
+    odBonus: active.has('overdrive_snack') ? 1.18 : 1,
+    odGainMult: active.has('overdrive_snack') ? 1.18 : 1,
+    startShield: active.has('shield_treat'),
+    startBarrier: active.has('shield_treat') ? 1 : 0
+  };
+}
+
+// --- Loops #5 & Economy #4: Rescue Camp Base Milestones ---
+export function getCampRescueBonuses(save = null) {
+  const s = save || loadProgress();
+  const rescued = Math.max(0, Math.round(Number(s.totalRescues) || 0));
+  const unlockedTiers = CAMP_RESCUE_TIERS.filter(t => rescued >= t.count);
+  const nextTier = CAMP_RESCUE_TIERS.find(t => rescued < t.count) || null;
+  let xpMult = 1;
+  let scoreMult = 1;
+  let startOd = 0;
+  let extraCheckpointMedkit = false;
+  let bossIntroShield = false;
+  for (const tier of unlockedTiers) {
+    if (tier.effect?.xpMult) xpMult = Math.max(xpMult, tier.effect.xpMult);
+    if (tier.effect?.scoreMult) scoreMult = Math.max(scoreMult, tier.effect.scoreMult);
+    if (tier.effect?.startOd) startOd = Math.max(startOd, tier.effect.startOd);
+    if (tier.effect?.checkpointMedkit) extraCheckpointMedkit = true;
+    if (tier.effect?.bossIntroBarrier) bossIntroShield = true;
+  }
+  return {
+    rescued,
+    unlockedTiers,
+    nextTier,
+    xpMult,
+    scoreMult,
+    startOd,
+    extraCheckpointMedkit,
+    bossIntroShield
+  };
+}
+
+// --- Economy #5, #7 & Loops #10: Score-to-XP & Difficulty Boss Stars ---
+const STYLE_XP_BONUS = { D: 0, C: 10, B: 20, A: 35, S: 55, SS: 75, SSS: 100 };
+
+export function computeStageMasteryXp({
+  baseScore = 0,
+  styleRankId = null,
+  difficultyId = 'family',
+  streakCount = 0,
+  campXpMult = 1
+} = {}) {
+  const scoreXp = Math.max(40, Math.round(Math.max(0, Number(baseScore) || 0) / 25));
+  const styleKey = typeof styleRankId === 'string' ? styleRankId.trim().toUpperCase() : '';
+  const styleBonus = STYLE_XP_BONUS[styleKey] || 0;
+  const diffMode = DIFFICULTY_MODES[difficultyId] || DIFFICULTY_MODES.family;
+  const diffMult = Number(diffMode?.xpMult) || 1.0;
+  const streakMult = 1 + Math.min(0.5, Math.max(0, Math.floor(Number(streakCount) || 0)) * 0.1);
+  const campMult = Math.max(1, Number(campXpMult) || 1);
+  return Math.round((scoreXp + styleBonus) * diffMult * streakMult * campMult);
+}
+
+export function recordDifficultyBossClear(lv, diffId) {
+  const lvNum = Math.round(Number(lv) || 0);
+  const isSagaBoss = EX_SAGA_BOSS_KEYS.includes(String(lvNum));
+  const diffMode = DIFFICULTY_MODES[diffId];
+  const cur = loadProgress();
+  if (!isSagaBoss || !diffMode || !diffMode.bossBonusStar) {
+    return {
+      newlyEarned: false,
+      key: null,
+      bonusStars: 0,
+      totalDiffBossStars: Object.keys(cur.diffBossStars || {}).length,
+      save: cur
+    };
+  }
+  const key = `${lvNum}_${diffId}`;
+  if (cur.diffBossStars?.[key]) {
+    return {
+      newlyEarned: false,
+      key,
+      bonusStars: 0,
+      totalDiffBossStars: Object.keys(cur.diffBossStars || {}).length,
+      save: cur
+    };
+  }
+  const saved = saveProgress({ diffBossStars: { [key]: true } });
+  return {
+    newlyEarned: true,
+    key,
+    bonusStars: 1,
+    totalDiffBossStars: Object.keys(saved.diffBossStars || {}).length,
+    save: saved
+  };
+}
+
+// --- Economy #6: Per-Hero 2-Slot Comic Badges ---
+export function unlockBadge(badgeId) {
+  const badge = COMIC_BADGES.find(b => b.id === badgeId);
+  const cur = loadProgress();
+  if (!badge) return { unlocked: false, badge: null, save: cur };
+  if (cur.unlockedBadges.includes(badgeId)) return { unlocked: false, badge, save: cur };
+  const saved = saveProgress({ unlockedBadges: [...cur.unlockedBadges, badgeId] });
+  return { unlocked: true, badge, save: saved };
+}
+
+export function syncBadgeUnlocks(save = null, extraCounters = {}) {
+  const isActive = save == null;
+  const s = save || loadProgress();
+  const totalStars = extraCounters.totalStars ?? getTotalStars(s);
+  const totalBones = extraCounters.totalBones ?? getTotalCollectibles(s);
+  const totalRescues = extraCounters.totalRescues ?? (s.totalRescues || 0);
+  const exBossClears = extraCounters.exBossClears ?? getExBossClearCount(s);
+  const parriesLanded = extraCounters.parriesLanded ?? (s.questProgress?.parriesLanded || 0);
+  const miniBossesDefeated = extraCounters.miniBossesDefeated ?? (s.questProgress?.miniBossesDefeated || 0);
+  const bestiaryProgress = extraCounters.bestiaryProgress ?? Object.values(s.bestiary || {}).filter(b => b && (b.defeated > 0 || b.seen > 0)).length;
+  const styleBestCount = Object.values(s.levelBestStyle || {}).filter(r => r === 'S' || r === 'SS' || r === 'SSS').length;
+  const sRankCount = extraCounters.sRankCount ?? Math.max(s.questProgress?.styleSRanks || 0, styleBestCount);
+
+  const unlockedSet = new Set([...DEFAULT_BADGE_IDS, ...(s.unlockedBadges || [])]);
+  const newlyUnlocked = [];
+
+  for (const badge of COMIC_BADGES) {
+    if (unlockedSet.has(badge.id)) continue;
+    let meets = false;
+    switch (badge.unlockType) {
+      case 'default': meets = true; break;
+      case 'stars': meets = totalStars >= badge.unlockVal; break;
+      case 'parries': meets = parriesLanded >= badge.unlockVal; break;
+      case 'level': meets = (s.highestLevel || 1) >= badge.unlockVal || Boolean(s.levelStars?.[badge.unlockVal]); break;
+      case 'bones': meets = totalBones >= badge.unlockVal; break;
+      case 'rescues': meets = totalRescues >= badge.unlockVal; break;
+      case 'minibosses': meets = miniBossesDefeated >= badge.unlockVal; break;
+      case 'exboss': meets = exBossClears >= badge.unlockVal; break;
+      case 'srank': meets = sRankCount >= badge.unlockVal; break;
+      case 'bestiary': meets = bestiaryProgress >= badge.unlockVal; break;
+      default: meets = false;
+    }
+    if (meets) {
+      unlockedSet.add(badge.id);
+      newlyUnlocked.push(badge.id);
+    }
+  }
+
+  const nextUnlockedList = [...unlockedSet];
+  const saved = isActive && newlyUnlocked.length > 0
+    ? saveProgress({ unlockedBadges: nextUnlockedList })
+    : { ...s, unlockedBadges: nextUnlockedList };
+  return { newlyUnlocked, unlockedBadges: saved.unlockedBadges, save: saved };
+}
+
+export function toggleEquipBadge(badgeId) {
+  const synced = syncBadgeUnlocks();
+  const cur = synced.save;
+  if (!cur.unlockedBadges.includes(badgeId)) {
+    return { ok: false, reason: 'locked', equipped: false, equippedBadges: cur.equippedBadges, save: cur };
+  }
+  let nextEquipped = cur.equippedBadges.slice();
+  let equipped = false;
+  if (nextEquipped.includes(badgeId)) {
+    nextEquipped = nextEquipped.filter(id => id !== badgeId);
+    equipped = false;
+  } else {
+    if (nextEquipped.length >= 2) nextEquipped.shift();
+    nextEquipped.push(badgeId);
+    equipped = true;
+  }
+  const saved = saveProgress({ equippedBadges: nextEquipped });
+  return { ok: true, equipped, equippedBadges: saved.equippedBadges, save: saved };
+}
+
+export function getActiveBadgeBonuses(save = null) {
+  const s = save || loadProgress();
+  const unlocked = new Set([...DEFAULT_BADGE_IDS, ...(s.unlockedBadges || [])]);
+  const active = new Set((s.equippedBadges || []).filter(id => unlocked.has(id)));
+  return {
+    chargeSpeedMult: active.has('quick_charge') ? 0.7 : 1,
+    vampiricEvery10: active.has('vampiric_combo') ? 4 : 0,
+    assistDmgMult: active.has('super_assist') ? 1.35 : 1,
+    parryWindowBonus: active.has('parry_master') ? 60 : 0,
+    parryOdBonus: active.has('parry_master') ? 10 : 0,
+    extraPierce: active.has('pierce_core') ? 1 : 0,
+    bossDmgMult: active.has('boss_slayer') ? 1.15 : 1,
+    extraMagnet: active.has('magnet_king') ? 90 : 0,
+    dashSpark: active.has('dash_spark'),
+    hazardDmgMult: active.has('guardian_plate') ? 0.85 : 1,
+    styleGainMult: active.has('style_star') ? 1.25 : 1,
+    styleDecayMult: active.has('style_star') ? 0.78 : 1
+  };
+}
+
+// --- Economy #8: Skin Thematic Feats ---
+export function unlockSkinFeat(featId) {
+  const key = String(featId || '').trim();
+  const cur = loadProgress();
+  if (!key) return { newlyUnlocked: false, featId: null, save: cur };
+  if (cur.skinFeats?.[key]) return { newlyUnlocked: false, featId: key, save: cur };
+  const saved = saveProgress({ skinFeats: { [key]: true } });
+  return { newlyUnlocked: true, featId: key, save: saved };
+}
+
+// --- Loops #1: Daily Dispatch ---
+function getTodayDateKey(dateStr = null) {
+  if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+    return dateStr.trim();
+  }
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function hashDateKey(dateKey) {
+  let h = 2166136261;
+  for (let i = 0; i < dateKey.length; i++) {
+    h ^= dateKey.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+export function getDailyDispatchChallenge(dateStr = null) {
+  const dateKey = getTodayDateKey(dateStr);
+  const idx = hashDateKey(dateKey) % DAILY_DISPATCH_TEMPLATES.length;
+  const template = DAILY_DISPATCH_TEMPLATES[idx];
+  const s = loadProgress();
+  return {
+    dateKey,
+    ...template,
+    completed: Boolean(s.dailyCompleted?.[dateKey])
+  };
+}
+
+export function completeDailyDispatch(score = 0, timeSec = null) {
+  const challenge = getDailyDispatchChallenge();
+  const cur = loadProgress();
+  if (challenge.completed) {
+    return {
+      newlyCompleted: false,
+      dateKey: challenge.dateKey,
+      rewardStars: 0,
+      rewardXp: 0,
+      challenge,
+      save: cur
+    };
+  }
+  const entry = {
+    score: Math.max(0, Math.round(Number(score) || 0)),
+    timeSec: timeSec != null && Number.isFinite(Number(timeSec)) ? Math.round(Number(timeSec) * 100) / 100 : null,
+    ts: Date.now()
+  };
+  const rewardStars = challenge.rewardStars || 2;
+  const rewardXp = challenge.rewardXp || 180;
+  saveProgress({
+    dailyCompleted: { [challenge.dateKey]: entry },
+    dailyBonusStars: (cur.dailyBonusStars || 0) + rewardStars
+  });
+  const xpResult = addHeroXp(cur.selectedHeroId, rewardXp);
+  const saved = loadProgress();
+  return {
+    newlyCompleted: true,
+    dateKey: challenge.dateKey,
+    rewardStars,
+    rewardXp,
+    xpResult,
+    challenge: { ...challenge, completed: true },
+    save: saved
+  };
+}
+
+// --- Loops #2: Cross-Profile Family Rivalry ---
+function readRivalries() {
+  try {
+    const raw = getStorage()?.getItem(RIVALRY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function writeRivalries(list) {
+  try {
+    getStorage()?.setItem(RIVALRY_KEY, JSON.stringify(list.slice(0, 20)));
+  } catch (_) {}
+}
+
+export function recordProfileRivalry(lv, score = 0, timeSec = null) {
+  const lvNum = Math.round(Number(lv) || 0);
+  if (!(lvNum >= 1 && lvNum <= 20)) return [];
+  const activeId = getActiveProfileId();
+  const activeMeta = getProfileMeta(activeId);
+  const activeSave = loadProgressForProfile(activeId);
+  const prevMyScore = activeSave.levelScores?.[lvNum] || 0;
+  const prevMyTime = activeSave.speedrunGhosts?.[lvNum]?.timeSec ?? null;
+  const parsedScore = Math.max(0, Math.round(Number(score) || 0));
+  const parsedTime = timeSec != null && Number.isFinite(Number(timeSec)) && Number(timeSec) > 0
+    ? Math.round(Number(timeSec) * 100) / 100
+    : null;
+
+  const existing = readRivalries();
+  const created = [];
+
+  for (const p of FAMILY_PROFILES) {
+    if (p.id === activeId) continue;
+    const otherSave = loadProgressForProfile(p.id);
+    const otherMeta = getProfileMeta(p.id);
+
+    const otherScore = otherSave.levelScores?.[lvNum] || 0;
+    if (otherScore > 0 && parsedScore > otherScore && prevMyScore <= otherScore) {
+      const id = `riv_sc_${lvNum}_${activeId}_${p.id}_${parsedScore}`;
+      if (!existing.some(r => r.id === id)) {
+        created.push({
+          id,
+          lv: lvNum,
+          attackerId: activeId,
+          attackerName: activeMeta.name,
+          victimId: p.id,
+          victimName: otherMeta.name,
+          metric: 'score',
+          value: parsedScore,
+          prevValue: otherScore,
+          headline: `${activeMeta.name} stole ${otherMeta.name}’s Lv ${lvNum} score record (${parsedScore.toLocaleString()} pts)!`,
+          ts: Date.now(),
+          dismissed: false
+        });
+      }
+    }
+
+    const otherTime = otherSave.speedrunGhosts?.[lvNum]?.timeSec ?? null;
+    if (otherTime != null && otherTime > 0 && parsedTime != null && parsedTime < otherTime && (prevMyTime == null || prevMyTime >= otherTime)) {
+      const id = `riv_tm_${lvNum}_${activeId}_${p.id}_${Math.round(parsedTime * 10)}`;
+      if (!existing.some(r => r.id === id)) {
+        created.push({
+          id,
+          lv: lvNum,
+          attackerId: activeId,
+          attackerName: activeMeta.name,
+          victimId: p.id,
+          victimName: otherMeta.name,
+          metric: 'time',
+          value: parsedTime,
+          prevValue: otherTime,
+          headline: `${activeMeta.name} beat ${otherMeta.name}’s Lv ${lvNum} speedrun (${parsedTime.toFixed(1)}s)!`,
+          ts: Date.now(),
+          dismissed: false
+        });
+      }
+    }
+  }
+
+  if (created.length > 0) {
+    writeRivalries([...created, ...existing]);
+  }
+  return created;
+}
+
+export function getPendingRivalries() {
+  const activeId = getActiveProfileId();
+  return readRivalries()
+    .filter(r => r && !r.dismissed)
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0))
+    .map(r => ({ ...r, isVictim: r.victimId === activeId }));
+}
+
+export function dismissRivalry(id) {
+  const list = readRivalries().map(r => (r && r.id === id ? { ...r, dismissed: true } : r));
+  writeRivalries(list);
+  return getPendingRivalries();
+}
+
+// --- Loops #6: Boss Rush Medals & Endless Wave Milestones ---
+export function recordBossRushMedal(timeSec) {
+  const t = Number(timeSec);
+  const cur = loadProgress();
+  if (!Number.isFinite(t) || t <= 0) {
+    return { medal: null, isNewBestMedal: false, bonusStarsEarned: 0, totalBossRushBonusStars: cur.bossRushBonusStars || 0, save: cur };
+  }
+  const rounded = Math.round(t * 100) / 100;
+  const sortedMedals = BOSS_RUSH_MEDALS.slice().sort((a, b) => a.maxSec - b.maxSec);
+  const medal = sortedMedals.find(m => rounded <= m.maxSec) || sortedMedals[sortedMedals.length - 1];
+  const prevIdx = BOSS_RUSH_MEDAL_ORDER.indexOf(cur.bestBossRushMedal || '');
+  const nextIdx = BOSS_RUSH_MEDAL_ORDER.indexOf(medal.id);
+  const isNewBestMedal = nextIdx > prevIdx;
+  const prevStars = cur.bossRushBonusStars || 0;
+  const nextStars = Math.max(prevStars, medal.rewardStars || 1);
+  const bonusStarsEarned = Math.max(0, nextStars - prevStars);
+  const saved = saveProgress({
+    bossRushBestTime: rounded,
+    bestBossRushMedal: medal.id,
+    bossRushBonusStars: nextStars
+  });
+  return {
+    medal,
+    isNewBestMedal,
+    bonusStarsEarned,
+    totalBossRushBonusStars: saved.bossRushBonusStars || 0,
+    save: saved
+  };
+}
+
+export function recordEndlessWaveMilestone(wave) {
+  const w = Math.max(0, Math.round(Number(wave) || 0));
+  const cur = loadProgress();
+  const reachedSet = new Set(cur.endlessMilestones || []);
+  const newlyReached = [];
+  for (const m of ENDLESS_MILESTONE_WAVES) {
+    if (w >= m && !reachedSet.has(m)) {
+      reachedSet.add(m);
+      newlyReached.push(m);
+    }
+  }
+  const bonusStarsEarned = newlyReached.length;
+  if (w >= 5) unlockAchievement('endless_5');
+  const saved = saveProgress({
+    endlessBestWave: Math.max(cur.endlessBestWave || 0, w),
+    endlessMilestones: [...reachedSet],
+    endlessBonusStars: (cur.endlessBonusStars || 0) + bonusStarsEarned
+  });
+  const synced = syncBadgeUnlocks();
+  return {
+    newlyReached,
+    totalMilestones: synced.save.endlessMilestones,
+    bonusStarsEarned,
+    save: synced.save
+  };
+}
+
+// --- Loops #7: Comic Mutators ---
+export function getActiveMutators(save = null) {
+  const s = save || loadProgress();
+  const list = s.settings?.activeMutators;
+  return Array.isArray(list) ? list.filter(id => VALID_MUTATOR_IDS.has(id)) : [];
+}
+
+export function toggleMutator(mutatorId) {
+  if (!VALID_MUTATOR_IDS.has(mutatorId)) return getActiveMutators();
+  const cur = loadProgress();
+  const list = getActiveMutators(cur);
+  const next = list.includes(mutatorId)
+    ? list.filter(id => id !== mutatorId)
+    : [...list, mutatorId];
+  const saved = saveProgress({ settings: { activeMutators: next } });
+  return getActiveMutators(saved);
+}
+
+export function getMutatorScoreMult(mutatorIds = null) {
+  const ids = Array.isArray(mutatorIds) ? mutatorIds : getActiveMutators();
+  let mult = 1;
+  for (const id of ids) {
+    const def = MUTATORS.find(m => m.id === id);
+    if (def && Number.isFinite(def.scoreMult)) mult *= def.scoreMult;
+  }
+  return +(mult.toFixed(2));
+}
+
+// --- Loops #9: Bestiary Field Research Quests ---
+export function recordBestiaryQuestProgress(metric, delta = 1) {
+  const key = String(metric || '').trim();
+  const d = Math.max(0, Math.round(Number(delta) || 0));
+  if (!key || d <= 0) return 0;
+  const cur = loadProgress();
+  const nextVal = (cur.questProgress?.[key] || 0) + d;
+  const saved = saveProgress({ questProgress: { [key]: nextVal } });
+  syncBadgeUnlocks();
+  return saved.questProgress?.[key] || nextVal;
+}
+
+export function getBestiaryQuestStatus(save = null) {
+  const s = save || loadProgress();
+  const prog = s.questProgress || {};
+  const claimedMap = s.claimedQuests || {};
+  return BESTIARY_QUESTS.map(q => {
+    const progress = Math.max(0, Math.round(Number(prog[q.metric]) || 0));
+    const claimed = Boolean(claimedMap[q.id]);
+    return {
+      ...q,
+      progress,
+      completed: progress >= q.target,
+      claimed
+    };
+  });
+}
+
+export function claimBestiaryQuest(questId) {
+  const quest = BESTIARY_QUESTS.find(q => q.id === questId);
+  const cur = loadProgress();
+  if (!quest) return { ok: false, reason: 'invalid_quest', rewardStars: 0, rewardXp: 0, save: cur };
+  const progress = Math.max(0, Math.round(Number(cur.questProgress?.[quest.metric]) || 0));
+  if (progress < quest.target) return { ok: false, reason: 'incomplete', rewardStars: 0, rewardXp: 0, save: cur };
+  if (cur.claimedQuests?.[questId]) return { ok: false, reason: 'already_claimed', rewardStars: 0, rewardXp: 0, save: cur };
+  saveProgress({ claimedQuests: { [questId]: Date.now() } });
+  const xpResult = addHeroXp(cur.selectedHeroId, quest.rewardXp || 120);
+  const synced = syncBadgeUnlocks();
+  return {
+    ok: true,
+    quest,
+    rewardStars: quest.rewardStars || 1,
+    rewardXp: quest.rewardXp || 120,
+    xpResult,
+    save: synced.save
+  };
+}
+
+// --- Economy #9: Menu Notification Badges ---
+export function getMenuNotificationCounts(save = null) {
+  const s = save || loadProgress();
+  const availStars = getAvailableStars(s);
+  const availBones = getAvailableBones(s);
+  const upgrades = cleanUpgrades(s.upgrades);
+  const affordableUpgrades = UPGRADES.filter(u => {
+    const tier = upgrades[u.id] || 0;
+    return tier < u.costs.length && availStars >= u.costs[tier];
+  }).length;
+  const boughtSet = new Set(s.boughtCharms || []);
+  const affordableCharms = BONE_CHARMS.filter(c => !boughtSet.has(c.id) && availBones >= c.cost).length;
+  const claimableQuests = getBestiaryQuestStatus(s).filter(q => q.completed && !q.claimed).length;
+  let unlockedSkinsCount = 0;
+  for (const h of HEROES) {
+    const skins = HERO_SKINS[h.id] || [];
+    for (const sk of skins) {
+      if (sk.id !== 'default' && isSkinUnlocked(h.id, sk.id, s)) unlockedSkinsCount++;
+    }
+  }
+  const hasPendingRivalry = getPendingRivalries().length > 0;
+  const todayKey = getTodayDateKey();
+  const dailyAvailable = !Boolean(s.dailyCompleted?.[todayKey]);
+  return {
+    affordableUpgrades,
+    affordableCharms,
+    claimableQuests,
+    unlockedSkinsCount,
+    hasPendingRivalry,
+    dailyAvailable
+  };
 }
