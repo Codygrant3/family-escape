@@ -2476,8 +2476,8 @@ export function damageBoss(dmg, hitX, hitY, color = '#38bdf8', opts = {}) {
   } else {
     boss.hp = nextHp;
     boss.hitFlash = 0.14;
-    // Physical hit recoil impulse on Saga 3 (AI Core) & Saga 4 (Rift Overlord) so hits have real weight
-    if (boss.saga === 3 || boss.saga === 4) {
+    // Physical hit recoil impulse on animated bosses (Saga 1 Mothership, Saga 3 AI Core, Saga 4 Rift Overlord)
+    if (boss.saga === 1 || boss.saga === 3 || boss.saga === 4) {
       const pushDir = hitX <= boss.x ? 1 : -1;
       const heavyHit = dmg >= 35 || Boolean(opts.isFinisherMove);
       boss.vx = (boss.vx || 0) + pushDir * (heavyHit ? 165 : 68);
@@ -9358,27 +9358,39 @@ function updateBossFight(boss, cfg, groundY, livePlayers, dt, elapsed) {
   const isP2 = boss.phase === 2;
   const arenaMin = cfg.length - 620;
   const arenaMax = cfg.length - 110;
-  const isAdvancedBoss = cfg.lv === 15 || cfg.lv === 20;
+  const isAdvancedBoss = cfg.lv === 4 || cfg.lv === 15 || cfg.lv === 20;
 
   if (isAdvancedBoss) {
     // Real inertial flight physics, player-tracking spacing, tactical dives & weighted banking
     boss.vx = boss.vx || 0;
     boss.vy = boss.vy || 0;
-    boss.baseY = boss.baseY ?? (cfg.lv === 15 ? groundY - 206 : groundY - 216);
+    boss.baseY = boss.baseY ?? (cfg.lv === 4 ? groundY - 224 : cfg.lv === 15 ? groundY - 206 : groundY - 216);
     boss.trail = boss.trail || [];
 
     // Choose dynamic target anchor relative to player & current attack phase
-    const preferredStandOff = cfg.lv === 15 ? (isP2 ? 305 : 340) : isP2 ? 285 : 325;
+    const preferredStandOff = cfg.lv === 4 ? (isP2 ? 270 : 310) : cfg.lv === 15 ? (isP2 ? 305 : 340) : isP2 ? 285 : 325;
     const flankSide = boss.x >= leadPlayer.x ? 1 : -1;
     let targetX = leadPlayer.x + flankSide * preferredStandOff + Math.sin(elapsed * (isP2 ? 1.5 : 1.05)) * 72;
-    let targetY = boss.baseY + Math.sin(elapsed * (cfg.lv === 15 ? 2.4 : 1.9)) * 22;
+    let targetY = boss.baseY + Math.sin(elapsed * (cfg.lv === 4 ? 2.1 : cfg.lv === 15 ? 2.4 : 1.9)) * 22;
 
     if (boss.movePhase === 'telegraph') {
       // Dramatic upward wind-up pull-back before unleashing an attack
       targetY = boss.baseY - (cfg.lv === 20 && boss.moveIdx === 2 ? 48 : 34);
       targetX = boss.x + flankSide * 24;
     } else if (boss.movePhase === 'execute') {
-      if (cfg.lv === 15 && boss.moveIdx === 0) {
+      if (cfg.lv === 4 && boss.moveIdx === 0) {
+        // Sweeping hunting pass right across the player during Tractor Beam Sweep
+        targetX = leadPlayer.x + Math.sin(elapsed * (isP2 ? 2.8 : 2.1)) * 210;
+        targetY = boss.baseY - 10;
+      } else if (cfg.lv === 4 && boss.moveIdx === 1) {
+        // Elevated orbital lock-on hover during Orbital Plasma Strikes
+        targetX = (arenaMin + arenaMax) * 0.5 + Math.cos(elapsed * 1.7) * 180;
+        targetY = boss.baseY - 36;
+      } else if (cfg.lv === 4 && boss.moveIdx === 2) {
+        // Predatory low swoop aimed directly at hero during Plasma Nova Fan
+        targetX = leadPlayer.x + flankSide * 255;
+        targetY = boss.baseY + 28;
+      } else if (cfg.lv === 15 && boss.moveIdx === 0) {
         // Hover steady and lower slightly while sweeping hyper-laser
         targetY = boss.baseY + 14;
         targetX = leadPlayer.x + flankSide * 260;
@@ -9571,18 +9583,21 @@ function updateBossFight(boss, cfg, groundY, livePlayers, dt, elapsed) {
           }
         });
       } else {
-        // Move 3: Staggered 5-bolt Plasma Nova Fan
+        // Move 3: Staggered 5-bolt Plasma Nova Fan fired from front-facing twin cannons
         boss.subBurstTimer -= dt;
         if (boss.subBurstTimer <= 0) {
           boss.subBurstTimer = (isP2 ? 0.5 : 0.65) * fireMult;
           boss.recoilTimer = 0.22;
+          boss.vx = (boss.vx || 0) - boss.facing * 56;
           audio.sfx('ufo');
-          const ang = Math.atan2(leadPlayer.y - 44 - boss.y, leadPlayer.x - boss.x);
+          const muzzleX = boss.x + boss.facing * boss.w * 0.34;
+          const muzzleY = boss.y + 30;
+          const ang = Math.atan2(leadPlayer.y - 44 - muzzleY, leadPlayer.x - muzzleX);
           const fan = isP2 ? [-0.42, -0.21, 0, 0.21, 0.42] : [-0.32, -0.16, 0, 0.16, 0.32];
           fan.forEach((off, idx) => {
             engineState.projectiles.push({
-              x: boss.x,
-              y: boss.y + 24,
+              x: muzzleX,
+              y: muzzleY,
               vx: Math.cos(ang + off) * 430,
               vy: Math.sin(ang + off) * 430,
               friendly: false,
@@ -9593,7 +9608,7 @@ function updateBossFight(boss, cfg, groundY, livePlayers, dt, elapsed) {
               size: 1.25
             });
           });
-          spawnParticles(boss.x, boss.y + 24, '#4ade80', 10);
+          spawnParticles(muzzleX, muzzleY, '#4ade80', 10);
         }
       }
     }
@@ -9965,7 +9980,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     ctx.restore();
   }
 
-  const isAdvancedBoss = cfg.lv === 15 || cfg.lv === 20;
+  const isAdvancedBoss = cfg.lv === 4 || cfg.lv === 15 || cfg.lv === 20;
   const speedRatio = isAdvancedBoss ? Math.min(1, Math.hypot(boss.vx || 0, boss.vy || 0) / 210) : 0;
   const turnScaleX = 1 - Math.sin((boss.turnSquash || 0) * Math.PI) * 0.42;
 
@@ -9973,7 +9988,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
   if (isAdvancedBoss) {
     const altitude = Math.max(40, groundY - bossHoverY);
     const altFrac = Math.max(0.35, Math.min(1.0, 1.18 - altitude / 420));
-    const shadowRx = (cfg.lv === 15 ? 112 : 126) * altFrac;
+    const shadowRx = (cfg.lv === 4 ? 132 : cfg.lv === 15 ? 112 : 126) * altFrac;
     const shadowRy = 19 * altFrac;
     ctx.save();
     const shGrad = ctx.createRadialGradient(boss.x, groundY + 4, 8, boss.x, groundY + 4, shadowRx);
@@ -9987,9 +10002,13 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
 
     // Reflected colored ground light pool pulsing across the road below the boss
     ctx.globalCompositeOperation = 'lighter';
-    const glowRx = (cfg.lv === 15 ? 165 : 185) * altFrac + Math.sin(elapsed * 7) * 14;
+    const glowRx = (cfg.lv === 4 ? 178 : cfg.lv === 15 ? 165 : 185) * altFrac + Math.sin(elapsed * 7) * 14;
     const gGrad = ctx.createRadialGradient(boss.x, groundY + 2, 6, boss.x, groundY + 2, glowRx);
-    if (cfg.lv === 15) {
+    if (cfg.lv === 4) {
+      gGrad.addColorStop(0, isP2 ? `rgba(217, 70, 239, ${0.46 * altFrac})` : `rgba(74, 222, 128, ${0.46 * altFrac})`);
+      gGrad.addColorStop(0.55, isP2 ? `rgba(168, 85, 247, ${0.2 * altFrac})` : `rgba(34, 197, 94, ${0.2 * altFrac})`);
+      gGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    } else if (cfg.lv === 15) {
       gGrad.addColorStop(0, isP2 ? `rgba(244, 63, 94, ${0.46 * altFrac})` : `rgba(56, 189, 248, ${0.44 * altFrac})`);
       gGrad.addColorStop(0.55, isP2 ? `rgba(244, 63, 94, ${0.18 * altFrac})` : `rgba(34, 211, 238, ${0.18 * altFrac})`);
       gGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -10003,6 +10022,45 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     ctx.ellipse(boss.x, groundY + 2, glowRx, 28 * altFrac, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  // Lv 4 BACK LAYER: Emerald-Violet Grav-Ring & Trailing Plasma Thruster Wake
+  if (cfg.lv === 4) {
+    const drawUfoRingHalf = isFront => {
+      ctx.save();
+      ctx.translate(boss.x, bossHoverY + 12);
+      ctx.rotate(-0.08 * bossFacing + (boss.tilt || 0) * 0.55);
+      const startA = isFront ? 0 : Math.PI;
+      const endA = isFront ? Math.PI : Math.PI * 2;
+      ctx.strokeStyle = isP2 ? 'rgba(217, 70, 239, 0.78)' : 'rgba(74, 222, 128, 0.76)';
+      ctx.lineWidth = isFront ? 4.0 : 2.4;
+      ctx.globalAlpha = isFront ? 0.88 : 0.44;
+      ctx.setLineDash([20, 14]);
+      ctx.lineDashOffset = -elapsed * 62;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 148, 34, 0, startA, endA);
+      ctx.stroke();
+      ctx.restore();
+    };
+    boss._drawUfoRingFront = () => drawUfoRingHalf(true);
+    drawUfoRingHalf(false);
+
+    if (boss.trail && boss.trail.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const tr of boss.trail) {
+        const tf = Math.max(0, tr.life / Math.max(0.01, tr.maxLife));
+        const rad = 16 + (1 - tf) * 28;
+        const tGrad = ctx.createRadialGradient(tr.x - bossFacing * 64, tr.y - 6, 3, tr.x - bossFacing * 64, tr.y - 6, rad);
+        tGrad.addColorStop(0, isP2 ? `rgba(232, 121, 249, ${tf * 0.34})` : `rgba(74, 222, 128, ${tf * 0.3})`);
+        tGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = tGrad;
+        ctx.beginPath();
+        ctx.arc(tr.x - bossFacing * 64, tr.y - 6, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   // Lv 15 BACK LAYER: Swaying Cybernetic Cables, Downward Thruster Plumes & Back Half of 3D Gyro Rings
@@ -10219,12 +10277,13 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     }
   }
 
-  // 3. Main Boss Sprite (4-frame animated facing sprites for Lv 15 & Lv 20, classic sprites for Lv 4 & Lv 10)
+  // 3. Main Boss Sprite (4-frame animated facing sprites for Lv 4, Lv 15 & Lv 20, classic sprite for Lv 10)
   const animBossFrame = isAdvancedBoss
     ? getBossAnimFrame(cfg.saga, {
         movePhase: boss.movePhase,
         recoilTimer: boss.recoilTimer,
         laserActive: boss.laserActive,
+        beamActive: boss.beamActive,
         novaWarn: boss.novaWarn,
         speedRatio,
         elapsed
@@ -10235,7 +10294,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
   ctx.save();
   const shakeX = boss.hitFlash > 0 ? (Math.random() - 0.5) * 9 : 0;
   const drawY = isAdvancedBoss
-    ? boss.y + Math.sin(elapsed * (cfg.lv === 15 ? 3.2 : 2.5)) * 7 - bossRecoil * 5
+    ? boss.y + Math.sin(elapsed * (cfg.lv === 4 ? 2.8 : cfg.lv === 15 ? 3.2 : 2.5)) * 7 - bossRecoil * 5
     : bossHoverY - bossRecoil * 6;
   ctx.translate(boss.x + shakeX, drawY);
 
@@ -10244,13 +10303,36 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
     const flipX = bossFacing < 0 ? 1 : -1;
     ctx.scale(flipX * turnScaleX, 1 + Math.sin(elapsed * 4.2) * 0.018);
     ctx.rotate((boss.tilt || 0) + bossRecoil * 0.11);
-    const drawBox = cfg.lv === 15 ? 256 : 292;
+    const drawBox = cfg.lv === 4 ? 286 : cfg.lv === 15 ? 256 : 292;
     ctx.drawImage(animBossFrame, -drawBox * 0.5, -drawBox * 0.5, drawBox, drawBox);
 
-    // Live player-tracking optic / eye glow & weapon muzzle charge flare (in sprite local left-facing space)
+    // Live player-tracking optic / dome glow & weapon muzzle charge flare (in sprite local left-facing space)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    if (cfg.lv === 15) {
+    if (cfg.lv === 4) {
+      // Glowing emerald command dome pulse + supercharged underslung cannon muzzle flare
+      const domePulse = 0.6 + Math.sin(elapsed * 8) * 0.35;
+      const dGrad = ctx.createRadialGradient(-16, -42, 4, -16, -42, isP2 ? 44 : 34);
+      dGrad.addColorStop(0, `rgba(220, 252, 231, ${0.52 * domePulse})`);
+      dGrad.addColorStop(0.5, isP2 ? `rgba(217, 70, 239, ${0.42 * domePulse})` : `rgba(74, 222, 128, ${0.42 * domePulse})`);
+      dGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = dGrad;
+      ctx.beginPath();
+      ctx.arc(-16, -42, isP2 ? 44 : 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (boss.movePhase === 'telegraph' || boss.movePhase === 'execute') {
+        const mR = 30 + Math.sin(elapsed * 24) * 7;
+        const mGrad = ctx.createRadialGradient(-94, 48, 3, -94, 48, mR);
+        mGrad.addColorStop(0, 'rgba(240, 253, 244, 0.9)');
+        mGrad.addColorStop(0.5, isP2 ? 'rgba(217, 70, 239, 0.7)' : 'rgba(74, 222, 128, 0.72)');
+        mGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = mGrad;
+        ctx.beginPath();
+        ctx.arc(-94, 48, mR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (cfg.lv === 15) {
       // Glowing crimson visor eye flare + dual cannon muzzle energy charge
       const eyePulse = 0.65 + Math.sin(elapsed * 12) * 0.35;
       const eyeR = boss.laserWarn || boss.laserActive || isP2 ? 32 : 20;
@@ -10307,7 +10389,7 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
       const hR = drawBox * 0.44;
       const hGrad = ctx.createRadialGradient(-18, -10, 6, 0, 0, hR);
       hGrad.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
-      hGrad.addColorStop(0.55, cfg.lv === 15 ? 'rgba(103, 232, 249, 0.35)' : 'rgba(245, 208, 254, 0.38)');
+      hGrad.addColorStop(0.55, cfg.lv === 4 ? 'rgba(74, 222, 128, 0.36)' : cfg.lv === 15 ? 'rgba(103, 232, 249, 0.35)' : 'rgba(245, 208, 254, 0.38)');
       hGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
       ctx.fillStyle = hGrad;
       ctx.beginPath();
@@ -10354,6 +10436,28 @@ function drawBossSpectacle(ctx, boss, cfg, sagaMap, groundY, viewH, elapsed) {
   ctx.restore();
 
   // FRONT LAYERS (wrapping in front of the boss body for real 3D spatial depth!)
+  if (cfg.lv === 4) {
+    if (typeof boss._drawUfoRingFront === 'function') boss._drawUfoRingFront();
+    if (boss.beamActive) {
+      // Swirling descending emerald energy rings along the active tractor beam
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(134, 239, 172, 0.85)';
+      ctx.lineWidth = 3;
+      const beamSpan = Math.max(120, groundY - (drawY + 26));
+      for (let ri = 0; ri < 4; ri++) {
+        const rf = (elapsed * 1.8 + ri * 0.25) % 1;
+        const ry = drawY + 28 + rf * beamSpan;
+        const rx = 32 + rf * 44;
+        ctx.globalAlpha = (1 - rf) * 0.85;
+        ctx.beginPath();
+        ctx.ellipse(boss.x, ry, rx, 9 + rf * 6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   if (cfg.lv === 15) {
     if (typeof boss._drawAiGyroFront === 'function') boss._drawAiGyroFront();
 
