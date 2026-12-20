@@ -152,6 +152,13 @@ canvas {
   pointer-events: auto;
   padding: 3px 6px;
   gap: 4px;
+  transition: opacity 0.16s ease, filter 0.16s ease;
+}
+
+.hud-tag-pill.swap-cooling,
+.t-btn-swap.swap-cooling {
+  opacity: 0.55;
+  filter: saturate(0.45);
 }
 
 .tag-mini-btn {

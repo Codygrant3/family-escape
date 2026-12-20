@@ -556,6 +556,9 @@ function updateHUD() {
   }
 
   renderHudTagStrip();
+  const swapCooling = (snap?.swapCooldown || 0) > 0;
+  document.getElementById('hud-tag-strip')?.classList.toggle('swap-cooling', swapCooling);
+  document.getElementById('t-swap')?.classList.toggle('swap-cooling', swapCooling);
   updateStyleRankHUD(snap?.style || null);
 }
 
@@ -3276,7 +3279,7 @@ function bindUI() {
     }
     if (e.code.startsWith('Digit')) {
       const idx = Number(e.code.slice(5)) - 1;
-      if (idx >= 0 && idx < HEROES.length) {
+      if (!e.repeat && idx >= 0 && idx < HEROES.length) {
         swapHero(HEROES[idx].id);
       }
     }

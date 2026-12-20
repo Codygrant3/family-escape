@@ -352,6 +352,7 @@ function createPlayerState(overrides = {}) {
     invuln: 0,
     swapCooldown: 0,
     swapFlashTimer: 0,
+    swapAirJumpUsed: false,
     coyoteTimer: 0,
     jumpBuffer: 0,
     jumpCutReady: false,
@@ -1296,6 +1297,7 @@ function buildLevelFromConfig(cfg, opts = {}) {
   player.specTimer = 0;
   player.swapCooldown = 0;
   player.swapFlashTimer = 0;
+  player.swapAirJumpUsed = false;
   player.coyoteTimer = 0;
   player.jumpBuffer = 0;
   player.jumpCutReady = false;
@@ -1321,7 +1323,7 @@ function buildLevelFromConfig(cfg, opts = {}) {
   player.skidCd = 0;
   player.autoReflectCd = 0;
   player.autoReflectFlash = 0;
-  player.jumpsLeft = hero.id === 'megan' && getSafeHeroMastery('megan').passiveUnlocked ? 3 : hero.id === 'megan' ? 2 : 1;
+  player.jumpsLeft = hero.id === 'megan' && getSafeHeroMastery('megan').passiveUnlocked ? 3 : hero.id === 'megan' ? 1 : 0;
   player.dashCharges = 2;
   player.dashRechargeTimer = 0;
   player.dashSparkCd = 0;
@@ -2787,7 +2789,7 @@ function tryConsumeJumpFor(p, heroId) {
   const canAirJump =
     !p.grounded &&
     !canGroundJump &&
-    (hasBonusAir || (hasTripleAir ? (p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps : p.jumps >= 1 && p.jumps < maxJumps));
+    (hasBonusAir || ((p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps));
   if (!canGroundJump && !canAirJump) return false;
 
   const vehJumpMult =
@@ -2802,11 +2804,14 @@ function tryConsumeJumpFor(p, heroId) {
     p.bonusAirJumps = 0;
     if (hero.id === 'megan') p.jumpsLeft = hasTripleAir ? 3 : 1;
   } else {
-    if (hasBonusAir && !(hasTripleAir ? (p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps : p.jumps >= 1 && p.jumps < maxJumps)) {
+    if (hasBonusAir && !((p.jumpsLeft ?? 0) > 0 && p.jumps < maxJumps)) {
       p.bonusAirJumps = Math.max(0, (p.bonusAirJumps || 1) - 1);
     } else {
       p.jumps = p.jumps + 1;
-      if (hero.id === 'megan') p.jumpsLeft = Math.max(0, (p.jumpsLeft ?? 1) - 1);
+      if (hero.id === 'megan') {
+        p.jumpsLeft = Math.max(0, (p.jumpsLeft ?? 1) - 1);
+        p.swapAirJumpUsed = true;
+      }
       if (hasBonusAir) p.bonusAirJumps = Math.max(0, (p.bonusAirJumps || 1) - 1);
     }
   }
@@ -2866,10 +2871,10 @@ export function swapHero(targetIdOrDir = 1) {
   }
   if (!nextHero || nextHero.id === engineState.selectedHeroId) return false;
 
-  // Preserve exact HP percentage across different hero HP pools + upgrade bonus HP
+  // Preserve exact HP percentage across different hero HP pools + upgrade bonus HP (no free HP floor healing)
   const prevHeroId = engineState.selectedHeroId;
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
-  const hpRatio = Math.max(0.05, Math.min(1, player.hp / Math.max(1, player.maxHp)));
+  const hpRatio = Math.max(0, Math.min(1, player.hp / Math.max(1, player.maxHp)));
   engineState.selectedHeroId = nextHero.id;
   engineState.heroesUsedThisLevel?.add(nextHero.id);
   const newMaxHp = nextHero.hp + upg.bonusHp;
@@ -2883,20 +2888,25 @@ export function swapHero(targetIdOrDir = 1) {
 
   if (nextHero.id === 'megan') {
     const meganTriple = getSafeHeroMastery('megan').passiveUnlocked;
-    if (!player.grounded) {
+    if (player.grounded) {
+      player.jumpsLeft = meganTriple ? 3 : 1;
+    } else if (!player.swapAirJumpUsed) {
+      // Allow at most one tactical mid-air save swap to Megan per airtime (resets only on landing)
+      player.swapAirJumpUsed = true;
       player.jumps = Math.min(player.jumps, 1);
       player.jumpsLeft = meganTriple ? 2 : 1;
     } else {
-      player.jumpsLeft = meganTriple ? 3 : 2;
+      player.jumpsLeft = 0;
     }
+  } else {
+    player.jumpsLeft = 0;
   }
   player.gliding = false;
   player.charging = false;
   player.chargeTime = 0;
   player.chargeReadyPlayed = false;
-  player.swapCooldown = 0.28;
-  player.swapFlashTimer = 0.28;
-  player.invuln = Math.max(player.invuln, 0.28);
+  player.swapCooldown = 1.0;
+  player.swapFlashTimer = 0.24;
   player.landSquash = 0.5;
 
   saveProgress({ selectedHeroId: nextHero.id });
@@ -3190,6 +3200,7 @@ export function getHudSnapshot() {
     bossRushTime: engineState.bossRushTimer,
     endlessWave: engineState.endlessWave,
     ultReady: player.od >= 100 && !engineState.ultimate,
+    swapCooldown: Math.max(0, player.swapCooldown || 0),
     heroMastery: getSafeHeroMastery(engineState.selectedHeroId),
     style: getStyleSnapshot()
   };
@@ -4362,6 +4373,7 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
 
   if (p.grounded) {
     p.coyoteTimer = COYOTE_TIME;
+    p.swapAirJumpUsed = false;
     if (p.poundPending) resolveGroundPoundFor(p);
     if (p.jumpBuffer > 0) tryConsumeJumpFor(p, heroId);
   } else if (p.coyoteTimer > 0) {
@@ -4632,7 +4644,10 @@ export function update(rawDt) {
     br.timer -= rawDt;
     br.elapsed += rawDt;
     if (engineState.shakeTimer > 0) engineState.shakeTimer = Math.max(0, engineState.shakeTimer - dt);
-    if (player.swapCooldown > 0) player.swapCooldown = Math.max(0, player.swapCooldown - dt);
+    if (player.swapCooldown > 0) {
+      player.swapCooldown = Math.max(0, player.swapCooldown - dt);
+      if (player.swapCooldown <= 0) uiCallbacks.onHudUpdate();
+    }
     if (player.swapFlashTimer > 0) player.swapFlashTimer = Math.max(0, player.swapFlashTimer - dt);
 
     for (const pl of engineState.platforms) {
@@ -4921,7 +4936,10 @@ export function update(rawDt) {
     }
   }
 
-  if (player.swapCooldown > 0) player.swapCooldown = Math.max(0, player.swapCooldown - dt);
+  if (player.swapCooldown > 0) {
+    player.swapCooldown = Math.max(0, player.swapCooldown - dt);
+    if (player.swapCooldown <= 0) uiCallbacks.onHudUpdate();
+  }
   if (player.swapFlashTimer > 0) player.swapFlashTimer = Math.max(0, player.swapFlashTimer - dt);
   if (engineState.shakeTimer > 0) engineState.shakeTimer -= dt;
 
