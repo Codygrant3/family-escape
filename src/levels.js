@@ -1563,18 +1563,31 @@ export function generateLevelEntities(cfg, groundY) {
 
   // End-of-stage Boss if applicable (+30% stronger HP + 3-move boss attack sequencer)
   if (cfg.boss) {
+    const isTallBoss = cfg.saga === 3 || cfg.saga === 4;
     const bossScale = cfg.saga === 1 || cfg.saga === 2 ? 1.54 : 1.3;
     const baseHp = Math.round((260 + cfg.saga * 90) * 1.3);
+    const bossW = cfg.saga === 3 ? 196 : cfg.saga === 4 ? 210 : Math.round(150 * bossScale);
+    const bossH = cfg.saga === 3 ? 186 : cfg.saga === 4 ? 224 : Math.round(95 * bossScale);
+    const baseY = cfg.saga === 3 ? groundY - 206 : cfg.saga === 4 ? groundY - 216 : groundY - 225;
     boss = {
       name: cfg.bossName,
       saga: cfg.saga,
       x: cfg.length - 180,
-      y: cfg.saga === 1 || cfg.saga === 2 ? groundY - 225 : groundY - 210,
-      w: Math.round(150 * bossScale),
-      h: Math.round(95 * bossScale),
+      y: baseY,
+      baseY,
+      w: bossW,
+      h: bossH,
       hp: baseHp,
       maxHp: baseHp,
       dir: -1,
+      facing: -1,
+      vx: 0,
+      vy: 0,
+      tilt: 0,
+      turnSquash: 0,
+      cableSway: 0,
+      trail: [],
+      isAnimatedBoss: isTallBoss,
       shootTimer: 1.2,
       phase: 1,
       riftAngle: 0,

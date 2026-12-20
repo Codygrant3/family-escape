@@ -13,7 +13,8 @@ const DEFAULT_ASSET_MANIFEST = {
     heroes: 'assets/heroes.png',
     heroSelect: 'assets/hero_select.jpg',
     enemies_anim: 'assets/enemies_anim.png',
-    flyers_anim: 'assets/flyers_anim.png'
+    flyers_anim: 'assets/flyers_anim.png',
+    bosses_anim: 'assets/bosses_anim.png'
   },
   heroCards: {
     cody: 'assets/cards/cody.jpg',
@@ -238,6 +239,7 @@ export const heroSprites = {}; // heroId -> { sprite: canvas, portrait: dataUrl 
 export const heroAnimations = {}; // heroId -> { idle, run: [...], jump, land, attack, special }
 export const enemyAnimations = {}; // enemyId -> { idle, run: [f1, f2], shoot: f3 }
 export const flyerAnimations = {}; // flyerId -> { idle, fly: [f1, f2], shoot: f3 }
+export const bossAnimations = {}; // 'ai_core' | 'rift_overlord' -> { idle, charge, telegraph, attack }
 export const heroCardArt = {}; // heroId -> URL/dataUrl (HD comic full-body art for SELECT YOUR HERO cards)
 const heroCardArtHd = {}; // heroId -> true once crisp assets/cards/<hero>.jpg has loaded
 
@@ -331,6 +333,20 @@ function buildSlotsFromManifest(manifest) {
         ? manifest.flyers_anim
         : 'assets/flyers_anim.png',
     type: 'flyer_anim_grid',
+    boot: true
+  });
+
+  slots.push({
+    key: 'bosses_anim',
+    tab: 'Heroes',
+    label: 'Saga 3 & 4 Animated Bosses (2×4 Sheet)',
+    path:
+      typeof manifest.core?.bosses_anim === 'string'
+        ? manifest.core.bosses_anim
+        : typeof manifest.bosses_anim === 'string'
+        ? manifest.bosses_anim
+        : 'assets/bosses_anim.png',
+    type: 'boss_anim_grid',
     boot: true
   });
 
@@ -1439,6 +1455,41 @@ function processFlyerAnimGrid(img) {
   return { cleanCanvas: c, slices: allSlices };
 }
 
+function processBossAnimGrid(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+
+  const bossOrder = ['ai_core', 'rift_overlord'];
+  const cellW = Math.floor(w / 4);
+  const cellH = Math.floor(h / 2);
+  const allSlices = [];
+
+  bossOrder.forEach((bossId, row) => {
+    const frames = [];
+    for (let col = 0; col < 4; col++) {
+      const fc = document.createElement('canvas');
+      fc.width = cellW;
+      fc.height = cellH;
+      fc.getContext('2d').drawImage(c, col * cellW, row * cellH, cellW, cellH, 0, 0, cellW, cellH);
+      frames.push(fc);
+      allSlices.push(fc);
+    }
+    bossAnimations[bossId] = {
+      idle: frames[0] || null,
+      charge: frames[1] || frames[0] || null,
+      telegraph: frames[2] || frames[0] || null,
+      attack: frames[3] || frames[2] || frames[0] || null
+    };
+  });
+
+  return { cleanCanvas: c, slices: allSlices };
+}
+
 function processCodySpriteSheet(img) {
   const sheetBg = sampleSheetBgColor(img);
   const idle = cutTransparentFrame(img, CODY_SPRITE_FRAMES.idle, sheetBg, 44);
@@ -1676,6 +1727,29 @@ export function getHeroSprite(heroId, heroIdx) {
   return heroAnimations[heroId]?.idle || heroSprites[heroId]?.sprite || null;
 }
 
+export function getBossAnimFrame(sagaId, state = {}) {
+  const bossId = sagaId === 3 ? 'ai_core' : sagaId === 4 ? 'rift_overlord' : null;
+  if (!bossId) return null;
+  const anim = bossAnimations[bossId];
+  if (!anim) return null;
+
+  const st = state || {};
+  const elapsed = Number(st.elapsed) || 0;
+  if (st.movePhase === 'telegraph') {
+    return anim.telegraph || anim.idle;
+  }
+  if (st.movePhase === 'execute' || (st.recoilTimer || 0) > 0.04) {
+    if (st.laserActive || st.novaWarn || (st.recoilTimer || 0) > 0.04) {
+      return anim.attack || anim.telegraph || anim.idle;
+    }
+    return Math.floor(elapsed * 6.5) % 2 === 0 ? anim.attack || anim.idle : anim.telegraph || anim.charge || anim.idle;
+  }
+  if ((st.speedRatio || 0) > 0.42) {
+    return anim.charge || anim.idle;
+  }
+  return Math.sin(elapsed * 2.4) > 0.35 ? anim.charge || anim.idle : anim.idle;
+}
+
 export function getHeroPortrait(heroId) {
   return heroSprites[heroId]?.portrait || buildProceduralHeroArt(heroId, 'portrait');
 }
@@ -1744,6 +1818,9 @@ export function registerAsset(key, img, dataUrl = null, isManualOverride = false
     assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'flyer_anim_grid') {
     const { cleanCanvas, slices } = processFlyerAnimGrid(img);
+    assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'boss_anim_grid') {
+    const { cleanCanvas, slices } = processBossAnimGrid(img);
     assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'hero_anim_cody') {
     const slices = processCodySpriteSheet(img);
@@ -1818,7 +1895,7 @@ export function warmUpSagaGPU(sagaId) {
   const prefix = `saga${sagaId}_`;
 
   Object.keys(assets).forEach(k => {
-    if (k.startsWith(prefix) || k === 'heroes' || k === 'enemies_anim' || k === 'flyers_anim') {
+    if (k.startsWith(prefix) || k === 'heroes' || k === 'enemies_anim' || k === 'flyers_anim' || k === 'bosses_anim') {
       const entry = assets[k];
       if (entry.img) octx.drawImage(entry.img, 0, 0, 256, 144);
       entry.slices.forEach(s => octx.drawImage(s, 0, 0, 64, 64));
@@ -1929,6 +2006,7 @@ export function routeBulkFilename(name, relativePath = '') {
   if (n.includes('issue_5') || n.includes('comic_5') || n.includes('epilogue')) return 'comic_5';
   if (n.includes('enemies_anim')) return 'enemies_anim';
   if (n.includes('flyers_anim')) return 'flyers_anim';
+  if (n.includes('bosses_anim')) return 'bosses_anim';
   if (n.includes('hero')) return 'heroes';
   if (n.includes('cody')) return 'char_cody';
   if (n.includes('shep_brigitte_megan')) return 'char_shep_brigitte_megan';
