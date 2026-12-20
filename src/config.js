@@ -1219,7 +1219,7 @@ export const OST_TRACKS = {
     src: './assets/audio/lv17_obsidian_monoliths.mp3',
     sagaFallback: 4,
     loop: true,
-    bpm: 132
+    bpm: 142
   },
   lv18_abyssal_bridge: {
     id: 'lv18_abyssal_bridge',
