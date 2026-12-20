@@ -145,29 +145,29 @@ export const SAGAS = [
 
 export const LEVEL_CONFIGS = [
   // Saga 1 (1-4)
-  { lv: 1, saga: 1, name: 'Maple Street Contact', bgKey: 'saga1_bg', boss: false, length: 3400 },
-  { lv: 2, saga: 1, name: 'Tractor Beam Alley', bgKey: 'saga1_bg', boss: false, length: 3800 },
-  { lv: 3, saga: 1, name: 'Suburban Blockade', bgKey: 'saga1_bg', boss: false, length: 4200 },
-  { lv: 4, saga: 1, name: 'Mothership Showdown', bgKey: 'saga1_bg', boss: true, bossName: 'ALIEN MOTHERSHIP', length: 3600 },
+  { lv: 1, saga: 1, name: 'Maple Street Contact', bgKey: 'saga1_bg', musicKey: 'saga1_suburbs', boss: false, length: 3400 },
+  { lv: 2, saga: 1, name: 'Tractor Beam Alley', bgKey: 'saga1_bg', musicKey: 'lv2_tractor_alley', boss: false, length: 3800 },
+  { lv: 3, saga: 1, name: 'Suburban Blockade', bgKey: 'saga1_bg', musicKey: 'lv3_suburban_blockade', boss: false, length: 4200 },
+  { lv: 4, saga: 1, name: 'Mothership Showdown', bgKey: 'saga1_bg', musicKey: 'lv4_mothership_approach', boss: true, bossName: 'ALIEN MOTHERSHIP', length: 3600 },
   // Saga 2 (5-10)
-  { lv: 5, saga: 2, name: 'Electromagnetic Superstorm', bgKey: 'saga2_bg_1', boss: false, length: 3800 },
-  { lv: 6, saga: 2, name: 'Crustal Shift Quake', bgKey: 'saga2_bg_1', boss: false, length: 4100 },
-  { lv: 7, saga: 2, name: 'Pyroclastic Ash Outrun', bgKey: 'saga2_bg_2', boss: false, length: 4400, chaser: 'PYROCLASTIC ASH WALL' },
-  { lv: 8, saga: 2, name: 'Shattered Overpass', bgKey: 'saga2_bg_2', boss: false, length: 4400 },
-  { lv: 9, saga: 2, name: 'Megatsunami Bridge Surge', bgKey: 'saga2_bg_3', boss: false, length: 4600, chaser: 'MEGATSUNAMI CREST' },
-  { lv: 10, saga: 2, name: 'High Ground Evacuation Camp', bgKey: 'saga2_bg_4', boss: true, bossName: 'CATACLYSM MEGA-TREMOR', length: 4200 },
+  { lv: 5, saga: 2, name: 'Electromagnetic Superstorm', bgKey: 'saga2_bg_1', musicKey: 'saga2_disaster', boss: false, length: 3800 },
+  { lv: 6, saga: 2, name: 'Crustal Shift Quake', bgKey: 'saga2_bg_1', musicKey: 'lv6_crustal_quake', boss: false, length: 4100 },
+  { lv: 7, saga: 2, name: 'Pyroclastic Ash Outrun', bgKey: 'saga2_bg_2', musicKey: 'saga2_chase', boss: false, length: 4400, chaser: 'PYROCLASTIC ASH WALL' },
+  { lv: 8, saga: 2, name: 'Shattered Overpass', bgKey: 'saga2_bg_2', musicKey: 'lv8_shattered_overpass', boss: false, length: 4400 },
+  { lv: 9, saga: 2, name: 'Megatsunami Bridge Surge', bgKey: 'saga2_bg_3', musicKey: 'lv9_megatsunami_surge', boss: false, length: 4600, chaser: 'MEGATSUNAMI CREST' },
+  { lv: 10, saga: 2, name: 'High Ground Evacuation Camp', bgKey: 'saga2_bg_4', musicKey: 'lv10_high_ground', boss: true, bossName: 'CATACLYSM MEGA-TREMOR', length: 4200 },
   // Saga 3 (11-15)
-  { lv: 11, saga: 3, name: 'Perimeter Searchlights', bgKey: 'saga3_bg_1', boss: false, length: 4000 },
-  { lv: 12, saga: 3, name: 'Cyber-Occupied Avenue', bgKey: 'saga3_bg_2', boss: false, length: 4300 },
-  { lv: 13, saga: 3, name: 'Automated Assembly Line', bgKey: 'saga3_bg_3', boss: false, length: 4500 },
-  { lv: 14, saga: 3, name: 'Tesla Grid Gauntlet', bgKey: 'saga3_bg_3', boss: false, length: 4700 },
-  { lv: 15, saga: 3, name: 'AI Central Mainframe Core', bgKey: 'saga3_bg_4', boss: true, bossName: 'OMEGA AI CORE', length: 4200 },
+  { lv: 11, saga: 3, name: 'Perimeter Searchlights', bgKey: 'saga3_bg_1', musicKey: 'lv11_perimeter_searchlights', boss: false, length: 4000 },
+  { lv: 12, saga: 3, name: 'Cyber-Occupied Avenue', bgKey: 'saga3_bg_2', musicKey: 'saga3_cyber', boss: false, length: 4300 },
+  { lv: 13, saga: 3, name: 'Automated Assembly Line', bgKey: 'saga3_bg_3', musicKey: 'lv13_assembly_line', boss: false, length: 4500 },
+  { lv: 14, saga: 3, name: 'Tesla Grid Gauntlet', bgKey: 'saga3_bg_3', musicKey: 'lv14_tesla_gauntlet', boss: false, length: 4700 },
+  { lv: 15, saga: 3, name: 'AI Central Mainframe Core', bgKey: 'saga3_bg_4', musicKey: 'lv15_ai_mainframe', boss: true, bossName: 'OMEGA AI CORE', length: 4200 },
   // Saga 4 (16-20)
-  { lv: 16, saga: 4, name: 'The Dimensional Breach', bgKey: 'saga4_bg_1', boss: false, length: 4400 },
-  { lv: 17, saga: 4, name: 'Floating Obsidian Monoliths', bgKey: 'saga4_bg_2', boss: false, length: 4600 },
-  { lv: 18, saga: 4, name: 'Abyssal Suspension Bridge', bgKey: 'saga4_bg_3', boss: false, length: 4800 },
-  { lv: 19, saga: 4, name: 'Void Meteor Storm', bgKey: 'saga4_bg_2', boss: false, length: 5000 },
-  { lv: 20, saga: 4, name: 'Sanctuary Dawn Finale', bgKey: 'saga4_bg_4', boss: true, bossName: 'ABYSSAL OVERLORD', length: 4600 }
+  { lv: 16, saga: 4, name: 'The Dimensional Breach', bgKey: 'saga4_bg_1', musicKey: 'saga4_rift', boss: false, length: 4400 },
+  { lv: 17, saga: 4, name: 'Floating Obsidian Monoliths', bgKey: 'saga4_bg_2', musicKey: 'lv17_obsidian_monoliths', boss: false, length: 4600 },
+  { lv: 18, saga: 4, name: 'Abyssal Suspension Bridge', bgKey: 'saga4_bg_3', musicKey: 'lv18_abyssal_bridge', boss: false, length: 4800 },
+  { lv: 19, saga: 4, name: 'Void Meteor Storm', bgKey: 'saga4_bg_2', musicKey: 'lv19_void_meteors', boss: false, length: 5000 },
+  { lv: 20, saga: 4, name: 'Sanctuary Dawn Finale', bgKey: 'saga4_bg_4', musicKey: 'lv20_sanctuary_finale', boss: true, bossName: 'ABYSSAL OVERLORD', length: 4600 }
 ];
 
 export const COMIC_PANELS = [
@@ -1070,7 +1070,7 @@ export const HERO_PASSIVES = {
 };
 
 /* =========================================================================
-   10-TRACK STUDIO OST MANIFEST (Google Lyria 4 / Lyria 3.5 / Lyria 3 Clip)
+   25-TRACK DELUXE STUDIO OST MANIFEST (Unique Track for Every Level 1–20!)
    ========================================================================= */
 export const OST_TRACKS = {
   menu_theme: {
@@ -1081,46 +1081,171 @@ export const OST_TRACKS = {
     loop: true,
     bpm: 120
   },
+  // Saga 1: Alien Invasion (Lv 1–4)
   saga1_suburbs: {
     id: 'saga1_suburbs',
-    title: 'Twilight Over Maple Street',
+    title: 'Lv 1: Twilight Over Maple Street',
     src: './assets/audio/saga1_suburbs.mp3',
     sagaFallback: 1,
     loop: true,
     bpm: 122
   },
+  lv2_tractor_alley: {
+    id: 'lv2_tractor_alley',
+    title: 'Lv 2: Neon Beam Alley',
+    src: './assets/audio/lv2_tractor_alley.mp3',
+    sagaFallback: 1,
+    loop: true,
+    bpm: 126
+  },
+  lv3_suburban_blockade: {
+    id: 'lv3_suburban_blockade',
+    title: 'Lv 3: Suburban Barricade Run',
+    src: './assets/audio/lv3_suburban_blockade.mp3',
+    sagaFallback: 1,
+    loop: true,
+    bpm: 130
+  },
+  lv4_mothership_approach: {
+    id: 'lv4_mothership_approach',
+    title: 'Lv 4: Beneath the Saucer',
+    src: './assets/audio/lv4_mothership_approach.mp3',
+    sagaFallback: 1,
+    loop: true,
+    bpm: 134
+  },
+  // Saga 2: Geophysical Event (Lv 5–10)
   saga2_disaster: {
     id: 'saga2_disaster',
-    title: 'The Sky Breaks (Cataclysm)',
+    title: 'Lv 5: The Sky Breaks (Superstorm)',
     src: './assets/audio/saga2_disaster.mp3',
     sagaFallback: 2,
     loop: true,
     bpm: 132
   },
+  lv6_crustal_quake: {
+    id: 'lv6_crustal_quake',
+    title: 'Lv 6: Fault Line Rumble',
+    src: './assets/audio/lv6_crustal_quake.mp3',
+    sagaFallback: 2,
+    loop: true,
+    bpm: 136
+  },
   saga2_chase: {
     id: 'saga2_chase',
-    title: 'Outrun the Ash & Wave',
+    title: 'Lv 7: Outrun the Ash Wall',
     src: './assets/audio/saga2_chase.mp3',
     sagaFallback: 2,
     loop: true,
     bpm: 146
   },
+  lv8_shattered_overpass: {
+    id: 'lv8_shattered_overpass',
+    title: 'Lv 8: Highway in the Sky',
+    src: './assets/audio/lv8_shattered_overpass.mp3',
+    sagaFallback: 2,
+    loop: true,
+    bpm: 138
+  },
+  lv9_megatsunami_surge: {
+    id: 'lv9_megatsunami_surge',
+    title: 'Lv 9: Crest of the Megatsunami',
+    src: './assets/audio/lv9_megatsunami_surge.mp3',
+    sagaFallback: 2,
+    loop: true,
+    bpm: 148
+  },
+  lv10_high_ground: {
+    id: 'lv10_high_ground',
+    title: 'Lv 10: Beacon on the Ridge',
+    src: './assets/audio/lv10_high_ground.mp3',
+    sagaFallback: 2,
+    loop: true,
+    bpm: 134
+  },
+  // Saga 3: AI Uprising (Lv 11–15)
+  lv11_perimeter_searchlights: {
+    id: 'lv11_perimeter_searchlights',
+    title: 'Lv 11: Red Beams on the Ridge',
+    src: './assets/audio/lv11_perimeter_searchlights.mp3',
+    sagaFallback: 3,
+    loop: true,
+    bpm: 128
+  },
   saga3_cyber: {
     id: 'saga3_cyber',
-    title: 'AEGIS Neon Mainframe',
+    title: 'Lv 12: AEGIS Neon Avenue',
     src: './assets/audio/saga3_cyber.mp3',
     sagaFallback: 3,
     loop: true,
     bpm: 138
   },
+  lv13_assembly_line: {
+    id: 'lv13_assembly_line',
+    title: 'Lv 13: Chrome & Pistons',
+    src: './assets/audio/lv13_assembly_line.mp3',
+    sagaFallback: 3,
+    loop: true,
+    bpm: 134
+  },
+  lv14_tesla_gauntlet: {
+    id: 'lv14_tesla_gauntlet',
+    title: 'Lv 14: High Voltage Gauntlet',
+    src: './assets/audio/lv14_tesla_gauntlet.mp3',
+    sagaFallback: 3,
+    loop: true,
+    bpm: 144
+  },
+  lv15_ai_mainframe: {
+    id: 'lv15_ai_mainframe',
+    title: 'Lv 15: Heart of AEGIS',
+    src: './assets/audio/lv15_ai_mainframe.mp3',
+    sagaFallback: 3,
+    loop: true,
+    bpm: 142
+  },
+  // Saga 4: The Apocalypse (Lv 16–20)
   saga4_rift: {
     id: 'saga4_rift',
-    title: 'Into the Abyssal Rift',
+    title: 'Lv 16: Into the Abyssal Rift',
     src: './assets/audio/saga4_rift.mp3',
     sagaFallback: 4,
     loop: true,
     bpm: 144
   },
+  lv17_obsidian_monoliths: {
+    id: 'lv17_obsidian_monoliths',
+    title: 'Lv 17: Shattered Monoliths',
+    src: './assets/audio/lv17_obsidian_monoliths.mp3',
+    sagaFallback: 4,
+    loop: true,
+    bpm: 132
+  },
+  lv18_abyssal_bridge: {
+    id: 'lv18_abyssal_bridge',
+    title: 'Lv 18: Crossing the Abyss',
+    src: './assets/audio/lv18_abyssal_bridge.mp3',
+    sagaFallback: 4,
+    loop: true,
+    bpm: 140
+  },
+  lv19_void_meteors: {
+    id: 'lv19_void_meteors',
+    title: 'Lv 19: Skyfall of the Void',
+    src: './assets/audio/lv19_void_meteors.mp3',
+    sagaFallback: 4,
+    loop: true,
+    bpm: 150
+  },
+  lv20_sanctuary_finale: {
+    id: 'lv20_sanctuary_finale',
+    title: 'Lv 20: Last Stand at Dawn',
+    src: './assets/audio/lv20_sanctuary_finale.mp3',
+    sagaFallback: 4,
+    loop: true,
+    bpm: 146
+  },
+  // Special Event & Boss Themes
   boss_phase1: {
     id: 'boss_phase1',
     title: 'Showdown! (Boss Phase 1)',

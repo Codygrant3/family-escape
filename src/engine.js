@@ -571,6 +571,9 @@ export function getStageMusicKey(cfg) {
   if (cfg.isBossRush) {
     return engineState.settings.exBossMode ? 'boss_phase2' : 'boss_phase1';
   }
+  if (cfg.musicKey) {
+    return cfg.musicKey;
+  }
   if (cfg.chaser) {
     return 'saga2_chase';
   }
@@ -1515,6 +1518,11 @@ function buildLevelFromConfig(cfg, opts = {}) {
 
   const stageTrackKey = getStageMusicKey(cfg);
   playStageTrack(stageTrackKey, { crossfadeSec: 0.9 }, cfg.saga);
+  // Silently preload the next campaign level's unique OST track for instant seamless transitions
+  if (!cfg.isBossRush && !cfg.isEndless && cfg.lv >= 1 && cfg.lv < LEVEL_CONFIGS.length) {
+    const nextCfg = LEVEL_CONFIGS[cfg.lv];
+    if (nextCfg?.musicKey) audio.preloadTrackKey?.(nextCfg.musicKey);
+  }
   if (cfg.boss || engineState.boss) {
     audio.preloadTrackKey?.('boss_phase1');
     audio.preloadTrackKey?.('boss_phase2');

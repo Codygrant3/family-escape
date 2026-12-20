@@ -2,7 +2,7 @@ import { HEROES, getHeroById, getSagaById, loadProgress, getTotalCollectibles } 
 import { audio } from './audio.js';
 import { assets, getHeroAnimFrame, getHeroPortrait, getHeroSprite, loadAssetByKey, preloadSagaAssets } from './assets.js';
 import { drawAnimatedHero } from './heroes.js';
-import { COMIC_SCRIPTS, COMIC_PANEL_RECTS, RADIO_CALLOUTS, RADIO_CALLOUT_MS, BONUS_COMICS } from './config.js';
+import { COMIC_SCRIPTS, COMIC_PANEL_RECTS, RADIO_CALLOUTS, RADIO_CALLOUT_MS, BONUS_COMICS, LEVEL_CONFIGS } from './config.js';
 
 /* =========================================================================
    GRAPHIC NOVEL COMIC READER (ISSUES #1–#5 EPILOGUE + 3 BONUS MINI-COMICS)
@@ -535,11 +535,11 @@ export function openComicIssue({
     audio.setPaused?.(false);
     audio.playTrackKey?.('victory_dawn', { crossfadeSec: 1.0 });
   } else {
-    const sagaTrackKey = SAGA_OST_TRACKS[issue.sagaId] || 'saga1_suburbs';
-    preloadOstTrack(sagaTrackKey);
-    if (issue.sagaId === 2) {
-      preloadOstTrack('saga2_chase');
-    }
+    const targetCfg = LEVEL_CONFIGS[(targetLevel || 1) - 1];
+    const targetTrackKey = targetCfg?.musicKey || SAGA_OST_TRACKS[issue.sagaId] || 'saga1_suburbs';
+    preloadOstTrack(targetTrackKey);
+    const nextCfg = LEVEL_CONFIGS[targetLevel || 1];
+    if (nextCfg?.musicKey) preloadOstTrack(nextCfg.musicKey);
     preloadOstTrack('boss_phase1');
     preloadOstTrack('boss_phase2');
   }

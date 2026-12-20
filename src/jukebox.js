@@ -18,56 +18,146 @@ const OST_META_EXTRA = {
     subtitle: 'Heroic Maple Street Main Menu Anthem'
   },
   saga1_suburbs: {
+    composer: 'Google Lyria 3.5',
+    shortTag: 'Lyria 3.5',
+    accent: '#4ade80',
+    subtitle: 'Saga 1 • Lv 1 • Maple Street Contact'
+  },
+  lv2_tractor_alley: {
     composer: 'Google Lyria 4',
     shortTag: 'Lyria 4',
-    accent: '#4ade80',
-    subtitle: 'Saga 1 • Suburban Alien Contact'
+    accent: '#34d399',
+    subtitle: 'Saga 1 • Lv 2 • Tractor Beam Alley'
+  },
+  lv3_suburban_blockade: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#22c55e',
+    subtitle: 'Saga 1 • Lv 3 • Suburban Blockade'
+  },
+  lv4_mothership_approach: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#10b981',
+    subtitle: 'Saga 1 • Lv 4 • Mothership Showdown'
   },
   saga2_disaster: {
+    composer: 'Google Lyria 3.5',
+    shortTag: 'Lyria 3.5',
+    accent: '#f97316',
+    subtitle: 'Saga 2 • Lv 5 • Electromagnetic Superstorm'
+  },
+  lv6_crustal_quake: {
     composer: 'Google Lyria 4',
     shortTag: 'Lyria 4',
-    accent: '#f97316',
-    subtitle: 'Saga 2 • Superstorm & Crustal Quake'
+    accent: '#ea580c',
+    subtitle: 'Saga 2 • Lv 6 • Crustal Shift Quake'
   },
   saga2_chase: {
     composer: 'Google Lyria 4',
     shortTag: 'Lyria 4',
     accent: '#fb923c',
-    subtitle: 'Saga 2 • Pyroclastic Ash & Megatsunami Sprint'
+    subtitle: 'Saga 2 • Lv 7 • Pyroclastic Ash Outrun'
+  },
+  lv8_shattered_overpass: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#f59e0b',
+    subtitle: 'Saga 2 • Lv 8 • Shattered Overpass'
+  },
+  lv9_megatsunami_surge: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#38bdf8',
+    subtitle: 'Saga 2 • Lv 9 • Megatsunami Bridge Surge'
+  },
+  lv10_high_ground: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#fbbf24',
+    subtitle: 'Saga 2 • Lv 10 • High Ground Evacuation Camp'
+  },
+  lv11_perimeter_searchlights: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#06b6d4',
+    subtitle: 'Saga 3 • Lv 11 • Perimeter Searchlights'
   },
   saga3_cyber: {
+    composer: 'Google Lyria 3.5',
+    shortTag: 'Lyria 3.5',
+    accent: '#22d3ee',
+    subtitle: 'Saga 3 • Lv 12 • Cyber-Occupied Avenue'
+  },
+  lv13_assembly_line: {
     composer: 'Google Lyria 4',
     shortTag: 'Lyria 4',
-    accent: '#22d3ee',
-    subtitle: 'Saga 3 • AEGIS Cybernetic Mainframe'
+    accent: '#0ea5e9',
+    subtitle: 'Saga 3 • Lv 13 • Automated Assembly Line'
+  },
+  lv14_tesla_gauntlet: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#38bdf8',
+    subtitle: 'Saga 3 • Lv 14 • Tesla Grid Gauntlet'
+  },
+  lv15_ai_mainframe: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#6366f1',
+    subtitle: 'Saga 3 • Lv 15 • AI Central Mainframe Core'
   },
   saga4_rift: {
+    composer: 'Google Lyria 3.5',
+    shortTag: 'Lyria 3.5',
+    accent: '#c084fc',
+    subtitle: 'Saga 4 • Lv 16 • The Dimensional Breach'
+  },
+  lv17_obsidian_monoliths: {
     composer: 'Google Lyria 4',
     shortTag: 'Lyria 4',
-    accent: '#c084fc',
-    subtitle: 'Saga 4 • Into the Abyssal Rift'
+    accent: '#a855f7',
+    subtitle: 'Saga 4 • Lv 17 • Floating Obsidian Monoliths'
+  },
+  lv18_abyssal_bridge: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#9333ea',
+    subtitle: 'Saga 4 • Lv 18 • Abyssal Suspension Bridge'
+  },
+  lv19_void_meteors: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#e879f9',
+    subtitle: 'Saga 4 • Lv 19 • Void Meteor Storm'
+  },
+  lv20_sanctuary_finale: {
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
+    accent: '#facc15',
+    subtitle: 'Saga 4 • Lv 20 • Sanctuary Dawn Finale'
   },
   boss_phase1: {
-    composer: 'Lyria 3.5',
-    shortTag: 'Lyria 3.5',
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
     accent: '#f43f5e',
     subtitle: 'Arena Boss Showdown — Phase 1'
   },
   boss_phase2: {
-    composer: 'Lyria 3.5',
-    shortTag: 'Lyria 3.5',
+    composer: 'Google Lyria 4',
+    shortTag: 'Lyria 4',
     accent: '#ef4444',
     subtitle: 'Enraged EX Overdrive — Phase 2'
   },
   bonus_warp: {
-    composer: 'Lyria 3.5',
-    shortTag: 'Lyria 3.5',
+    composer: 'Google Lyria 3',
+    shortTag: 'Lyria 3',
     accent: '#fde047',
     subtitle: 'Secret Warp Portal Zero-G Rush'
   },
   victory_dawn: {
-    composer: 'Google Lyria 4',
-    shortTag: 'Lyria 4',
+    composer: 'Google Lyria 3',
+    shortTag: 'Lyria 3',
     accent: '#38bdf8',
     subtitle: 'Issue #5 Epilogue • Dawn on Maple Street'
   }
