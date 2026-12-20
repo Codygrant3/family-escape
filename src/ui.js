@@ -240,7 +240,7 @@ function updateDynamicInputPrompts() {
         `📱 TOUCH: TAP HERO CARDS TO SELECT • IN-GAME: HOLD <kbd>⚔️</kbd> FOR CHARGED SHOT • <kbd>⇄</kbd> SWAP • <kbd>🔥</kbd> ULTIMATE`;
     } else {
       legendEl.innerHTML =
-        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd> ATK (HOLD: CHARGE) • <kbd>${formatKeyCode(kb.special)}</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
+        `<kbd>←</kbd><kbd>→</kbd> HERO &nbsp;|&nbsp; <kbd>ENTER</kbd> START &nbsp;|&nbsp; IN-GAME: <kbd>A</kbd><kbd>D</kbd> MOVE • <kbd>${formatKeyCode(kb.jump)}</kbd> JUMP • <kbd>${formatKeyCode(kb.attack)}</kbd>/<kbd>LMB</kbd> ATK (HOLD: CHARGE) • <kbd>${formatKeyCode(kb.special)}</kbd>/<kbd>RMB</kbd> SPECIAL • <kbd>${formatKeyCode(kb.ultimate)}</kbd> ULT • <kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP` +
         `<span class="gamepad-legend"> &nbsp;|&nbsp; 🎮 XBOX: <kbd>A</kbd> JUMP • <kbd>X</kbd> ATK (HOLD: CHARGE) • <kbd>B</kbd> SPEC • <kbd>Y</kbd> ULT • <kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>`;
     }
   }
@@ -274,7 +274,7 @@ function updateDynamicInputPrompts() {
     } else if (activeInputDevice === 'touch') {
       spotTip.innerHTML = '⇄ Tap <b>⇄</b> to swap • ⚡ Hold <b>⚔️</b> for Charged Shot! • <b>🔥</b> Ultimate!';
     } else {
-      spotTip.innerHTML = `⇄ Swap: <b>${formatKeyCode(kb.swap)}</b>/<b>Tab</b>/<b>1–6</b> • ⚡ Hold <b>${formatKeyCode(kb.attack)}</b> for Charged Shot! • <b>${formatKeyCode(kb.ultimate)}</b> Ultimate!`;
+      spotTip.innerHTML = `⇄ Swap: <b>${formatKeyCode(kb.swap)}</b>/<b>Tab</b>/<b>1–6</b> • ⚡ Hold <b>${formatKeyCode(kb.attack)}</b>/<b>LMB</b> for Charged Shot • <b>RMB</b> Special • <b>${formatKeyCode(kb.ultimate)}</b> Ultimate!`;
     }
   }
 
@@ -3314,6 +3314,67 @@ function bindUI() {
       keys.atk = false;
       releaseAttackHold();
     }
+  });
+
+  // Mouse Gameplay Controls: Left Click = Attack (Hold: Charged Shot), Right Click = Secondary Attack / Special
+  const gameCanvas = document.getElementById('game-canvas');
+  const gameWrap = document.getElementById('game-wrap') || gameCanvas;
+  const isMouseGameplayActive = () =>
+    engineState.gameState === 'playing' &&
+    !document.querySelector('.overlay:not(.hidden)');
+  let mouseAtkHeld = false;
+  const releaseMouseAttack = () => {
+    if (!mouseAtkHeld) return;
+    mouseAtkHeld = false;
+    keys.atk = false;
+    releaseAttackHold();
+  };
+
+  if (gameCanvas) {
+    gameCanvas.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') return;
+      if (!isMouseGameplayActive()) return;
+      if (e.button !== 0 && e.button !== 2) return;
+      e.preventDefault();
+      setInputDevice('keyboard');
+      if (
+        document.activeElement &&
+        document.activeElement !== document.body &&
+        typeof document.activeElement.blur === 'function'
+      ) {
+        document.activeElement.blur();
+      }
+      if (e.button === 0) {
+        mouseAtkHeld = true;
+        keys.atk = true;
+        startAttackHold();
+      } else if (e.button === 2) {
+        triggerSpecial();
+      }
+    });
+  }
+
+  if (gameWrap) {
+    gameWrap.addEventListener('contextmenu', e => {
+      if (isMouseGameplayActive()) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  window.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch' && e.button === 0) {
+      releaseMouseAttack();
+    }
+  });
+  window.addEventListener('pointercancel', e => {
+    if (e.pointerType !== 'touch' && e.button === 0) {
+      releaseMouseAttack();
+    }
+  });
+  window.addEventListener('blur', releaseMouseAttack);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseMouseAttack();
   });
 
   // Mobile Touch Controls
