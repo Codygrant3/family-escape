@@ -655,7 +655,7 @@ export const engineState = {
     exBossMode: Boolean(initialSave.settings?.exBossMode),
     musicMode: initialSave.settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost',
     voiceMode: initialSave.settings?.voiceMode === 'blips' ? 'blips' : 'studio',
-    precisionAim: initialSave.settings?.precisionAim !== false,
+    precisionAim: Boolean(initialSave.settings?.precisionAim),
     keybinds: {
       jump: 'Space',
       attack: 'KeyJ',
@@ -2894,18 +2894,20 @@ export function setMouseAim(screenX, screenY, active) {
   engineState.mouseAim = {
     x: Number(screenX) || 0,
     y: Number(screenY) || 0,
-    active: Boolean(active)
+    active: Boolean(active),
+    ts: active ? performance.now() : 0
   };
 }
 
 function getPlayerAimVector(p, defaultAimUp = false) {
-  const precisionOn = engineState.settings?.precisionAim !== false;
+  const precisionOn = Boolean(engineState.settings?.precisionAim);
   if (precisionOn && p === player) {
     if (gamepadState?.aimActive) {
       const ang = Number(gamepadState.aimAngle) || 0;
       return { ax: Math.cos(ang), ay: Math.sin(ang), angle: ang, source: 'pad', active: true };
     }
-    if (engineState.mouseAim?.active && canvas) {
+    const mouseFresh = !engineState.mouseAim?.ts || (performance.now() - engineState.mouseAim.ts) < 2600;
+    if (engineState.mouseAim?.active && mouseFresh && canvas) {
       const { w, h } = getViewSize();
       const cssW = canvas.clientWidth || w;
       const cssH = canvas.clientHeight || h;
@@ -4341,7 +4343,7 @@ export function getHudSnapshot() {
     // Wave 8 HUD snapshot extensions
     setPieceBanner: engineState.activeSetPieceBanner || null,
     dodgeReady: (player.dodgeCd || 0) <= 0,
-    precisionAim: engineState.settings?.precisionAim !== false
+    precisionAim: Boolean(engineState.settings?.precisionAim)
   };
 }
 
@@ -4536,7 +4538,7 @@ function fireChargedShotFor(p, id) {
   const upg = engineState.upgrades || DEFAULT_UPGRADES;
   const lv7ChargeMult = getSafeHeroMastery(id)?.level >= 7 ? 1.25 : 1.0; // Mastery Lv 7: +25% charged shot dmg
   const dmgMult = (upg.dmgMult || 1) * lv7ChargeMult;
-  const aimUp = p === player ? keys.up : (keys.p2Up || keys2.up);
+  const aimUp = (p === player ? keys.up : (keys.p2Up || keys2.up)) && !p.grounded;
   const aimVec = getPlayerAimVector(p, aimUp);
   if (aimVec.active) p.facing = aimVec.ax >= 0 ? 1 : -1;
   const dir = p.facing || 1;
@@ -10474,7 +10476,7 @@ export function renderGame() {
   }
 
   // Wave 8 #2: Hand-Inked Rotating Comic Crosshair Reticle
-  if (engineState.settings?.precisionAim !== false && engineState.gameState === 'playing' && !engineState.victorySeq) {
+  if (Boolean(engineState.settings?.precisionAim) && engineState.gameState === 'playing' && !engineState.victorySeq) {
     drawWave8Crosshair(ctx, w, h, cameraX, elapsed);
   }
 

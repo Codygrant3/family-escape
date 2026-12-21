@@ -25,7 +25,7 @@
    ========================================================================= */
 
 const DEADZONE = 0.24;
-const AIM_DEADZONE = 0.26;
+const AIM_DEADZONE = 0.32;
 const TRIGGER_THRESHOLD = 0.35;
 const MENU_REPEAT_DELAY = 0.24;
 const VALID_DEVICES = new Set(['keyboard', 'xbox', 'touch']);
@@ -66,6 +66,7 @@ export function setInputDevice(dev) {
 const prevButtons = new Array(18).fill(false);
 const prevP2Buttons = new Array(18).fill(false);
 const padHeld = { left: false, right: false, up: false, down: false, atk: false };
+let rsNeutralSeen = false;
 const repeatX = { prev: 0, timer: 0 };
 const repeatY = { prev: 0, timer: 0 };
 let lastPollTs = 0;
@@ -309,6 +310,7 @@ export function initGamepad(handlers = {}) {
     pollPlayer2(pad2, state, modalOpen);
 
     if (!pad) {
+      rsNeutralSeen = false;
       if (gamepadState.connected) notifyConnection(null);
       requestAnimationFrame(poll);
       return;
@@ -406,10 +408,14 @@ export function initGamepad(handlers = {}) {
 
     // 5. Active Gameplay (Merges cleanly with keyboard without overriding keyboard holds!)
     if (state === 'playing') {
-      // Right Stick 360° Free-Aim (deadzone 0.26)
+      // Right Stick 360° Free-Aim (only on standard-mapped controllers after neutral calibration so unmapped axes never stick UP)
       const rx = pad.axes?.[2] || 0;
       const ry = pad.axes?.[3] || 0;
-      if (Math.hypot(rx, ry) >= AIM_DEADZONE) {
+      const rMag = Math.hypot(rx, ry);
+      if (pad.mapping === 'standard' && rMag < 0.2) {
+        rsNeutralSeen = true;
+      }
+      if (pad.mapping === 'standard' && rsNeutralSeen && rMag >= AIM_DEADZONE) {
         gamepadState.aimActive = true;
         gamepadState.aimX = rx;
         gamepadState.aimY = ry;

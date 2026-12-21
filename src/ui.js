@@ -395,7 +395,7 @@ function syncPrecisionAimCursor() {
   if (!canvas) return;
   const active =
     engineState.gameState === 'playing' &&
-    cachedSave.settings?.precisionAim !== false &&
+    Boolean(cachedSave.settings?.precisionAim) &&
     !isAnyModalOpen();
   canvas.classList.toggle('precision-aim-active', active);
   if (!active && lastPrecisionAimActive) {
@@ -2041,11 +2041,11 @@ function applySettings(settings, fullSave = null) {
   audio.setVoiceMode?.(settings?.voiceMode === 'blips' ? 'blips' : 'studio');
   setEngineSettings(settings);
   if (engineState.settings) {
-    engineState.settings.precisionAim = settings?.precisionAim !== false;
+    engineState.settings.precisionAim = Boolean(settings?.precisionAim);
   }
   const precisionAimEl = document.getElementById('set-precision-aim');
   if (precisionAimEl) {
-    precisionAimEl.checked = settings?.precisionAim !== false;
+    precisionAimEl.checked = Boolean(settings?.precisionAim);
   }
   if (typeof applySavedUpgradesAndSettings === 'function') {
     applySavedUpgradesAndSettings(fullSave || cachedSave);
@@ -2147,7 +2147,7 @@ function syncSettingsUI() {
   if (sfx) sfx.value = Math.round(s.sfxVolume * 100);
   if (shake) shake.checked = Boolean(s.screenShake);
   if (haptics) haptics.checked = Boolean(s.haptics);
-  if (precisionAim) precisionAim.checked = s.precisionAim !== false;
+  if (precisionAim) precisionAim.checked = Boolean(s.precisionAim);
   if (checkpoint) checkpoint.checked = s.checkpointRespawn !== false;
   if (ghost) ghost.checked = s.showGhost !== false;
   if (coop) coop.checked = Boolean(s.coopEnabled);
@@ -2302,7 +2302,15 @@ function bindSettingsUI() {
   };
   bindToggle('set-shake', 'screenShake');
   bindToggle('set-haptics', 'haptics');
-  bindToggle('set-precision-aim', 'precisionAim');
+  const precToggleEl = document.getElementById('set-precision-aim');
+  if (precToggleEl) {
+    precToggleEl.addEventListener('change', () => {
+      updateSetting({ precisionAim: Boolean(precToggleEl.checked), precisionAimV2: true });
+      if (!precToggleEl.checked) setMouseAim(0, 0, false);
+      syncPrecisionAimCursor();
+      audio.sfx('page');
+    });
+  }
   bindToggle('set-checkpoint', 'checkpointRespawn');
   bindToggle('set-ghost', 'showGhost');
   bindToggle('set-coop', 'coopEnabled');
@@ -4029,6 +4037,7 @@ function bindUI() {
       if (!e.repeat) triggerJump();
     }
     if (e.code === kb.attack || (kb.attack === 'KeyJ' && e.code === 'KeyZ')) {
+      setMouseAim(0, 0, false);
       keys.atk = true;
       if (!e.repeat) startAttackHold();
     }
@@ -4118,6 +4127,7 @@ function bindUI() {
   if (gameCanvas) {
     gameCanvas.addEventListener('pointermove', e => {
       if (e.pointerType === 'touch') return;
+      if (!cachedSave.settings?.precisionAim) return;
       const rect = gameCanvas.getBoundingClientRect();
       setMouseAim(e.clientX - rect.left, e.clientY - rect.top, isMouseGameplayActive());
       syncPrecisionAimCursor();
@@ -4131,8 +4141,12 @@ function bindUI() {
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
       e.preventDefault();
       setInputDevice('keyboard');
-      const rect = gameCanvas.getBoundingClientRect();
-      setMouseAim(e.clientX - rect.left, e.clientY - rect.top, true);
+      if (cachedSave.settings?.precisionAim) {
+        const rect = gameCanvas.getBoundingClientRect();
+        setMouseAim(e.clientX - rect.left, e.clientY - rect.top, true);
+      } else {
+        setMouseAim(0, 0, false);
+      }
       syncPrecisionAimCursor();
       if (
         document.activeElement &&

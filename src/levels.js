@@ -2251,7 +2251,8 @@ export const DEFAULT_SETTINGS = {
   checkpointRespawn: true,
   showGhost: true,
   exBossMode: false,
-  precisionAim: true,
+  precisionAim: false,
+  precisionAimV2: true,
   activeMutators: [],
   keybinds: {
     jump: 'Space',
@@ -2406,7 +2407,12 @@ function cleanSettings(raw) {
     if (typeof raw.checkpointRespawn === 'boolean') s.checkpointRespawn = raw.checkpointRespawn;
     if (typeof raw.showGhost === 'boolean') s.showGhost = raw.showGhost;
     if (typeof raw.exBossMode === 'boolean') s.exBossMode = raw.exBossMode;
-    if (typeof raw.precisionAim === 'boolean') s.precisionAim = raw.precisionAim;
+    if (raw.precisionAimV2 === true && typeof raw.precisionAim === 'boolean') {
+      s.precisionAim = raw.precisionAim;
+    } else {
+      s.precisionAim = false;
+    }
+    s.precisionAimV2 = true;
     if (Array.isArray(raw.activeMutators)) {
       s.activeMutators = [...new Set(raw.activeMutators.filter(id => VALID_MUTATOR_IDS.has(id)))];
     }
