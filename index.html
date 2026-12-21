@@ -68,6 +68,9 @@
     <div class="hud-obj-bar"><div class="hud-obj-bar-fill" id="hud-obj-bar-fill"></div></div>
   </div>
 
+  <!-- Wave 8 Dynamic Set-Piece Warning Banner -->
+  <div id="hud-setpiece-banner" class="hud-setpiece-banner hidden" role="status" aria-live="polite"></div>
+
   <!-- Live Arcade Combo Style Rank Badge (#5 — D → SSS!) -->
   <div id="hud-style-rank" class="style-rank-badge hidden" aria-live="polite">
     <div class="style-rank-top">
@@ -117,6 +120,7 @@
     <div class="touch-cluster">
       <div class="t-btn t-btn-ult hidden" id="t-ult" title="Family Overdrive Ultimate" aria-label="Trigger Family Ultimate">🔥</div>
       <div class="t-btn t-btn-swap" id="t-swap" title="Swap Hero (Q / Tab)" aria-label="Swap Hero">⇄</div>
+      <button type="button" id="t-dodge" class="t-btn touch-btn touch-dodge" title="Dodge Roll (Shift / C)" aria-label="Dodge Roll">💨</button>
       <div class="t-btn" id="t-atk">⚔️</div>
       <div class="t-btn" id="t-spec">✨</div>
       <div class="t-btn" id="t-jump">▲</div>
@@ -196,17 +200,21 @@
             <span class="legend-item"><kbd>ENTER</kbd> START</span>
             <span class="legend-item"><kbd>A</kbd><kbd>D</kbd> MOVE</span>
             <span class="legend-item"><kbd>SPACE</kbd> JUMP</span>
-            <span class="legend-item"><kbd>J</kbd>/<kbd>LMB</kbd> ATK (HOLD: CHARGE)</span>
-            <span class="legend-item"><kbd>E</kbd>/<kbd>RMB</kbd> SPECIAL</span>
+            <span class="legend-item"><kbd>J</kbd>/<kbd>LMB</kbd> ATK (CHG)</span>
+            <span class="legend-item"><kbd>E</kbd>/<kbd>RMB</kbd> SPEC</span>
+            <span class="legend-item"><kbd>SHIFT</kbd>/<kbd>C</kbd> ROLL</span>
             <span class="legend-item"><kbd>F</kbd>/<kbd>M3</kbd> ULT</span>
             <span class="legend-item"><kbd>Q</kbd>/<kbd>TAB</kbd> SWAP</span>
+            <span class="legend-item"><kbd>MOUSE</kbd>/<kbd>RS</kbd> AIM</span>
           </span>
           <span class="legend-row gamepad-legend">
             <span class="legend-item">🎮 XBOX: <kbd>A</kbd> JUMP</span>
             <span class="legend-item"><kbd>X</kbd> ATK (HOLD: CHARGE)</span>
             <span class="legend-item"><kbd>B</kbd> SPECIAL</span>
+            <span class="legend-item"><kbd>LT</kbd> ROLL</span>
             <span class="legend-item"><kbd>Y</kbd> ULT</span>
             <span class="legend-item"><kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>
+            <span class="legend-item"><kbd>RS</kbd> AIM</span>
           </span>
         </div>
         <div class="menu-status-row">
@@ -397,6 +405,11 @@
             <span class="toggle-ui" aria-hidden="true"></span>
           </label>
           <label class="setting-row toggle-row">
+            <span class="setting-label">🎯 Precision Free-Aim (Mouse / Right Stick)</span>
+            <input type="checkbox" id="set-precision-aim" checked />
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <label class="setting-row toggle-row">
             <span class="setting-label">🚩 Checkpoint Flag Respawn</span>
             <input type="checkbox" id="set-checkpoint" />
             <span class="toggle-ui" aria-hidden="true"></span>
@@ -433,7 +446,7 @@
               <button type="button" class="btn keybind-reset-btn" id="btn-reset-keybinds">↺ Reset Defaults</button>
             </div>
             <div class="keybind-grid" id="keybind-grid"></div>
-            <div class="keybind-tip">⚡ Tip: Hold Attack (J or Left Click) for Charged Shot! Right Click / K = Special • Middle Click (M3) / F = Ultimate.</div>
+            <div class="keybind-tip">⚡ Tip: Hold Attack (J / LMB) for Charged Shot • Right Click / K = Special • Shift / C = Dodge Roll • Middle Click (M3) / F = Ultimate • Mouse / RS = 360° Free-Aim.</div>
           </div>
         </div>
       </div>

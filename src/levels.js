@@ -529,6 +529,7 @@ function generateBossRushEntities(cfg, groundY) {
   // Cover barricade / crate on the arena floor
   hazards.push(makeObstacleHazard(720, groundY, cfg.saga, cfg.saga === 2 ? 3 : 0, cfg.saga === 2 ? 'car' : 'barricade'));
   addBossArenaProps(cfg, groundY, hazards);
+  const kickProps = buildBossArenaKickProps(cfg, groundY, platforms, hazards);
 
   const isAnimatedBoss = cfg.saga === 1 || cfg.saga === 2 || cfg.saga === 3 || cfg.saga === 4;
   const baseHp = Math.round((260 + cfg.saga * 90) * 1.3);
@@ -562,10 +563,12 @@ function generateBossRushEntities(cfg, groundY) {
     moveTimer: 0.9,
     moveName: '',
     yOffset: 0,
-    zones: []
+    zones: [],
+    subParts: buildBossSubParts(cfg.saga),
+    armorBroken: false
   };
 
-  return { platforms, hazards, enemies, pickups, boss, miniObjective: null };
+  return { platforms, hazards, enemies, pickups, boss, miniObjective: null, setPieces: [], kickProps };
 }
 
 function generateEndlessEntities(cfg, groundY) {
@@ -655,7 +658,7 @@ function generateEndlessEntities(cfg, groundY) {
     });
   }
 
-  return { platforms, hazards, enemies, pickups, boss: null, miniObjective: null };
+  return { platforms, hazards, enemies, pickups, boss: null, miniObjective: null, setPieces: [], kickProps: [] };
 }
 
 const BONUS_PORTAL_LEVELS = new Set([2, 6, 8, 12, 14, 17, 19]);
@@ -1317,12 +1320,14 @@ function generateCustomLevelEntities(cfg, groundY) {
         moveTimer: 1.0,
         moveName: '',
         yOffset: 0,
-        zones: []
+        zones: [],
+        subParts: buildBossSubParts(saga),
+        armorBroken: false
       };
     }
   }
 
-  return { platforms, hazards, enemies, pickups, boss, miniObjective: null };
+  return { platforms, hazards, enemies, pickups, boss, miniObjective: null, setPieces: [], kickProps: [] };
 }
 
 /* =========================================================================
@@ -1523,6 +1528,338 @@ function addChaserSpeedPads(cfg, groundY, platforms, hazards) {
       padIdx: i
     });
   });
+}
+
+/* =========================================================================
+   WAVE 8 LEVEL-GEN HELPERS:
+   Boss Sub-Parts (#3), Traversal Toys (#7), Kickable Props (#9),
+   Playable Cinematic Micro-Set-Pieces (#10)
+   ========================================================================= */
+const KICK_PROP_BY_SAGA = {
+  1: 'kick_barrel',
+  2: 'kick_boulder',
+  3: 'kick_battery',
+  4: 'kick_drone'
+};
+
+function buildBossSubParts(saga) {
+  const s = Number(saga) || 1;
+  if (s === 1) {
+    return [
+      { id: 'left_cannon', label: 'PLASMA CANNON A', hp: 85, maxHp: 85, offsetX: -72, offsetY: 42, r: 30, destroyed: false, hitFlash: 0 },
+      { id: 'right_cannon', label: 'PLASMA CANNON B', hp: 85, maxHp: 85, offsetX: -40, offsetY: 56, r: 30, destroyed: false, hitFlash: 0 }
+    ];
+  }
+  if (s === 2) {
+    return [
+      { id: 'left_plate', label: 'MAGMA PAULDRON', hp: 105, maxHp: 105, offsetX: -48, offsetY: -44, r: 32, destroyed: false, hitFlash: 0 },
+      { id: 'right_plate', label: 'SEISMIC DRILL', hp: 105, maxHp: 105, offsetX: -74, offsetY: 24, r: 32, destroyed: false, hitFlash: 0 }
+    ];
+  }
+  if (s === 3) {
+    return [
+      { id: 'upper_gyro', label: 'GYRO EMITTER', hp: 120, maxHp: 120, offsetX: -28, offsetY: -64, r: 30, destroyed: false, hitFlash: 0 },
+      { id: 'lower_gyro', label: 'PLASMA POD', hp: 120, maxHp: 120, offsetX: -72, offsetY: 30, r: 30, destroyed: false, hitFlash: 0 }
+    ];
+  }
+  return [
+    { id: 'rift_shard_a', label: 'VOID CREST', hp: 135, maxHp: 135, offsetX: -44, offsetY: -62, r: 32, destroyed: false, hitFlash: 0 },
+    { id: 'rift_shard_b', label: 'ABYSSAL CLAW', hp: 135, maxHp: 135, offsetX: -70, offsetY: 10, r: 32, destroyed: false, hitFlash: 0 }
+  ];
+}
+
+function makeKickProp(kind, x, groundY) {
+  return {
+    kind,
+    x: Math.round(x),
+    y: groundY,
+    vx: 0,
+    vy: 0,
+    w: 42,
+    h: 42,
+    kicked: false,
+    kickDir: 1,
+    alive: true,
+    rot: 0,
+    dmg: 70,
+    explodeRadius: 125,
+    hitSet: []
+  };
+}
+
+function buildBossArenaKickProps(cfg, groundY, platforms, hazards) {
+  if (!cfg.boss) return [];
+  const kind = KICK_PROP_BY_SAGA[cfg.saga] || 'kick_barrel';
+  const targetX = cfg.isBossRush ? cfg.length - 560 : cfg.length - 420;
+  const x = findClearGroundX(targetX, groundY, platforms, hazards, 48);
+  return [makeKickProp(kind, x, groundY)];
+}
+
+function buildCampaignKickProps(cfg, groundY, platforms, hazards) {
+  const kind = KICK_PROP_BY_SAGA[cfg.saga] || 'kick_barrel';
+  const kickProps = [];
+  const placedXs = [];
+
+  const placeAt = desiredX => {
+    let x = findClearGroundX(desiredX, groundY, platforms, hazards, 48);
+    if (placedXs.some(px => Math.abs(px - x) < 180)) {
+      const alt = findClearGroundX(desiredX + 220, groundY, platforms, hazards, 48);
+      if (!placedXs.some(px => Math.abs(px - alt) < 180)) x = alt;
+    }
+    placedXs.push(x);
+    kickProps.push(makeKickProp(kind, x, groundY));
+  };
+
+  placeAt(Math.round(cfg.length * 0.22));
+  placeAt(Math.round(cfg.length * 0.52));
+
+  if (cfg.boss) {
+    placeAt(cfg.length - 420);
+  } else if (cfg.length >= 3600) {
+    placeAt(Math.round(cfg.length * 0.78));
+  }
+
+  return kickProps;
+}
+
+function addTraversalToys(cfg, groundY, platforms, hazards) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return;
+
+  // Sagas 1 & 2: 1–2 Power-Line Ziplines spanning mid-stage hazards/gaps
+  if (cfg.saga === 1 || cfg.saga === 2) {
+    const maxZips = cfg.length >= 3600 ? 2 : 1;
+    const minX1 = 420;
+    const maxX1 = cfg.length - 820;
+    const fissures = hazards
+      .filter(h => h.kind === 'fissure' && h.x >= minX1 && h.x + h.w <= cfg.length - 420)
+      .sort((a, b) => a.x - b.x);
+
+    const chosenX1 = [];
+    const tryAddZip = rawX1 => {
+      const x1 = Math.max(minX1, Math.min(maxX1, Math.round(rawX1)));
+      if (chosenX1.some(cx => Math.abs(cx - x1) < 650)) return false;
+      chosenX1.push(x1);
+      return true;
+    };
+
+    for (const f of fissures) {
+      if (chosenX1.length >= maxZips) break;
+      tryAddZip(f.x + f.w * 0.5 - 190);
+    }
+    const fallbacks = [Math.round(cfg.length * 0.30), Math.round(cfg.length * 0.60)];
+    for (const fx of fallbacks) {
+      if (chosenX1.length >= maxZips) break;
+      tryAddZip(fx);
+    }
+
+    for (const x1 of chosenX1) {
+      const y1 = groundY - 230;
+      hazards.push({
+        kind: 'zipline',
+        x: x1,
+        y: y1,
+        x1,
+        y1,
+        x2: x1 + 380,
+        y2: groundY - 125
+      });
+    }
+    return;
+  }
+
+  // Saga 3: 2 Hydraulic Launch Pads near High Road platforms
+  if (cfg.saga === 3) {
+    const highRoadEntryX = Math.round(cfg.length * 0.36) - 120;
+    const secondPadTargetX = Math.round(cfg.length * 0.62);
+    const pad1X = findClearGroundX(highRoadEntryX, groundY, platforms, hazards, 56);
+    let pad2X = findClearGroundX(secondPadTargetX, groundY, platforms, hazards, 56);
+    if (Math.abs(pad2X - pad1X) < 480) {
+      pad2X = findClearGroundX(Math.min(cfg.length - 540, pad1X + 560), groundY, platforms, hazards, 56);
+    }
+    for (const x of [pad1X, pad2X]) {
+      hazards.push({
+        kind: 'launch_pad',
+        x,
+        y: groundY,
+        w: 68,
+        h: 24,
+        launchVy: -880,
+        cd: 0,
+        bounceAnim: 0
+      });
+    }
+    return;
+  }
+
+  // Saga 4: 1 linked pair of Twin Rift Mirrors across a void gap to an elevated amethyst platform
+  if (cfg.saga === 4) {
+    const midFissures = hazards
+      .filter(h => h.kind === 'fissure' && h.x >= cfg.length * 0.25 && h.x <= cfg.length * 0.72)
+      .sort((a, b) => a.x - b.x);
+    const gap = midFissures[Math.floor(midFissures.length / 2)] || null;
+    const xA = gap
+      ? findClearGroundX(gap.x - 110, groundY, platforms, hazards, 56)
+      : findClearGroundX(Math.round(cfg.length * 0.42), groundY, platforms, hazards, 56);
+    const xB = gap ? Math.round(gap.x + gap.w + 170) : xA + 420;
+
+    // Guarantee an elevated amethyst monolith perch under Mirror B
+    const perchY = groundY - 170;
+    const hasPerch = platforms.some(
+      p => p.kind !== 'ground' && Math.abs(p.y - perchY) <= 40 && xB >= p.x + 24 && xB <= p.x + p.w - 24
+    );
+    if (!hasPerch) {
+      platforms.push({
+        x: xB - 95,
+        y: perchY,
+        baseY: perchY,
+        prevY: perchY,
+        w: 190,
+        h: 36,
+        kind: 'monolith',
+        tileIdx: 1,
+        conveyorSpeed: 0,
+        bobAmp: 0,
+        bobSpeed: 0,
+        bobPhase: 0,
+        crumbleTimer: 0,
+        fallen: false
+      });
+    }
+
+    hazards.push({
+      kind: 'rift_mirror',
+      mirrorId: 'a',
+      pairX: xB,
+      pairY: perchY,
+      x: xA,
+      y: groundY - 96,
+      w: 44,
+      h: 96,
+      color: '#c084fc',
+      cd: 0
+    });
+    hazards.push({
+      kind: 'rift_mirror',
+      mirrorId: 'b',
+      pairX: xA,
+      pairY: groundY - 96,
+      x: xB,
+      y: perchY,
+      w: 44,
+      h: 96,
+      color: '#38bdf8',
+      cd: 0
+    });
+  }
+}
+
+function buildSetPieces(cfg, groundY, platforms) {
+  if (cfg.isBossRush || cfg.isEndless || cfg.isCustom) return [];
+  const lv = Number(cfg.lv) || 0;
+  const setPieces = [];
+
+  // Saga 2 Collapsing Overpass (Lv 6, 8, 10)
+  if (cfg.saga === 2 && (lv === 6 || lv === 8 || lv === 10)) {
+    const xStart = 1780;
+    const xEnd = cfg.boss ? Math.min(cfg.length - 820, 2760) : 2760;
+
+    // Tag existing non-ground, non-secret/non-bonus platforms in [xStart, xEnd] as collapsing strips
+    for (const p of platforms) {
+      if (
+        p.kind !== 'ground' &&
+        !p.isSecretPerch &&
+        !p.isSecretStep &&
+        !p.isBonusPerch &&
+        !p.isBonusStep &&
+        !p.isHighRoad &&
+        p.x + p.w > xStart &&
+        p.x < xEnd
+      ) {
+        p.isCollapseStrip = true;
+      }
+    }
+
+    // Ensure a crisp runnable chain of 4 collapse strips along [xStart, xEnd]
+    if (lv === 8) {
+      if (!platforms.some(p => p.isCollapseStrip && p.x >= 2540)) {
+        const py = groundY - 118;
+        platforms.push({
+          x: 2560,
+          y: py,
+          baseY: py,
+          prevY: py,
+          w: 185,
+          h: 36,
+          kind: 'crumble',
+          tileIdx: 3,
+          conveyorSpeed: 0,
+          bobAmp: 0,
+          bobSpeed: 0,
+          bobPhase: 0,
+          crumbleTimer: 0,
+          fallen: false,
+          isCollapseStrip: true
+        });
+      }
+    } else {
+      for (let bx = xStart + 20, idx = 0; bx + 185 <= xEnd; bx += 225, idx++) {
+        const py = groundY - 108 - (idx % 2) * 18;
+        platforms.push({
+          x: bx,
+          y: py,
+          baseY: py,
+          prevY: py,
+          w: 185,
+          h: 36,
+          kind: 'crumble',
+          tileIdx: idx % 4,
+          conveyorSpeed: 0,
+          bobAmp: 0,
+          bobSpeed: 0,
+          bobPhase: 0,
+          crumbleTimer: 0,
+          fallen: false,
+          isCollapseStrip: true
+        });
+      }
+    }
+
+    setPieces.push({
+      kind: 'collapsing_bridge',
+      title: '⚠️ COLLAPSING OVERPASS!',
+      xStart,
+      xEnd,
+      triggered: false,
+      crumbleX: xStart
+    });
+  }
+
+  // Saga 3 Grid Blackout Corridor (Lv 11, 13, 14)
+  if (cfg.saga === 3 && (lv === 11 || lv === 13 || lv === 14)) {
+    const xStart = Math.round(cfg.length * 0.42);
+    const xEnd = xStart + 920;
+    setPieces.push({
+      kind: 'blackout_zone',
+      title: '🔦 GRID BLACKOUT CORRIDOR',
+      xStart,
+      xEnd
+    });
+  }
+
+  // Saga 4 Zero-G Rift Anomaly (Lv 16, 17, 19)
+  if (cfg.saga === 4 && (lv === 16 || lv === 17 || lv === 19)) {
+    const xStart = Math.round(cfg.length * 0.44);
+    const xEnd = xStart + 960;
+    setPieces.push({
+      kind: 'low_grav_pocket',
+      title: '🌀 ZERO-G RIFT ANOMALY',
+      xStart,
+      xEnd,
+      gravMult: 0.44
+    });
+  }
+
+  return setPieces;
 }
 
 export function generateLevelEntities(cfg, groundY) {
@@ -1813,6 +2150,15 @@ export function generateLevelEntities(cfg, groundY) {
   // Wave 7 Balance #6: Chaser Speed-Boost Pads on Lv 7 & Lv 9
   addChaserSpeedPads(cfg, groundY, platforms, hazards);
 
+  // Wave 8 Gameplay #7: Interactive Traversal Toys (Ziplines, Launch Pads, Twin Rift Mirrors)
+  addTraversalToys(cfg, groundY, platforms, hazards);
+
+  // Wave 8 Gameplay #9: Kickable & Throwable World Props
+  const kickProps = buildCampaignKickProps(cfg, groundY, platforms, hazards);
+
+  // Wave 8 Gameplay #10: Playable Cinematic Micro-Set-Pieces
+  const setPieces = buildSetPieces(cfg, groundY, platforms);
+
   // End-of-stage Boss if applicable (+30% stronger HP + 3-move boss attack sequencer)
   if (cfg.boss) {
     addBossArenaProps(cfg, groundY, hazards);
@@ -1848,7 +2194,9 @@ export function generateLevelEntities(cfg, groundY) {
       moveTimer: 1.0,
       moveName: '',
       yOffset: 0,
-      zones: []
+      zones: [],
+      subParts: buildBossSubParts(cfg.saga),
+      armorBroken: false
     };
   }
 
@@ -1863,7 +2211,7 @@ export function generateLevelEntities(cfg, groundY) {
     rewardOd: 25
   };
 
-  return { platforms, hazards, enemies, pickups, boss, miniObjective };
+  return { platforms, hazards, enemies, pickups, boss, miniObjective, setPieces, kickProps };
 }
 
 /* =========================================================================
@@ -1903,6 +2251,7 @@ export const DEFAULT_SETTINGS = {
   checkpointRespawn: true,
   showGhost: true,
   exBossMode: false,
+  precisionAim: true,
   activeMutators: [],
   keybinds: {
     jump: 'Space',
@@ -2057,6 +2406,7 @@ function cleanSettings(raw) {
     if (typeof raw.checkpointRespawn === 'boolean') s.checkpointRespawn = raw.checkpointRespawn;
     if (typeof raw.showGhost === 'boolean') s.showGhost = raw.showGhost;
     if (typeof raw.exBossMode === 'boolean') s.exBossMode = raw.exBossMode;
+    if (typeof raw.precisionAim === 'boolean') s.precisionAim = raw.precisionAim;
     if (Array.isArray(raw.activeMutators)) {
       s.activeMutators = [...new Set(raw.activeMutators.filter(id => VALID_MUTATOR_IDS.has(id)))];
     }

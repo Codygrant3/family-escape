@@ -11,6 +11,8 @@
      LB (4)     : Tag-Team Swap Prev Hero / Prev Saga / Prev Comic Panel
      RB (5)     : Tag-Team Swap Next Hero / Next Saga / Next Comic Panel
      LB + RB    : Family Ultimate (Playing)
+     LT (6)     : Comic Dodge Roll / Close Call Evade (Playing)
+     RS         : 360° Free-Aim (Playing)
      View (8)   : Main Menu (when Paused) / Close Modal
      Menu (9)   : Pause / Resume / Launch Level
 
@@ -23,6 +25,7 @@
    ========================================================================= */
 
 const DEADZONE = 0.24;
+const AIM_DEADZONE = 0.26;
 const TRIGGER_THRESHOLD = 0.35;
 const MENU_REPEAT_DELAY = 0.24;
 const VALID_DEVICES = new Set(['keyboard', 'xbox', 'touch']);
@@ -32,6 +35,10 @@ export const gamepadState = {
   name: '',
   index: -1,
   isXbox: false,
+  aimX: 0,
+  aimY: 0,
+  aimActive: false,
+  aimAngle: 0,
   p2Connected: false,
   p2Name: '',
   p2Index: -1,
@@ -58,7 +65,7 @@ export function setInputDevice(dev) {
 
 const prevButtons = new Array(18).fill(false);
 const prevP2Buttons = new Array(18).fill(false);
-const padHeld = { left: false, right: false, up: false, atk: false };
+const padHeld = { left: false, right: false, up: false, down: false, atk: false };
 const repeatX = { prev: 0, timer: 0 };
 const repeatY = { prev: 0, timer: 0 };
 let lastPollTs = 0;
@@ -161,6 +168,26 @@ export function initGamepad(handlers = {}) {
   if (pollingStarted) return;
   pollingStarted = true;
 
+  const resetAim = () => {
+    gamepadState.aimX = 0;
+    gamepadState.aimY = 0;
+    gamepadState.aimActive = false;
+    gamepadState.aimAngle = 0;
+  };
+
+  const releasePadHeld = () => {
+    const wasAtkHeld = padHeld.atk;
+    if (activeHandlers?.keys) {
+      if (padHeld.left) activeHandlers.keys.left = false;
+      if (padHeld.right) activeHandlers.keys.right = false;
+      if (padHeld.up) activeHandlers.keys.up = false;
+      if (padHeld.down) activeHandlers.keys.down = false;
+      if (padHeld.atk) activeHandlers.keys.atk = false;
+    }
+    padHeld.left = padHeld.right = padHeld.up = padHeld.down = padHeld.atk = false;
+    return wasAtkHeld;
+  };
+
   const notifyConnection = pad => {
     const wasConnected = gamepadState.connected;
     if (pad) {
@@ -179,16 +206,10 @@ export function initGamepad(handlers = {}) {
       gamepadState.name = '';
       gamepadState.index = -1;
       gamepadState.isXbox = false;
+      resetAim();
       prevButtons.fill(false);
-      const wasAtkHeld = padHeld.atk;
       // Release any held pad-driven movement cleanly
-      if (activeHandlers?.keys) {
-        if (padHeld.left) activeHandlers.keys.left = false;
-        if (padHeld.right) activeHandlers.keys.right = false;
-        if (padHeld.up) activeHandlers.keys.up = false;
-        if (padHeld.atk) activeHandlers.keys.atk = false;
-      }
-      padHeld.left = padHeld.right = padHeld.up = padHeld.atk = false;
+      const wasAtkHeld = releasePadHeld();
       if (wasAtkHeld) activeHandlers?.onAttackRelease?.();
       activeHandlers?.onConnectionChange?.(false, '');
     }
@@ -323,6 +344,12 @@ export function initGamepad(handlers = {}) {
       setInputDevice('xbox');
     }
 
+    // Reset free-aim and release pad-driven holds cleanly when not in active gameplay
+    if (modalOpen || state !== 'playing') {
+      resetAim();
+      releasePadHeld();
+    }
+
     // 1. Open Modals (Mission Map / Settings / Upgrades / Scorecard / Assets)
     if (modalOpen) {
       const stepX = pollAxisStep(dirX, dt, repeatX);
@@ -379,6 +406,19 @@ export function initGamepad(handlers = {}) {
 
     // 5. Active Gameplay (Merges cleanly with keyboard without overriding keyboard holds!)
     if (state === 'playing') {
+      // Right Stick 360° Free-Aim (deadzone 0.26)
+      const rx = pad.axes?.[2] || 0;
+      const ry = pad.axes?.[3] || 0;
+      if (Math.hypot(rx, ry) >= AIM_DEADZONE) {
+        gamepadState.aimActive = true;
+        gamepadState.aimX = rx;
+        gamepadState.aimY = ry;
+        gamepadState.aimAngle = Math.atan2(ry, rx);
+        setInputDevice('xbox');
+      } else {
+        resetAim();
+      }
+
       const keys = activeHandlers?.keys;
       if (keys) {
         if (leftHeld !== padHeld.left) {
@@ -394,6 +434,11 @@ export function initGamepad(handlers = {}) {
           padHeld.up = jumpHeld;
           keys.up = jumpHeld;
         }
+        const downHold = axY > 0.55 || cur[13]; // Down / Drop-through / Fast-fall
+        if (downHold !== padHeld.down) {
+          padHeld.down = downHold;
+          keys.down = downHold;
+        }
         const atkHeld = cur[2]; // X: Projectile Attack
         if (atkHeld !== padHeld.atk) {
           padHeld.atk = atkHeld;
@@ -406,6 +451,7 @@ export function initGamepad(handlers = {}) {
       if (justPressed[2]) activeHandlers?.onAttack?.();          // X: Projectile Attack / Start Hold Charge
       if (justReleased[2]) activeHandlers?.onAttackRelease?.();  // X release: fire Charged Shot
       if (justPressed[1]) activeHandlers?.onSpecial?.();         // B: Special Ability / Overdrive
+      if (justPressed[6]) activeHandlers?.onDodgeRoll?.();       // LT: Comic Dodge Roll & Close Call Evade
 
       // Y (button 3) or simultaneous LB + RB triggers Family Overdrive Ultimate
       const bothBumpers = cur[4] && cur[5] && (justPressed[4] || justPressed[5]);

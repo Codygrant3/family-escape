@@ -1843,6 +1843,144 @@ export class MidiAudioEngine {
       return;
     }
 
+    const trigNoiseSweep = (startTime, dur, startFreq, endFreq, vol, q = 1.6) => {
+      const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.Q.value = q;
+      flt.frequency.setValueAtTime(Math.max(40, startFreq), startTime);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), startTime + dur);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, startTime);
+      gain.gain.linearRampToValueAtTime(vol, startTime + Math.min(0.018, dur * 0.22));
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+      src.connect(flt);
+      flt.connect(gain);
+      gain.connect(dest);
+      src.start(startTime);
+      src.stop(startTime + dur + 0.02);
+    };
+
+    if (kind === 'dodge_roll') {
+      // Snappy agile whoosh + cloth/asphalt slide
+      trigNoiseSweep(t, 0.17, 2500, 580, 0.18, 1.3);
+      this.trigNoiseBurst(t + 0.028, 0.14, 1450, 0.12);
+      this.trigNoiseBurst(t + 0.048, 0.1, 3200, 0.065);
+      trigVoice(195, t, 0.065, 'sine', 0.13, 350);
+      trigVoice(310, t + 0.02, 0.12, 'triangle', 0.1, 128);
+      return;
+    }
+
+    if (kind === 'close_call') {
+      // Dramatic brief slow-mo sub-bass drop + gleaming neon high chime (Close Call Perfect Evade!)
+      trigVoice(175, t, 0.44, 'sine', 0.34, 32);
+      trigVoice(260, t, 0.34, 'sawtooth', 0.11, 52, 680);
+      trigNoiseSweep(t, 0.18, 1150, 320, 0.12, 1.8);
+      trigVoice(1318.51, t + 0.025, 0.36, 'sine', 0.15);
+      trigVoice(1975.53, t + 0.04, 0.32, 'triangle', 0.11);
+      trigVoice(2637.02, t + 0.055, 0.28, 'sine', 0.08);
+      trigVoice(3135.96, t + 0.075, 0.24, 'sine', 0.055);
+      return;
+    }
+
+    if (kind === 'zipline_spark') {
+      // Metallic wire grind + bright electrical crackle burst
+      trigNoiseSweep(t, 0.11, 3600, 2100, 0.12, 3.2);
+      [1480, 2110, 2890].forEach((hz, idx) => {
+        trigVoice(hz, t, 0.095 + idx * 0.012, idx === 1 ? 'triangle' : 'sine', 0.048 - idx * 0.008, hz * 0.92);
+      });
+      this.trigNoiseBurst(t + 0.01, 0.026, 4800, 0.14);
+      this.trigNoiseBurst(t + 0.048, 0.024, 5600, 0.12);
+      this.trigNoiseBurst(t + 0.082, 0.022, 4200, 0.09);
+      trigVoice(2400, t + 0.01, 0.045, 'square', 0.055, 840, 4400);
+      return;
+    }
+
+    if (kind === 'launch_pad') {
+      // Punchy pneumatic hydraulic spring hiss + rising pitch boost
+      trigVoice(155, t, 0.14, 'sine', 0.29, 50);
+      trigNoiseSweep(t, 0.22, 1150, 5200, 0.16, 1.5);
+      trigVoice(180, t + 0.018, 0.26, 'sawtooth', 0.11, 980, 2600);
+      trigVoice(240, t + 0.018, 0.29, 'triangle', 0.16, 1340);
+      trigVoice(520, t + 0.075, 0.22, 'sine', 0.1, 1760);
+      return;
+    }
+
+    if (kind === 'rift_warp') {
+      // Shimmering dimensional violet portal sweep + crystalline chord chime
+      trigNoiseSweep(t, 0.38, 620, 3600, 0.14, 2.6);
+      trigNoiseSweep(t + 0.14, 0.28, 3200, 820, 0.1, 2.4);
+      trigVoice(165, t, 0.44, 'sine', 0.18, 740);
+      trigVoice(248, t + 0.015, 0.42, 'triangle', 0.12, 1110);
+      trigVoice(980, t + 0.06, 0.34, 'sine', 0.075, 280);
+      [622.25, 739.99, 932.33, 1108.73, 1244.51].forEach((hz, idx) => {
+        trigVoice(hz, t + 0.05 + idx * 0.032, 0.34, idx % 2 === 0 ? 'sine' : 'triangle', 0.075);
+      });
+      return;
+    }
+
+    if (kind === 'armor_break') {
+      // Heavy metallic plate crunch + shatter burst + triumphant impact thump
+      trigVoice(168, t, 0.35, 'sine', 0.35, 32);
+      trigVoice(95, t, 0.2, 'sawtooth', 0.16, 36, 460);
+      this.trigNoiseBurst(t, 0.16, 920, 0.26);
+      this.trigNoiseBurst(t + 0.018, 0.14, 2400, 0.22);
+      this.trigNoiseBurst(t + 0.05, 0.12, 4600, 0.18);
+      [
+        [740, 0.01, 0.16],
+        [1120, 0.02, 0.14],
+        [1690, 0.035, 0.12],
+        [2420, 0.05, 0.11],
+        [3180, 0.065, 0.1]
+      ].forEach(([hz, offset, dur]) => {
+        trigVoice(hz, t + offset, dur, 'triangle', 0.095, hz * 0.72);
+      });
+      trigVoice(587.33, t + 0.09, 0.2, 'triangle', 0.12);
+      trigVoice(880.0, t + 0.14, 0.28, 'triangle', 0.14);
+      trigVoice(1174.66, t + 0.19, 0.32, 'sine', 0.11);
+      return;
+    }
+
+    if (kind === 'elemental_combo') {
+      // Big layered harmonic comic detonation (Overload / Solar Burst / Sonic Shatter)
+      trigVoice(180, t, 0.52, 'sine', 0.36, 28);
+      trigVoice(120, t, 0.36, 'sawtooth', 0.18, 34, 720);
+      this.trigNoiseBurst(t, 0.42, 680, 0.28);
+      this.trigNoiseBurst(t + 0.02, 0.32, 2200, 0.2);
+      this.trigNoiseBurst(t + 0.06, 0.22, 4800, 0.14);
+      [0.04, 0.09, 0.145].forEach((offset, idx) => {
+        const ct = t + offset;
+        this.trigNoiseBurst(ct, 0.028, 3900 + idx * 700, 0.14 - idx * 0.025);
+        trigVoice(2150 - idx * 380, ct, 0.048, 'square', 0.055, 640, 4200);
+      });
+      [523.25, 783.99, 987.77, 1318.51].forEach((hz, idx) => {
+        trigVoice(hz, t + 0.045 + idx * 0.018, 0.42, idx % 2 === 0 ? 'triangle' : 'sawtooth', idx === 0 ? 0.11 : 0.08, hz * 1.01, 2900);
+      });
+      return;
+    }
+
+    if (kind === 'prop_kick') {
+      // Punchy bass boot impact + rolling debris rumble
+      trigVoice(195, t, 0.14, 'sine', 0.32, 46);
+      trigVoice(420, t, 0.055, 'triangle', 0.16, 110);
+      this.trigNoiseBurst(t, 0.045, 1100, 0.2);
+      [
+        [0.065, 0.07, 780, 0.12],
+        [0.13, 0.075, 640, 0.095],
+        [0.205, 0.08, 520, 0.075],
+        [0.285, 0.085, 440, 0.055]
+      ].forEach(([offset, dur, cutoff, vol]) => {
+        this.trigNoiseBurst(t + offset, dur, cutoff, vol);
+      });
+      trigVoice(92, t + 0.09, 0.08, 'triangle', 0.08, 48);
+      return;
+    }
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.connect(g);

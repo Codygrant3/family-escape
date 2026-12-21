@@ -150,6 +150,8 @@ import {
   releaseAttackHold,
   triggerSpecial,
   triggerUltimate,
+  triggerDodgeRoll,
+  setMouseAim,
   triggerP2Jump,
   triggerP2JumpRelease,
   triggerP2Attack,
@@ -292,14 +294,17 @@ function updateDynamicInputPrompts() {
         `<span class="legend-item">IN-GAME: <kbd>A</kbd> JUMP</span>` +
         `<span class="legend-item"><kbd>X</kbd> ATK (HOLD: CHARGE)</span>` +
         `<span class="legend-item"><kbd>B</kbd> SPECIAL</span>` +
+        `<span class="legend-item"><kbd>LT</kbd> ROLL</span>` +
         `<span class="legend-item"><kbd>Y</kbd> ULT</span>` +
         `<span class="legend-item"><kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>` +
+        `<span class="legend-item"><kbd>RS</kbd> AIM</span>` +
         `</span>`;
     } else if (activeInputDevice === 'touch') {
       legendEl.innerHTML =
         `<span class="legend-row">` +
         `<span class="legend-item">📱 TOUCH: TAP HERO CARDS TO SELECT</span>` +
         `<span class="legend-item">HOLD <kbd>⚔️</kbd> CHARGED SHOT</span>` +
+        `<span class="legend-item"><kbd>💨</kbd> ROLL</span>` +
         `<span class="legend-item"><kbd>⇄</kbd> SWAP</span>` +
         `<span class="legend-item"><kbd>🔥</kbd> ULTIMATE</span>` +
         `</span>`;
@@ -310,17 +315,21 @@ function updateDynamicInputPrompts() {
         `<span class="legend-item"><kbd>ENTER</kbd> START</span>` +
         `<span class="legend-item"><kbd>A</kbd><kbd>D</kbd> MOVE</span>` +
         `<span class="legend-item"><kbd>${formatKeyCode(kb.jump)}</kbd> JUMP</span>` +
-        `<span class="legend-item"><kbd>${formatKeyCode(kb.attack)}</kbd>/<kbd>LMB</kbd> ATK (HOLD: CHARGE)</span>` +
-        `<span class="legend-item"><kbd>${formatKeyCode(kb.special)}</kbd>/<kbd>RMB</kbd> SPECIAL</span>` +
+        `<span class="legend-item"><kbd>${formatKeyCode(kb.attack)}</kbd>/<kbd>LMB</kbd> ATK (CHG)</span>` +
+        `<span class="legend-item"><kbd>${formatKeyCode(kb.special)}</kbd>/<kbd>RMB</kbd> SPEC</span>` +
+        `<span class="legend-item"><kbd>SHIFT</kbd>/<kbd>C</kbd> ROLL</span>` +
         `<span class="legend-item"><kbd>${formatKeyCode(kb.ultimate)}</kbd>/<kbd>M3</kbd> ULT</span>` +
         `<span class="legend-item"><kbd>${formatKeyCode(kb.swap)}</kbd>/<kbd>TAB</kbd> SWAP</span>` +
+        `<span class="legend-item"><kbd>MOUSE</kbd>/<kbd>RS</kbd> AIM</span>` +
         `</span>` +
         `<span class="legend-row gamepad-legend">` +
         `<span class="legend-item">🎮 XBOX: <kbd>A</kbd> JUMP</span>` +
         `<span class="legend-item"><kbd>X</kbd> ATK (HOLD: CHARGE)</span>` +
         `<span class="legend-item"><kbd>B</kbd> SPECIAL</span>` +
+        `<span class="legend-item"><kbd>LT</kbd> ROLL</span>` +
         `<span class="legend-item"><kbd>Y</kbd> ULT</span>` +
         `<span class="legend-item"><kbd>LB</kbd>/<kbd>RB</kbd> SWAP</span>` +
+        `<span class="legend-item"><kbd>RS</kbd> AIM</span>` +
         `</span>`;
     }
   }
@@ -379,6 +388,21 @@ let lastHudMood = 'normal';
 let lastStyleRankId = '';
 let lastStyleRankIdx = -1;
 let styleRankPopTimer = null;
+let lastPrecisionAimActive = false;
+
+function syncPrecisionAimCursor() {
+  const canvas = document.getElementById('game-canvas');
+  if (!canvas) return;
+  const active =
+    engineState.gameState === 'playing' &&
+    cachedSave.settings?.precisionAim !== false &&
+    !isAnyModalOpen();
+  canvas.classList.toggle('precision-aim-active', active);
+  if (!active && lastPrecisionAimActive) {
+    setMouseAim(0, 0, false);
+  }
+  lastPrecisionAimActive = active;
+}
 
 const STYLE_TIER_CLASSES = STYLE_RANKS.map(r => `tier-${r.id}`);
 
@@ -679,6 +703,31 @@ function updateHUD() {
     }
   }
 
+  // Wave 8 Dynamic Set-Piece Warning Banner
+  const spBannerEl = document.getElementById('hud-setpiece-banner');
+  if (spBannerEl) {
+    const sp = snap?.setPieceBanner;
+    const showSp = Boolean(sp && sp.title && engineState.gameState === 'playing');
+    spBannerEl.classList.toggle('hidden', !showSp);
+    if (showSp) {
+      const kind = String(sp.kind || '');
+      if (spBannerEl.dataset.kind !== kind) spBannerEl.dataset.kind = kind;
+      const nextTitle = String(sp.title);
+      if (spBannerEl.textContent !== nextTitle) spBannerEl.textContent = nextTitle;
+    } else if (spBannerEl.dataset.kind) {
+      delete spBannerEl.dataset.kind;
+    }
+  }
+
+  // Wave 8 Mobile Dodge Button readiness visual
+  const touchDodgeEl = document.getElementById('t-dodge');
+  if (touchDodgeEl) {
+    const dodgeReady = snap?.dodgeReady !== false;
+    touchDodgeEl.style.opacity = dodgeReady ? '' : '0.45';
+    touchDodgeEl.classList.toggle('cooldown', !dodgeReady);
+  }
+
+  syncPrecisionAimCursor();
   renderHudTagStrip();
   const swapCooling = (snap?.swapCooldown || 0) > 0;
   document.getElementById('hud-tag-strip')?.classList.toggle('swap-cooling', swapCooling);
@@ -1991,9 +2040,17 @@ function applySettings(settings, fullSave = null) {
   audio.setMusicMode?.(settings?.musicMode === 'chiptune' ? 'chiptune' : 'ost');
   audio.setVoiceMode?.(settings?.voiceMode === 'blips' ? 'blips' : 'studio');
   setEngineSettings(settings);
+  if (engineState.settings) {
+    engineState.settings.precisionAim = settings?.precisionAim !== false;
+  }
+  const precisionAimEl = document.getElementById('set-precision-aim');
+  if (precisionAimEl) {
+    precisionAimEl.checked = settings?.precisionAim !== false;
+  }
   if (typeof applySavedUpgradesAndSettings === 'function') {
     applySavedUpgradesAndSettings(fullSave || cachedSave);
   }
+  syncPrecisionAimCursor();
 }
 
 function renderDifficultyPills(activeDiff) {
@@ -2077,6 +2134,7 @@ function syncSettingsUI() {
   const sfx = document.getElementById('set-sfx');
   const shake = document.getElementById('set-shake');
   const haptics = document.getElementById('set-haptics');
+  const precisionAim = document.getElementById('set-precision-aim');
   const checkpoint = document.getElementById('set-checkpoint');
   const ghost = document.getElementById('set-ghost');
   const coop = document.getElementById('set-coop');
@@ -2089,6 +2147,7 @@ function syncSettingsUI() {
   if (sfx) sfx.value = Math.round(s.sfxVolume * 100);
   if (shake) shake.checked = Boolean(s.screenShake);
   if (haptics) haptics.checked = Boolean(s.haptics);
+  if (precisionAim) precisionAim.checked = s.precisionAim !== false;
   if (checkpoint) checkpoint.checked = s.checkpointRespawn !== false;
   if (ghost) ghost.checked = s.showGhost !== false;
   if (coop) coop.checked = Boolean(s.coopEnabled);
@@ -2173,6 +2232,7 @@ function openSettings() {
   syncSettingsUI();
   const el = document.getElementById('settings-overlay');
   if (el) el.classList.remove('hidden');
+  syncPrecisionAimCursor();
   settingsFocusIdx = 0;
   if (activeInputDevice === 'xbox') applySettingsFocus();
   audio.sfx('page');
@@ -2183,6 +2243,7 @@ function closeSettings() {
   const el = document.getElementById('settings-overlay');
   if (el) el.classList.add('hidden');
   clearGamepadFocus('#settings-overlay');
+  syncPrecisionAimCursor();
   if (engineState.gameState === 'menu') buildMenuUI();
   else if (engineState.gameState === 'paused') {
     schedulePauseTrackRefresh();
@@ -2241,6 +2302,7 @@ function bindSettingsUI() {
   };
   bindToggle('set-shake', 'screenShake');
   bindToggle('set-haptics', 'haptics');
+  bindToggle('set-precision-aim', 'precisionAim');
   bindToggle('set-checkpoint', 'checkpointRespawn');
   bindToggle('set-ghost', 'showGhost');
   bindToggle('set-coop', 'coopEnabled');
@@ -3684,12 +3746,21 @@ function bindUI() {
   document.getElementById('btn-export-standalone').addEventListener('click', exportStandaloneHtml);
 
   document.getElementById('btn-pause').addEventListener('click', () => {
+    keys.down = false;
     pauseGame();
+    syncPrecisionAimCursor();
     resetPauseFocus();
   });
-  document.getElementById('btn-resume').addEventListener('click', resumeGame);
+  document.getElementById('btn-resume').addEventListener('click', () => {
+    resumeGame();
+    syncPrecisionAimCursor();
+  });
   document.getElementById('btn-restart-lv').addEventListener('click', restartCurrentLevel);
-  document.getElementById('btn-quit-menu').addEventListener('click', returnToMenu);
+  document.getElementById('btn-quit-menu').addEventListener('click', () => {
+    keys.down = false;
+    returnToMenu();
+    syncPrecisionAimCursor();
+  });
 
   document.getElementById('btn-mute').addEventListener('click', e => {
     const m = audio.toggleMute();
@@ -3697,13 +3768,15 @@ function bindUI() {
     if (engineState.gameState === 'paused') updatePauseTrackInfo();
   });
 
-  // Keep Pause "Now Playing" status live whenever #pause-overlay opens
+  // Keep Pause "Now Playing" status live and restore cursor whenever #pause-overlay opens/closes
   const pauseOverlayEl = document.getElementById('pause-overlay');
   if (pauseOverlayEl && typeof MutationObserver !== 'undefined') {
     const pauseObserver = new MutationObserver(() => {
       if (!pauseOverlayEl.classList.contains('hidden')) {
+        keys.down = false;
         schedulePauseTrackRefresh();
       }
+      syncPrecisionAimCursor();
     });
     pauseObserver.observe(pauseOverlayEl, { attributes: true, attributeFilter: ['class'] });
   }
@@ -3946,6 +4019,10 @@ function bindUI() {
     // Player 1 Movement & Custom Keybinds
     if (e.code === 'KeyA' || (!coop && e.code === 'ArrowLeft')) keys.left = true;
     if (e.code === 'KeyD' || (!coop && e.code === 'ArrowRight')) keys.right = true;
+    if (e.code === 'KeyS' || (!coop && e.code === 'ArrowDown')) {
+      if (!coop && e.code === 'ArrowDown') e.preventDefault();
+      keys.down = true;
+    }
     if (e.code === kb.jump || e.code === 'KeyW' || (!coop && e.code === 'ArrowUp')) {
       e.preventDefault();
       keys.up = true;
@@ -3955,8 +4032,12 @@ function bindUI() {
       keys.atk = true;
       if (!e.repeat) startAttackHold();
     }
-    if (e.code === kb.special || (kb.special === 'KeyE' && (e.code === 'KeyK' || e.code === 'KeyX' || e.code === 'ShiftLeft'))) {
+    if (e.code === kb.special || (kb.special === 'KeyE' && (e.code === 'KeyK' || e.code === 'KeyX'))) {
       if (!e.repeat) triggerSpecial();
+    }
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC') {
+      e.preventDefault();
+      if (!e.repeat) triggerDodgeRoll();
     }
     if (e.code === kb.ultimate) {
       e.preventDefault();
@@ -3982,10 +4063,13 @@ function bindUI() {
     }
     if (e.code === 'Escape') {
       if (engineState.gameState === 'playing') {
+        keys.down = false;
         pauseGame();
+        syncPrecisionAimCursor();
         resetPauseFocus();
       } else if (engineState.gameState === 'paused') {
         resumeGame();
+        syncPrecisionAimCursor();
       }
     }
   });
@@ -4006,6 +4090,7 @@ function bindUI() {
 
     if (e.code === 'KeyA' || (!coop && e.code === 'ArrowLeft')) keys.left = false;
     if (e.code === 'KeyD' || (!coop && e.code === 'ArrowRight')) keys.right = false;
+    if (e.code === 'KeyS' || (!coop && e.code === 'ArrowDown')) keys.down = false;
     if (e.code === kb.jump || e.code === 'KeyW' || (!coop && e.code === 'ArrowUp')) {
       keys.up = false;
       releaseJump();
@@ -4031,12 +4116,24 @@ function bindUI() {
   };
 
   if (gameCanvas) {
+    gameCanvas.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
+      const rect = gameCanvas.getBoundingClientRect();
+      setMouseAim(e.clientX - rect.left, e.clientY - rect.top, isMouseGameplayActive());
+      syncPrecisionAimCursor();
+    });
+    gameCanvas.addEventListener('pointerleave', () => {
+      setMouseAim(0, 0, false);
+    });
     gameCanvas.addEventListener('pointerdown', e => {
       if (e.pointerType === 'touch') return;
       if (!isMouseGameplayActive()) return;
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
       e.preventDefault();
       setInputDevice('keyboard');
+      const rect = gameCanvas.getBoundingClientRect();
+      setMouseAim(e.clientX - rect.left, e.clientY - rect.top, true);
+      syncPrecisionAimCursor();
       if (
         document.activeElement &&
         document.activeElement !== document.body &&
@@ -4084,9 +4181,17 @@ function bindUI() {
       releaseMouseAttack();
     }
   });
-  window.addEventListener('blur', releaseMouseAttack);
+  window.addEventListener('blur', () => {
+    keys.down = false;
+    setMouseAim(0, 0, false);
+    releaseMouseAttack();
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) releaseMouseAttack();
+    if (document.hidden) {
+      keys.down = false;
+      setMouseAim(0, 0, false);
+      releaseMouseAttack();
+    }
   });
 
   // Mobile Touch Controls
@@ -4172,6 +4277,17 @@ function bindUI() {
   bindTouch('t-spec', () => triggerSpecial());
   bindTouch('t-swap', () => swapHero(1));
   bindTouch('t-ult', () => triggerUltimate());
+
+  const dodgeTouchEl = document.getElementById('t-dodge');
+  if (dodgeTouchEl) {
+    dodgeTouchEl.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (e.pointerType === 'touch') setInputDevice('touch');
+      dodgeTouchEl.classList.add('active');
+      triggerDodgeRoll();
+      setTimeout(() => dodgeTouchEl.classList.remove('active'), 160);
+    });
+  }
 
   document.getElementById('t-swap')?.addEventListener('click', () => swapHero(1));
   document.getElementById('t-ult')?.addEventListener('click', () => triggerUltimate());
@@ -4777,6 +4893,7 @@ initGamepad({
   onAttackRelease: releaseAttackHold,
   onSpecial: triggerSpecial,
   onUltimate: triggerUltimate,
+  onDodgeRoll: () => triggerDodgeRoll(),
   onSwap: dir => swapHero(dir),
   onP2Jump: triggerP2Jump,
   onP2JumpRelease: triggerP2JumpRelease,
@@ -4784,14 +4901,23 @@ initGamepad({
   onP2Special: triggerP2Special,
   onP2Ultimate: triggerUltimate,
   onPause: () => {
+    keys.down = false;
     pauseGame();
+    syncPrecisionAimCursor();
     resetPauseFocus();
   },
   onPauseStep: stepPauseFocus,
   onPauseSelect: activatePauseFocus,
-  onResume: resumeGame,
+  onResume: () => {
+    resumeGame();
+    syncPrecisionAimCursor();
+  },
   onRestart: restartCurrentLevel,
-  onQuitMenu: returnToMenu
+  onQuitMenu: () => {
+    keys.down = false;
+    returnToMenu();
+    syncPrecisionAimCursor();
+  }
 });
 
 initEngine({
@@ -4802,6 +4928,9 @@ initEngine({
   },
   onReturnToMenu: () => {
     menuThemeStartedThisVisit = false;
+    keys.down = false;
+    setMouseAim(0, 0, false);
+    syncPrecisionAimCursor();
     updateStyleRankHUD(null);
     buildMenuUI();
   },

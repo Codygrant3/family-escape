@@ -5906,11 +5906,11 @@ body[data-input="touch"] .ult-key-hint {
   background: linear-gradient(135deg, #be185d, #6d28d9);
 }
 
-/* Keep Main Menu topbar crisp on a single row at desktop 1280×720 with Jukebox added */
+/* Keep Main Menu topbar crisp on a single row at desktop 1280×720 with Daily & Jukebox added */
 @media (max-width: 1360px) {
   .menu-topbar {
     flex-wrap: nowrap;
-    gap: 6px;
+    gap: 5px;
   }
 
   .menu-topbar-left {
@@ -5919,8 +5919,11 @@ body[data-input="touch"] .ult-key-hint {
   }
 
   .menu-topbar-actions {
+    flex: 1 1 auto;
+    min-width: 0;
     flex-wrap: nowrap;
-    gap: 4px !important;
+    justify-content: safe flex-end;
+    gap: 3px !important;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -5929,9 +5932,15 @@ body[data-input="touch"] .ult-key-hint {
     display: none;
   }
 
+  .menu-topbar .brand-pill {
+    padding: 4px 8px;
+    font-size: 11.5px;
+    letter-spacing: 0.9px;
+  }
+
   .menu-topbar .menu-util-btn {
-    padding: 4px 7.5px;
-    font-size: 11px;
+    padding: 4px 6px;
+    font-size: 10px;
   }
 }
 
@@ -7892,5 +7901,109 @@ body[data-input="touch"] .ult-key-hint {
 
   .endless-perk-hint {
     display: none;
+  }
+}
+
+/* =========================================================================
+   WAVE 8: PRECISION FREE-AIM CURSOR, SET-PIECE BANNER & TOUCH DODGE BUTTON
+   ========================================================================= */
+#game-canvas.precision-aim-active {
+  cursor: none;
+}
+
+@keyframes setPiecePulse {
+  0%, 100% {
+    transform: translateX(-50%) scale(1);
+    filter: brightness(1);
+  }
+  50% {
+    transform: translateX(-50%) scale(1.03);
+    filter: brightness(1.1);
+  }
+}
+
+.hud-setpiece-banner {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 23;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  border: 3px solid #090d16;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 4px 4px 0 #090d16, 0 0 18px rgba(248, 250, 252, 0.25);
+  animation: setPiecePulse 1.15s ease-in-out infinite;
+}
+
+#hud-objective:not(.hidden) + .hud-setpiece-banner {
+  top: 96px;
+}
+
+.hud-setpiece-banner[data-kind="collapsing_bridge"] {
+  background: linear-gradient(90deg, rgba(120, 53, 15, 0.95), rgba(153, 27, 27, 0.95));
+  border-color: #090d16;
+  color: #fef08a;
+  box-shadow: 4px 4px 0 #090d16, 0 0 20px rgba(245, 158, 11, 0.55);
+}
+
+.hud-setpiece-banner[data-kind="blackout_zone"] {
+  background: linear-gradient(90deg, rgba(2, 6, 23, 0.96), rgba(14, 116, 144, 0.92));
+  border-color: #22d3ee;
+  color: #67e8f9;
+  box-shadow: 4px 4px 0 #090d16, 0 0 22px rgba(34, 211, 238, 0.5);
+}
+
+.hud-setpiece-banner[data-kind="low_grav_pocket"] {
+  background: linear-gradient(90deg, rgba(46, 16, 101, 0.95), rgba(107, 33, 168, 0.92));
+  border-color: #c084fc;
+  color: #f3e8ff;
+  box-shadow: 4px 4px 0 #090d16, 0 0 22px rgba(192, 132, 252, 0.52);
+}
+
+.touch-dodge {
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 20px;
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+  cursor: pointer;
+  transition: opacity 0.16s ease, transform 0.1s ease, background 0.14s ease;
+}
+
+.touch-dodge.cooldown {
+  filter: saturate(0.45);
+}
+
+@media (max-height: 460px) {
+  .hud-setpiece-banner {
+    top: 46px;
+    padding: 3px 12px;
+    font-size: 10.5px;
+    border-width: 2px;
+  }
+
+  #hud-objective:not(.hidden) + .hud-setpiece-banner {
+    top: 74px;
+  }
+
+  .touch-dodge {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
   }
 }
