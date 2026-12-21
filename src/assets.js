@@ -26,6 +26,14 @@ const DEFAULT_ASSET_MANIFEST = {
     brigitte: 'assets/cards/brigitte.jpg',
     charlie: 'assets/cards/charlie.jpg'
   },
+  heroAnims: {
+    cody: 'assets/heroes/cody_anim.png',
+    megan: 'assets/heroes/megan_anim.png',
+    shep: 'assets/heroes/shep_anim.png',
+    scooby: 'assets/heroes/scooby_anim.png',
+    brigitte: 'assets/heroes/brigitte_anim.png',
+    charlie: 'assets/heroes/charlie_anim.png'
+  },
   comics: [
     'assets/comics/issue_1_first_contact.jpg',
     'assets/comics/issue_2_the_sky_breaks.jpg',
@@ -402,6 +410,22 @@ function buildSlotsFromManifest(manifest) {
         label: `${h.name} HD Comic Card`,
         path: cardPath,
         type: 'hero_card',
+        heroId: h.id,
+        boot: true
+      });
+    }
+  });
+
+  const heroAnimsMap = manifest.heroAnims || DEFAULT_ASSET_MANIFEST.heroAnims || {};
+  HEROES.forEach(h => {
+    const animPath = heroAnimsMap[h.id];
+    if (animPath) {
+      slots.push({
+        key: `hero_anim_${h.id}`,
+        tab: 'Heroes',
+        label: `${h.name} 8-Frame Run/Jump Sheet (4×2)`,
+        path: animPath,
+        type: 'hero_anim_strip',
         heroId: h.id,
         boot: true
       });
@@ -1304,19 +1328,124 @@ function processHeroMasterGrid(img) {
     const run2 = frames[2] || run1;
     const action = frames[3] || run2;
     if (idle) {
-      heroAnimations[heroId] = {
-        idle,
-        run: [run1, run2],
-        jump: run2,
-        land: idle,
-        attack: action,
-        special: action
-      };
+      const existing = heroAnimations[heroId];
+      if (existing && existing.hasHighResStrip) {
+        // Preserve high-res 6-frame run + jump/fall strip; fill idle/attack/special from master sheet
+        heroAnimations[heroId] = {
+          ...existing,
+          idle,
+          land: existing.land || idle,
+          attack: action,
+          special: action
+        };
+      } else {
+        heroAnimations[heroId] = {
+          idle,
+          run: [run1, run2],
+          jump: run2,
+          fall: run1,
+          land: idle,
+          attack: action,
+          special: action
+        };
+      }
       heroSprites[heroId] = { ...(heroSprites[heroId] || {}), sprite: idle };
     }
   });
 
   return { cleanCanvas: c, slices: allSlices };
+}
+
+function processHeroAnimStrip(heroId, img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, w, h).data;
+
+  const cols = 4;
+  const rows = 2;
+  const cellW = Math.floor(w / cols);
+  const cellH = Math.floor(h / rows);
+
+  // Measure shared vertical content bounds across all 8 cells so idle/run/jump heights match 1:1
+  // while preserving authentic per-frame squash/rise head motion & locked foot baseline!
+  let sharedMinY = cellH;
+  let sharedMaxY = 0;
+  let sharedMinX = cellW;
+  let sharedMaxX = 0;
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x0 = col * cellW;
+      const y0 = row * cellH;
+      for (let ly = 0; ly < cellH; ly++) {
+        for (let lx = 0; lx < cellW; lx++) {
+          if (data[((y0 + ly) * w + (x0 + lx)) * 4 + 3] > 28) {
+            if (ly < sharedMinY) sharedMinY = ly;
+            if (ly > sharedMaxY) sharedMaxY = ly;
+            if (lx < sharedMinX) sharedMinX = lx;
+            if (lx > sharedMaxX) sharedMaxX = lx;
+          }
+        }
+      }
+    }
+  }
+
+  // Keep symmetric horizontal crop centered on cellW/2 so torso center stays rock-steady
+  const halfSpanX = Math.max(
+    Math.ceil(cellW * 0.5 - sharedMinX),
+    Math.ceil(sharedMaxX - cellW * 0.5),
+    32
+  );
+  const cropX = Math.max(0, Math.floor(cellW * 0.5 - halfSpanX));
+  const cropW = Math.min(cellW - cropX, halfSpanX * 2);
+  const cropY = sharedMaxY > sharedMinY + 8 ? sharedMinY : 0;
+  const cropH = sharedMaxY > sharedMinY + 8 ? sharedMaxY - sharedMinY + 1 : cellH;
+
+  const frames = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const fc = document.createElement('canvas');
+      fc.width = cropW;
+      fc.height = cropH;
+      fc.getContext('2d').drawImage(
+        c,
+        col * cellW + cropX,
+        row * cellH + cropY,
+        cropW,
+        cropH,
+        0,
+        0,
+        cropW,
+        cropH
+      );
+      frames.push(fc);
+    }
+  }
+
+  const runFrames = frames.slice(0, 6).filter(Boolean);
+  const jumpFrame = frames[6] || runFrames[2] || frames[0];
+  const fallFrame = frames[7] || jumpFrame;
+  const prev = heroAnimations[heroId] || {};
+
+  heroAnimations[heroId] = {
+    idle: prev.idle || runFrames[0] || jumpFrame,
+    run: runFrames,
+    jump: jumpFrame,
+    fall: fallFrame,
+    land: runFrames[1] || prev.land || prev.idle || runFrames[0],
+    attack: prev.attack || runFrames[2] || jumpFrame,
+    special: prev.special || prev.attack || jumpFrame,
+    hasHighResStrip: true
+  };
+  if (!heroSprites[heroId]?.sprite) {
+    heroSprites[heroId] = { ...(heroSprites[heroId] || {}), sprite: heroAnimations[heroId].idle };
+  }
+  return { cleanCanvas: c, slices: frames };
 }
 
 function processEnemyAnimGrid(img) {
@@ -1706,6 +1835,9 @@ export function getHeroAnimFrame(heroId, state) {
   const anim = heroAnimations[heroId];
   if (!anim) return null;
 
+  if (state.gliding && heroId === 'megan' && anim.fall) {
+    return anim.fall;
+  }
   if (state.specTimer > 0 || state.gliding) {
     return anim.special || anim.attack || anim.jump || anim.idle;
   }
@@ -1713,12 +1845,22 @@ export function getHeroAnimFrame(heroId, state) {
     return anim.attack || anim.special || anim.idle;
   }
   if (!state.grounded) {
+    if ((state.downSlamActive || (state.vy || 0) > 105) && anim.fall) {
+      return anim.fall;
+    }
     return anim.jump || anim.idle;
   }
-  if (state.landSquash > 0.35 && anim.land) {
+  if ((state.skidTimer || 0) > 0 && anim.fall) {
+    return anim.fall;
+  }
+  if (state.landSquash > 0.42 && anim.land) {
     return anim.land;
   }
-  if (Math.abs(state.vx || 0) > 28 && anim.run && anim.run.length > 0) {
+  if (Math.abs(state.vx || 0) > 20 && anim.run && anim.run.length > 0) {
+    if (anim.hasHighResStrip && anim.run.length >= 6) {
+      const idx = Math.floor(Math.abs(state.walkPhase || 0)) % anim.run.length;
+      return anim.run[idx];
+    }
     if (anim.run.length > 1) {
       const idx = Math.floor(Math.abs(state.walkPhase || 0) * 1.15) % anim.run.length;
       return anim.run[idx];
@@ -1731,6 +1873,10 @@ export function getHeroAnimFrame(heroId, state) {
     return anim.run[0];
   }
   return anim.idle;
+}
+
+export function hasHighResHeroAnim(heroId) {
+  return Boolean(heroAnimations[heroId]?.hasHighResStrip);
 }
 
 export function getGroundEnemyAnimFrame(saga, spriteIdx = 0, state = {}) {
@@ -1922,6 +2068,9 @@ export function registerAsset(key, img, dataUrl = null, isManualOverride = false
   } else if (slot && slot.type === 'hero_card') {
     const slices = processHeroCardHd(slot.heroId, img, dataUrl || slot.path);
     assets[key] = { img, slices, grid: [], dataUrl };
+  } else if (slot && slot.type === 'hero_anim_strip') {
+    const { cleanCanvas, slices } = processHeroAnimStrip(slot.heroId, img);
+    assets[key] = { img: cleanCanvas, slices, grid: [], dataUrl };
   } else if (slot && slot.type === 'hero_select') {
     const slices = processHeroSelectSheet(img);
     assets[key] = { img, slices, grid: [], dataUrl };

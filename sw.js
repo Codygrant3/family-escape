@@ -3,13 +3,19 @@
    Network-first for code/HTML so updates land immediately; cache-first for
    heavy sprite/backdrop assets so mobile launch is near-instant & offline-ready.
    ========================================================================= */
-const CACHE_NAME = 'family-escape-pwa-v22';
+const CACHE_NAME = 'family-escape-pwa-v23';
 const CORE_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icon-512.svg',
   './assets/asset-manifest.json',
+  './assets/heroes/cody_anim.png',
+  './assets/heroes/megan_anim.png',
+  './assets/heroes/shep_anim.png',
+  './assets/heroes/scooby_anim.png',
+  './assets/heroes/brigitte_anim.png',
+  './assets/heroes/charlie_anim.png',
   './assets/enemies_anim.png',
   './assets/flyers_anim.png',
   './assets/bosses_anim.png',

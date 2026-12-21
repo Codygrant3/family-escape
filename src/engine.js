@@ -59,7 +59,7 @@ import {
 } from './levels.js';
 import { audio } from './audio.js';
 import { gamepadState, rumbleGamepad } from './gamepad.js';
-import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, getGroundEnemyAnimFrame, getFlyingEnemyAnimFrame, getBossAnimFrame, getHeroPortrait, preloadSagaAssets } from './assets.js';
+import { assets, SPRITE_MAP, getMappedSprite, getHeroAnimFrame, hasHighResHeroAnim, getGroundEnemyAnimFrame, getFlyingEnemyAnimFrame, getBossAnimFrame, getHeroPortrait, preloadSagaAssets } from './assets.js';
 import { drawAnimatedHero } from './heroes.js';
 import {
   comicState,
@@ -391,6 +391,11 @@ function createPlayerState(overrides = {}) {
     jumps: 0,
     walkPhase: 0,
     landSquash: 0,
+    jumpStretch: 0,
+    skidTimer: 0,
+    animTilt: 0,
+    lastStrideFrame: -1,
+    runStreakCd: 0,
     gliding: false,
     atkTimer: 0,
     specTimer: 0,
@@ -3895,9 +3900,13 @@ function tryConsumeJumpFor(p, heroId) {
   }
   p.jumpBuffer = 0;
   p.jumpCutReady = true;
+  p.jumpStretch = 1.0;
+  p.landSquash = 0;
+  p.skidTimer = 0;
   audio.sfx('jump');
   if (canGroundJump) {
-    emitDustPuffs(p.x, p.y, 4);
+    emitDustPuffs(p.x - 10, p.y, 3, -1);
+    emitDustPuffs(p.x + 10, p.y, 3, 1);
   } else if (hasTripleAir && hero.id === 'megan') {
     spawnRing(p.x, p.y - 10, 56, '#f472b6', 0.28);
   }
@@ -3915,6 +3924,7 @@ export function triggerJump() {
     player.vy = -440;
     player.grounded = false;
     player.jumps = 1;
+    player.jumpStretch = 0.9;
     audio.sfx('jump');
     spawnParticles(player.x, player.y - 36, '#facc15', 10);
     return;
@@ -3929,6 +3939,8 @@ export function triggerJump() {
     player.wallJumpCd = 0.22;
     player.jumps = 1;
     player.jumpCutReady = true;
+    player.jumpStretch = 1.0;
+    player.landSquash = 0;
     audio.sfx('jump');
     emitDustPuffs(player.x, player.y - 24, 6, kickDir);
     spawnPopup(player.x, player.y - 84, 'WALL KICK!', '#38bdf8', 1.1);
@@ -5720,19 +5732,34 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
     p.vx = p.knockVx;
     p.knockVx *= 0.86;
   } else if (inp.left) {
-    if (p.grounded && prevVx > 150) {
-      emitDustPuffs(p.x, p.y, 3, 1);
+    const reversing = p.grounded && prevVx > 155;
+    if (reversing) {
+      if ((p.skidTimer || 0) <= 0.04) {
+        emitDustPuffs(p.x + 8, p.y, 4, 1);
+      }
+      p.skidTimer = 0.14;
     }
-    p.vx = -spd;
+    const accel = (p.grounded ? (reversing ? 4800 : 3000) : 2150) * dt;
+    p.vx = Math.max(-spd, p.vx - accel);
     p.facing = -1;
   } else if (inp.right) {
-    if (p.grounded && prevVx < -150) {
-      emitDustPuffs(p.x, p.y, 3, -1);
+    const reversing = p.grounded && prevVx < -155;
+    if (reversing) {
+      if ((p.skidTimer || 0) <= 0.04) {
+        emitDustPuffs(p.x - 8, p.y, 4, -1);
+      }
+      p.skidTimer = 0.14;
     }
-    p.vx = spd;
+    const accel = (p.grounded ? (reversing ? 4800 : 3000) : 2150) * dt;
+    p.vx = Math.min(spd, p.vx + accel);
     p.facing = 1;
   } else {
-    p.vx *= 0.78;
+    const decel = (p.grounded ? 2700 : 680) * dt;
+    if (Math.abs(p.vx) <= decel) {
+      p.vx = 0;
+    } else {
+      p.vx -= Math.sign(p.vx) * decel;
+    }
   }
 
   // #9 Escape SUV Tire Skid Streaks on braking or reversing
@@ -5850,9 +5877,11 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
       p.x + 18 > pl.x &&
       p.x - 18 < pl.x + pl.w
     ) {
-      if (!wasGrounded && p.vy > 220) {
-        p.landSquash = 1.0;
-        emitDustPuffs(p.x, pl.y, 5);
+      if (!wasGrounded && p.vy > 180) {
+        p.landSquash = Math.min(1.25, Math.max(0.42, p.vy / 500));
+        p.jumpStretch = 0;
+        emitDustPuffs(p.x - 10, pl.y, 3, -1);
+        emitDustPuffs(p.x + 10, pl.y, 3, 1);
       }
       p.y = pl.y;
       p.vy = 0;
@@ -5922,12 +5951,72 @@ function stepPlayerPhysics(p, heroId, inp, cfg, groundY, viewH, dt, bossLocked) 
   }
   if (p.jumpBuffer > 0) p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
 
-  if (p.grounded && Math.abs(p.vx) > 25) {
-    p.walkPhase += Math.abs(p.vx) * dt * 0.058;
+  const hiResAnim = hasHighResHeroAnim(heroId);
+  const absVx = Math.abs(p.vx);
+  if (p.grounded && absVx > 20) {
+    // Stride-locked 6-frame cadence: ~12.4 fps at full sprint, slowing naturally during accel/decel
+    const strideRate = hiResAnim ? 0.0365 : 0.058;
+    p.walkPhase += absVx * dt * strideRate;
+    if (hiResAnim && !p.vehicle && absVx > 90) {
+      const strideFrame = Math.floor(p.walkPhase) % 6;
+      if (strideFrame !== p.lastStrideFrame) {
+        p.lastStrideFrame = strideFrame;
+        if (strideFrame === 0 || strideFrame === 3) {
+          const isDogHero = heroId === 'scooby' || heroId === 'brigitte' || heroId === 'charlie';
+          const heelX = p.x - (p.facing || 1) * (isDogHero ? 14 : 9);
+          const sagaNum = cfg.saga || 1;
+          if (sagaNum === 3) {
+            emitDustPuffs(heelX, p.y, 1, -(p.facing || 1));
+            if (absVx > spd * 0.72) spawnParticles(heelX, p.y - 2, '#38bdf8', 2);
+          } else if (sagaNum === 4) {
+            emitDustPuffs(heelX, p.y, 1, -(p.facing || 1));
+            if (absVx > spd * 0.72) spawnParticles(heelX, p.y - 3, '#c084fc', 2);
+          } else {
+            emitDustPuffs(heelX, p.y, isDogHero && absVx > 220 ? 2 : 1, -(p.facing || 1));
+          }
+        }
+      }
+    }
+  } else if (p.grounded) {
+    p.lastStrideFrame = -1;
   }
   if (p.landSquash > 0) {
-    p.landSquash = Math.max(0, p.landSquash - dt * 5.5);
+    p.landSquash = Math.max(0, p.landSquash - dt * 5.8);
   }
+  if ((p.jumpStretch || 0) > 0) {
+    p.jumpStretch = Math.max(0, p.jumpStretch - dt * 6.5);
+  }
+  if ((p.skidTimer || 0) > 0) {
+    p.skidTimer = Math.max(0, p.skidTimer - dt);
+  }
+  if ((p.runStreakCd || 0) > 0) {
+    p.runStreakCd = Math.max(0, p.runStreakCd - dt);
+  }
+  // Expressive velocity-driven body tilt (forward sprint lean, skid brake lean, jump/fall pitch, zipline slope)
+  let targetTilt = 0;
+  if (p.ziplineRef) {
+    const z = p.ziplineRef;
+    targetTilt = Math.max(-0.28, Math.min(0.28, Math.atan2(z.y2 - z.y1, Math.max(1, z.x2 - z.x1)) * 0.72));
+  } else if (p.downSlamActive) {
+    targetTilt = 0.2;
+  } else if (!p.grounded && p.wallSlideDir) {
+    targetTilt = -0.15;
+  } else if ((p.mantleTimer || 0) > 0) {
+    targetTilt = 0.16;
+  } else if ((p.skidTimer || 0) > 0 && p.grounded) {
+    targetTilt = -0.14;
+  } else if (p.grounded && absVx > 24 && !p.vehicle) {
+    targetTilt = Math.min(1, absVx / Math.max(1, spd)) * 0.088;
+  } else if (!p.grounded && !p.vehicle) {
+    if (p.gliding) {
+      targetTilt = 0.06;
+    } else if (p.vy < -80) {
+      targetTilt = -Math.min(0.08, Math.abs(p.vy) / 5600);
+    } else if (p.vy > 120) {
+      targetTilt = Math.min(0.1, p.vy / 4800);
+    }
+  }
+  p.animTilt = (p.animTilt || 0) + (targetTilt - (p.animTilt || 0)) * Math.min(1, dt * 16);
 
   // Pit fall check (with #8 True Checkpoint Flag Respawn & #2 Co-Op tether rescue)
   if (p.y > viewH + 80) {
@@ -10509,6 +10598,9 @@ function drawHeroEntity(ctx, p, heroId, groundY, elapsed, badgeText) {
     grounded: p.grounded,
     walkPhase: p.walkPhase,
     landSquash: p.landSquash,
+    jumpStretch: p.jumpStretch || 0,
+    skidTimer: p.skidTimer || 0,
+    downSlamActive: Boolean(p.downSlamActive),
     atkTimer: p.atkTimer,
     specTimer: p.specTimer,
     odActive: p === player && player.odActive,
@@ -10589,10 +10681,42 @@ function drawHeroEntity(ctx, p, heroId, groundY, elapsed, badgeText) {
     const sh = sheetFrame.naturalHeight || sheetFrame.height;
     const aspect = sw / Math.max(1, sh);
     const drawW = targetH * aspect;
-    const runBob = p.grounded && Math.abs(p.vx) > 28 ? -Math.abs(Math.sin(p.walkPhase)) * 4.5 : 0;
-    const squashX = p.landSquash > 0 ? 1 + p.landSquash * 0.1 : 1;
-    const squashY = p.landSquash > 0 ? 1 - p.landSquash * 0.08 : 1;
+    const hiResAnim = hasHighResHeroAnim(heroId);
+    const absVx = Math.abs(p.vx);
+    // High-res 6-frame run strips already contain anatomical vertical stride bounce, so keep procedural bob subtle!
+    const runBob = p.grounded && absVx > 20
+      ? -Math.abs(Math.sin(hiResAnim ? (p.walkPhase * Math.PI) / 3 : p.walkPhase)) * (hiResAnim ? 2.2 : 4.5)
+      : 0;
+    const landSq = Math.max(0, p.landSquash || 0);
+    const jumpStr = Math.max(0, p.jumpStretch || 0);
+    const idleBreath = p.grounded && absVx <= 20 && landSq <= 0.04 && !p.downed ? Math.sin(elapsed * 3.4) : 0;
+    const squashX = 1 + landSq * 0.14 - jumpStr * 0.12 - idleBreath * 0.012;
+    const squashY = 1 - landSq * 0.12 + jumpStr * 0.15 + idleBreath * 0.018;
 
+    // Subtle hand-inked comic sprint motion streaks at full speed
+    if (p.grounded && absVx > 250 && !veh && !p.downed && !(p.dodgeTimer > 0)) {
+      const heroDef = getHeroById(heroId);
+      ctx.save();
+      ctx.strokeStyle = heroDef?.color || '#38bdf8';
+      ctx.globalAlpha = Math.min(0.45, ((absVx - 230) / 170) * 0.42);
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      const streakShift = (elapsed * 340) % 28;
+      for (let si = 0; si < 3; si++) {
+        const sy = -targetH * (0.24 + si * 0.22);
+        const sx0 = -drawW * 0.28 - si * 6 - streakShift * 0.4;
+        const len = 16 + (si % 2) * 10;
+        ctx.beginPath();
+        ctx.moveTo(sx0, sy);
+        ctx.lineTo(sx0 - len, sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if ((p.animTilt || 0) !== 0 && !(p.dodgeTimer > 0)) {
+      ctx.rotate(p.animTilt);
+    }
     ctx.scale(squashX, squashY);
 
     // Back-layer skin accessories (cape, wings, aura) rendered behind hero

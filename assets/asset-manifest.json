@@ -20,6 +20,14 @@
     "brigitte": "assets/cards/brigitte.jpg",
     "charlie": "assets/cards/charlie.jpg"
   },
+  "heroAnims": {
+    "cody": "assets/heroes/cody_anim.png",
+    "megan": "assets/heroes/megan_anim.png",
+    "shep": "assets/heroes/shep_anim.png",
+    "scooby": "assets/heroes/scooby_anim.png",
+    "brigitte": "assets/heroes/brigitte_anim.png",
+    "charlie": "assets/heroes/charlie_anim.png"
+  },
   "comics": [
     "assets/comics/issue_1_first_contact.jpg",
     "assets/comics/issue_2_the_sky_breaks.jpg",
