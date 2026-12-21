@@ -10750,19 +10750,7 @@ function drawHeroEntity(ctx, p, heroId, groundY, elapsed, badgeText) {
   }
   ctx.restore();
 
-  // Wave 7 Mastery Lv 10: Golden Maple Legend Aura + Active Barrier Shield Ring!
-  const heroM = getSafeHeroMastery(heroId);
-  if (heroM?.level >= 10 && !p.downed) {
-    ctx.save();
-    ctx.strokeStyle = `rgba(250, 204, 21, ${0.48 + Math.sin(elapsed * 6) * 0.2})`;
-    ctx.lineWidth = 3.5;
-    ctx.shadowColor = '#facc15';
-    ctx.shadowBlur = 14;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y - 42, 34 + Math.sin(elapsed * 5) * 3, 46, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
+  // Active Barrier Shield Ring!
   if ((p.barrierHits || 0) > 0 && !p.downed) {
     ctx.save();
     ctx.strokeStyle = '#38bdf8';
