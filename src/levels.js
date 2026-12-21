@@ -2249,7 +2249,7 @@ export const DEFAULT_SETTINGS = {
   coopEnabled: false,
   p2HeroId: 'shep',
   checkpointRespawn: true,
-  showGhost: true,
+  showGhost: false,
   exBossMode: false,
   precisionAim: false,
   precisionAimV2: true,

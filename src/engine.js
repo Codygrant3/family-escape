@@ -10129,16 +10129,6 @@ export function renderGame() {
     ctx.restore();
   }
 
-  // 6c. #9 Speedrun PB Holographic Ghost (rendered behind active heroes)
-  if (
-    engineState.mode === 'campaign' &&
-    !br &&
-    engineState.settings.showGhost !== false &&
-    engineState.ghostData?.samples?.length > 0
-  ) {
-    drawSpeedrunGhost(ctx, engineState.ghostData, elapsed);
-  }
-
   // 6d. #5 Tag-Team Assist Strike Outgoing Hero Phantom
   if (engineState.assistStrike && engineState.assistStrike.timer > 0) {
     drawAssistStrike(ctx, engineState.assistStrike, elapsed);
