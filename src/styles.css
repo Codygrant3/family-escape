@@ -1768,6 +1768,18 @@ input[type="file"] {
   font-size: 10.5px;
   font-weight: 900;
   letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.gamepad-topbar-pill {
+  padding: 3px 8px;
+  font-size: 10px;
+}
+
+/* Hide touch controls cleanly on mobile when actively playing with a Bluetooth Switch/Xbox controller */
+body[data-input="xbox"] #touch-controls {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* Compact Mobile Landscape HUD & Touch Controls (iPhone / Android Safari & Chrome) */

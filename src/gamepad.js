@@ -35,6 +35,7 @@ export const gamepadState = {
   name: '',
   index: -1,
   isXbox: false,
+  isNintendo: false,
   aimX: 0,
   aimY: 0,
   aimActive: false,
@@ -67,6 +68,7 @@ const prevButtons = new Array(18).fill(false);
 const prevP2Buttons = new Array(18).fill(false);
 const padHeld = { left: false, right: false, up: false, down: false, atk: false };
 let rsNeutralSeen = false;
+let preferredP1Index = -1;
 const repeatX = { prev: 0, timer: 0 };
 const repeatY = { prev: 0, timer: 0 };
 let lastPollTs = 0;
@@ -92,9 +94,17 @@ function pollAxisStep(dir, dt, tracker) {
   return step;
 }
 
+function getRawGamepads() {
+  if (typeof navigator === 'undefined') return null;
+  try {
+    if (typeof navigator.getGamepads === 'function') return navigator.getGamepads();
+    if (typeof navigator.webkitGetGamepads === 'function') return navigator.webkitGetGamepads();
+  } catch (_) {}
+  return null;
+}
+
 function getConnectedGamepads() {
-  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
-  const pads = navigator.getGamepads();
+  const pads = getRawGamepads();
   if (!pads) return [];
   const list = [];
   for (let i = 0; i < pads.length; i++) {
@@ -108,29 +118,117 @@ function isXboxId(id = '') {
   return /xbox|xinput|microsoft|045e/i.test(id);
 }
 
-function getActiveGamepad() {
+function isNintendoId(id = '') {
+  return /nintendo|switch|joy-?con|pro controller|057e|snes|nes controller/i.test(id);
+}
+
+function isJoyConLeft(id = '') {
+  return /joy-?con/i.test(id) && /\(l\)|\bleft\b|\bl\b/i.test(id) && !/\(l\/r\)|l\+r|combined/i.test(id);
+}
+
+function isJoyConRight(id = '') {
+  return /joy-?con/i.test(id) && /\(r\)|\bright\b|\br\b/i.test(id) && !/\(l\/r\)|l\+r|combined/i.test(id);
+}
+
+function hasAnyPadActivity(pad) {
+  if (!pad) return false;
+  const btns = pad.buttons || [];
+  for (let i = 0; i < btns.length; i++) {
+    const b = btns[i];
+    if (b && (b.pressed || (b.value || 0) > 0.5)) return true;
+  }
+  const ax = pad.axes || [];
+  if (Math.abs(ax[0] || 0) > DEADZONE || Math.abs(ax[1] || 0) > DEADZONE) return true;
+  return false;
+}
+
+function mergeSplitJoyCons(leftPad, rightPad) {
+  const len = Math.max(18, leftPad.buttons?.length || 0, rightPad.buttons?.length || 0);
+  const buttons = new Array(len);
+  for (let i = 0; i < len; i++) {
+    const bl = leftPad.buttons?.[i];
+    const br = rightPad.buttons?.[i];
+    const pressed = Boolean(bl?.pressed || br?.pressed);
+    const value = Math.max(Number(bl?.value) || 0, Number(br?.value) || 0);
+    buttons[i] = { pressed, value };
+  }
+  const lax0 = leftPad.axes?.[0] || 0;
+  const lax1 = leftPad.axes?.[1] || 0;
+  const rax0 = rightPad.axes?.[0] || 0;
+  const rax1 = rightPad.axes?.[1] || 0;
+  return {
+    id: 'Nintendo Joy-Con (L+R)',
+    index: leftPad.index,
+    connected: true,
+    mapping: 'standard',
+    buttons,
+    axes: [lax0, lax1, rax0, rax1],
+    vibrationActuator: rightPad.vibrationActuator || leftPad.vibrationActuator || null,
+    _mergedIndices: [leftPad.index, rightPad.index]
+  };
+}
+
+function getActiveGamepad(allowAutoPromote = true) {
   const connected = getConnectedGamepads();
-  if (connected.length === 0) return null;
-  const xbox = connected.find(p => isXboxId(p.id));
-  return xbox || connected[0];
+  if (connected.length === 0) {
+    preferredP1Index = -1;
+    return null;
+  }
+
+  // On iOS Safari, paired Joy-Con (L) + Joy-Con (R) can appear as 2 separate pads unless fused
+  const jcL = connected.find(p => isJoyConLeft(p.id || ''));
+  const jcR = connected.find(p => isJoyConRight(p.id || ''));
+  if (jcL && jcR) {
+    return mergeSplitJoyCons(jcL, jcR);
+  }
+
+  // Auto-promote whichever connected pad is actually receiving input (prevents ghost HID at pads[0] from blocking!)
+  if (allowAutoPromote && connected.length > 1) {
+    const active = connected.find(p => hasAnyPadActivity(p));
+    if (active) {
+      preferredP1Index = active.index;
+      return active;
+    }
+  }
+
+  if (preferredP1Index >= 0) {
+    const pref = connected.find(p => p.index === preferredP1Index);
+    if (pref) return pref;
+  }
+
+  const known = connected.find(p => isXboxId(p.id) || isNintendoId(p.id));
+  return known || connected[0];
 }
 
 function getSecondGamepad(p1Pad) {
-  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
-  const pads = navigator.getGamepads();
-  if (!pads) return null;
-  // Prefer pads[1] directly when distinct from P1, otherwise any other connected pad
-  const slot1 = pads[1];
-  if (slot1 && slot1.connected && (!p1Pad || slot1.index !== p1Pad.index)) {
-    return slot1;
-  }
-  for (let i = 0; i < pads.length; i++) {
-    const p = pads[i];
-    if (p && p.connected && (!p1Pad || p.index !== p1Pad.index)) {
-      return p;
+  const connected = getConnectedGamepads();
+  if (connected.length < 2) return null;
+  const excluded = new Set(p1Pad?._mergedIndices || (p1Pad ? [p1Pad.index] : []));
+  const others = connected.filter(p => !excluded.has(p.index));
+  return others[0] || null;
+}
+
+function readPadDirections(pad, cur) {
+  const axX = pad.axes?.[0] || 0;
+  const axY = pad.axes?.[1] || 0;
+  let leftHeld = cur[14] || axX < -DEADZONE;
+  let rightHeld = cur[15] || axX > DEADZONE;
+  let upHeld = cur[12] || axY < -DEADZONE;
+  let downHeld = cur[13] || axY > DEADZONE;
+
+  // Non-standard 3rd-party Switch / HID controllers sometimes encode D-Pad as a HAT axis on axes[9]
+  if (pad.mapping !== 'standard' && (pad.axes?.length || 0) > 9) {
+    const hat = Number(pad.axes[9]);
+    if (Number.isFinite(hat) && hat >= -1.05 && hat <= 1.05) {
+      if (hat < -0.75) upHeld = true;
+      else if (hat < -0.25) { rightHeld = true; if (hat < -0.55) upHeld = true; }
+      else if (hat < 0.3) { downHeld = true; if (hat < 0.0) rightHeld = true; }
+      else if (hat < 0.85) { leftHeld = true; if (hat < 0.55) downHeld = true; }
+      else { leftHeld = true; upHeld = true; }
     }
   }
-  return null;
+
+  return { axX, axY, leftHeld, rightHeld, upHeld, downHeld };
 }
 
 function isBtnPressed(pad, idx) {
@@ -194,10 +292,16 @@ export function initGamepad(handlers = {}) {
     if (pad) {
       const idStr = pad.id || 'Controller';
       const isXbox = isXboxId(idStr);
+      const isNintendo = isNintendoId(idStr);
       gamepadState.connected = true;
-      gamepadState.name = isXbox ? 'Xbox Controller' : 'Gamepad';
+      gamepadState.name = isXbox
+        ? 'Xbox Controller'
+        : isNintendo
+        ? (/joy-?con/i.test(idStr) ? 'Switch Joy-Con' : 'Switch Controller')
+        : 'Gamepad';
       gamepadState.index = pad.index;
       gamepadState.isXbox = isXbox;
+      gamepadState.isNintendo = isNintendo;
       if (!wasConnected) {
         setInputDevice('xbox');
         activeHandlers?.onConnectionChange?.(true, gamepadState.name);
@@ -207,6 +311,7 @@ export function initGamepad(handlers = {}) {
       gamepadState.name = '';
       gamepadState.index = -1;
       gamepadState.isXbox = false;
+      gamepadState.isNintendo = false;
       resetAim();
       prevButtons.fill(false);
       // Release any held pad-driven movement cleanly
@@ -286,14 +391,25 @@ export function initGamepad(handlers = {}) {
   };
 
   window.addEventListener('gamepadconnected', e => {
-    const p1 = getActiveGamepad() || e.gamepad;
+    const p1 = getActiveGamepad(true) || e.gamepad;
     notifyConnection(p1);
     notifyP2Connection(getSecondGamepad(p1));
   });
   window.addEventListener('gamepaddisconnected', () => {
-    const p1 = getActiveGamepad();
+    preferredP1Index = -1;
+    const p1 = getActiveGamepad(false);
     notifyConnection(p1);
     notifyP2Connection(getSecondGamepad(p1));
+  });
+  // iOS Safari: re-check connected Bluetooth controllers immediately on tab return / focus
+  const resyncOnFocus = () => {
+    const p1 = getActiveGamepad(true);
+    if (p1) notifyConnection(p1);
+  };
+  window.addEventListener('focus', resyncOnFocus, { passive: true });
+  window.addEventListener('pageshow', resyncOnFocus, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) resyncOnFocus();
   });
 
   const poll = ts => {
@@ -303,7 +419,7 @@ export function initGamepad(handlers = {}) {
     const state = activeHandlers?.getGameState ? activeHandlers.getGameState() : 'menu';
     const modalOpen = activeHandlers?.isModalOpen ? activeHandlers.isModalOpen() : false;
 
-    const pad = getActiveGamepad();
+    const pad = getActiveGamepad(state !== 'playing' || modalOpen);
     const pad2 = getSecondGamepad(pad);
 
     // Always poll P2 Co-Op controller when connected
@@ -320,6 +436,7 @@ export function initGamepad(handlers = {}) {
       notifyConnection(pad);
     }
 
+    const isSwitch = Boolean(gamepadState.isNintendo);
     const cur = new Array(18);
     const justPressed = new Array(18);
     const justReleased = new Array(18);
@@ -333,17 +450,13 @@ export function initGamepad(handlers = {}) {
       if (justPressed[i]) anyInput = true;
     }
 
-    const axX = pad.axes?.[0] || 0;
-    const axY = pad.axes?.[1] || 0;
-    const leftHeld = cur[14] || axX < -DEADZONE;
-    const rightHeld = cur[15] || axX > DEADZONE;
-    const upHeld = cur[12] || axY < -DEADZONE;
-    const downHeld = cur[13] || axY > DEADZONE;
+    const { axY, leftHeld, rightHeld, upHeld, downHeld } = readPadDirections(pad, cur);
     const dirX = rightHeld ? 1 : leftHeld ? -1 : 0;
     const dirY = downHeld ? 1 : upHeld ? -1 : 0;
 
     if (anyInput || dirX !== 0 || dirY !== 0) {
       setInputDevice('xbox');
+      if (anyInput) activeHandlers?.onAnyGamepadPress?.();
     }
 
     // Reset free-aim and release pad-driven holds cleanly when not in active gameplay
@@ -352,6 +465,11 @@ export function initGamepad(handlers = {}) {
       releasePadHeld();
     }
 
+    // Nintendo Switch swaps printed A (1) / B (0) in menus, modals, pause & comics while keeping Xbox locked!
+    const menuConfirm = isSwitch ? (justPressed[1] || justPressed[0]) : justPressed[0];
+    const modalConfirm = isSwitch ? justPressed[1] : justPressed[0];
+    const modalBack = isSwitch ? (justPressed[0] || justPressed[8]) : (justPressed[1] || justPressed[8]);
+
     // 1. Open Modals (Mission Map / Settings / Upgrades / Scorecard / Assets)
     if (modalOpen) {
       const stepX = pollAxisStep(dirX, dt, repeatX);
@@ -359,8 +477,8 @@ export function initGamepad(handlers = {}) {
       if (stepX !== 0 || stepY !== 0) {
         activeHandlers?.onModalNav?.(stepX, stepY);
       }
-      if (justPressed[0]) activeHandlers?.onModalSelect?.();
-      if (justPressed[1] || justPressed[8]) {
+      if (modalConfirm) activeHandlers?.onModalSelect?.();
+      if (modalBack) {
         activeHandlers?.onCloseModal?.();
       }
       requestAnimationFrame(poll);
@@ -370,14 +488,15 @@ export function initGamepad(handlers = {}) {
     // 2. Main Menu Navigation (Heroes, Sagas, Missions, Comics, Start)
     if (state === 'menu') {
       const stepX = pollAxisStep(dirX, dt, repeatX);
-      pollAxisStep(0, dt, repeatY);
+      const stepY = pollAxisStep(dirY, dt, repeatY);
       if (stepX !== 0) activeHandlers?.onMenuHeroStep?.(stepX);
+      if (stepY !== 0) activeHandlers?.onMenuSagaStep?.(stepY);
 
-      if (justPressed[4]) activeHandlers?.onMenuSagaStep?.(-1); // LB
-      if (justPressed[5]) activeHandlers?.onMenuSagaStep?.(1);  // RB
-      if (justPressed[0] || justPressed[9]) activeHandlers?.onMenuStart?.(); // A or Start
-      if (justPressed[3]) activeHandlers?.onOpenMissions?.();   // Y
-      if (justPressed[2]) activeHandlers?.onOpenComics?.();     // X
+      if (justPressed[4]) activeHandlers?.onMenuSagaStep?.(-1); // LB / L
+      if (justPressed[5]) activeHandlers?.onMenuSagaStep?.(1);  // RB / R
+      if (menuConfirm || justPressed[9] || (isSwitch && justPressed[8])) activeHandlers?.onMenuStart?.(); // A / Switch A / Start / +
+      if (justPressed[3]) activeHandlers?.onOpenMissions?.();   // Xbox Y / Switch X
+      if (justPressed[2]) activeHandlers?.onOpenComics?.();     // Xbox X / Switch Y
       requestAnimationFrame(poll);
       return;
     }
@@ -386,9 +505,11 @@ export function initGamepad(handlers = {}) {
     if (state === 'comic') {
       pollAxisStep(0, dt, repeatX);
       pollAxisStep(0, dt, repeatY);
-      if (justPressed[0] || justPressed[5] || justPressed[15]) activeHandlers?.onComicNext?.();
-      if (justPressed[1] || justPressed[4] || justPressed[14]) activeHandlers?.onComicPrev?.();
-      if (justPressed[9]) activeHandlers?.onComicLaunch?.();
+      const comicNext = isSwitch ? (justPressed[1] || justPressed[5] || justPressed[15]) : (justPressed[0] || justPressed[5] || justPressed[15]);
+      const comicPrev = isSwitch ? (justPressed[0] || justPressed[4] || justPressed[14]) : (justPressed[1] || justPressed[4] || justPressed[14]);
+      if (comicNext) activeHandlers?.onComicNext?.();
+      if (comicPrev) activeHandlers?.onComicPrev?.();
+      if (justPressed[9] || (isSwitch && justPressed[8])) activeHandlers?.onComicLaunch?.();
       requestAnimationFrame(poll);
       return;
     }
@@ -398,8 +519,8 @@ export function initGamepad(handlers = {}) {
       pollAxisStep(0, dt, repeatX);
       const stepY = pollAxisStep(dirY, dt, repeatY);
       if (stepY !== 0) activeHandlers?.onPauseStep?.(stepY);
-      if (justPressed[0]) activeHandlers?.onPauseSelect?.();
-      if (justPressed[1] || justPressed[9]) activeHandlers?.onResume?.();
+      if (modalConfirm) activeHandlers?.onPauseSelect?.();
+      if ((isSwitch ? justPressed[0] : justPressed[1]) || justPressed[9]) activeHandlers?.onResume?.();
       if (justPressed[3]) activeHandlers?.onRestart?.();
       if (justPressed[8]) activeHandlers?.onQuitMenu?.();
       requestAnimationFrame(poll);
@@ -468,7 +589,7 @@ export function initGamepad(handlers = {}) {
         if (justPressed[5]) activeHandlers?.onSwap?.(1);         // RB: next family hero
       }
 
-      if (justPressed[9]) activeHandlers?.onPause?.();           // Start / Menu
+      if (justPressed[9] || (isSwitch && justPressed[8])) activeHandlers?.onPause?.(); // Start / Menu / + / -
     }
 
     requestAnimationFrame(poll);

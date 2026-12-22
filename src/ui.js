@@ -280,8 +280,27 @@ function updateDynamicInputPrompts() {
   }
 
   const legendEl = document.getElementById('menu-key-legend');
+  const isSwitchPad = Boolean(gamepadState?.isNintendo);
   if (legendEl) {
-    if (activeInputDevice === 'xbox') {
+    if (activeInputDevice === 'xbox' && isSwitchPad) {
+      legendEl.innerHTML =
+        `<span class="legend-row gamepad-legend">` +
+        `<span class="legend-item">🎮 SWITCH: <kbd>LS</kbd>/<kbd>D-PAD</kbd> HERO</span>` +
+        `<span class="legend-item"><kbd>L</kbd>/<kbd>R</kbd> SAGA</span>` +
+        `<span class="legend-item"><kbd>A</kbd>/<kbd>+</kbd> START</span>` +
+        `<span class="legend-item"><kbd>X</kbd> MISSIONS</span>` +
+        `<span class="legend-item"><kbd>Y</kbd> COMICS</span>` +
+        `</span>` +
+        `<span class="legend-row gamepad-legend">` +
+        `<span class="legend-item">IN-GAME: <kbd>B</kbd> JUMP</span>` +
+        `<span class="legend-item"><kbd>Y</kbd> ATK (HOLD: CHARGE)</span>` +
+        `<span class="legend-item"><kbd>A</kbd> SPECIAL</span>` +
+        `<span class="legend-item"><kbd>ZL</kbd> ROLL</span>` +
+        `<span class="legend-item"><kbd>X</kbd> ULT</span>` +
+        `<span class="legend-item"><kbd>L</kbd>/<kbd>R</kbd> SWAP</span>` +
+        `<span class="legend-item"><kbd>RS</kbd> AIM</span>` +
+        `</span>`;
+    } else if (activeInputDevice === 'xbox') {
       legendEl.innerHTML =
         `<span class="legend-row gamepad-legend">` +
         `<span class="legend-item">🎮 XBOX: <kbd>LS</kbd>/<kbd>D-PAD</kbd> HERO</span>` +
@@ -337,7 +356,9 @@ function updateDynamicInputPrompts() {
   const pauseHint = document.getElementById('pause-controls-hint');
   if (pauseHint) {
     if (activeInputDevice === 'xbox') {
-      pauseHint.textContent = '🎮 D-Pad Navigate • A Select • B / Menu Resume • Y Restart';
+      pauseHint.textContent = isSwitchPad
+        ? '🎮 D-Pad Navigate • A Select • B / + Resume • X Restart'
+        : '🎮 D-Pad Navigate • A Select • B / Menu Resume • Y Restart';
     } else if (activeInputDevice === 'touch') {
       pauseHint.textContent = 'Tap any option to continue';
     } else {
@@ -348,7 +369,9 @@ function updateDynamicInputPrompts() {
   const scHint = document.getElementById('sc-footer-hint');
   if (scHint) {
     if (activeInputDevice === 'xbox') {
-      scHint.textContent = '🎮 D-Pad / LS Select • A Confirm • B Main Menu';
+      scHint.textContent = isSwitchPad
+        ? '🎮 D-Pad / LS Select • A Confirm • B Main Menu'
+        : '🎮 D-Pad / LS Select • A Confirm • B Main Menu';
     } else if (activeInputDevice === 'touch') {
       scHint.textContent = 'Tap a button to continue';
     } else {
@@ -359,7 +382,9 @@ function updateDynamicInputPrompts() {
   const spotTip = document.querySelector('#spotlight-card .spot-tip');
   if (spotTip) {
     if (activeInputDevice === 'xbox') {
-      spotTip.innerHTML = '⇄ Swap: <b>LB</b>/<b>RB</b> • ⚡ Hold <b>X</b> for Charged Shot! • <b>Y</b> Ultimate!';
+      spotTip.innerHTML = isSwitchPad
+        ? '⇄ Swap: <b>L</b>/<b>R</b> • ⚡ Hold <b>Y</b> for Charged Shot! • <b>X</b> Ultimate!'
+        : '⇄ Swap: <b>LB</b>/<b>RB</b> • ⚡ Hold <b>X</b> for Charged Shot! • <b>Y</b> Ultimate!';
     } else if (activeInputDevice === 'touch') {
       spotTip.innerHTML = '⇄ Tap <b>⇄</b> to swap • ⚡ Hold <b>⚔️</b> for Charged Shot! • <b>🔥</b> Ultimate!';
     } else {
@@ -4862,15 +4887,24 @@ initGamepad({
     document.getElementById('asset-overlay')?.classList.add('hidden');
     if (engineState.gameState === 'paused') applyPauseFocus();
   },
+  onAnyGamepadPress: () => {
+    try {
+      audio.init?.();
+    } catch (_) {}
+  },
   onConnectionChange: (connected, label) => {
-    const pill = document.getElementById('gamepad-status-pill');
-    if (pill) {
+    const pills = [
+      document.getElementById('gamepad-status-pill'),
+      document.getElementById('gamepad-topbar-pill')
+    ];
+    pills.forEach(pill => {
+      if (!pill) return;
       pill.textContent = connected ? `🎮 ${label} Ready` : '';
       pill.classList.toggle('hidden', !connected);
-    }
+    });
     if (connected) {
       applyInputDeviceUI('xbox');
-      audio.sfx('heal');
+      try { audio.init?.(); audio.sfx('heal'); } catch (_) {}
       rumbleGamepad(75, 0.3, 0.4);
     }
   },
